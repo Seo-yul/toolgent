@@ -33,7 +33,7 @@ export function SpecEditor({
     <div className="relative">
       <Suspense
         fallback={
-          <div className="animate-pulse rounded-md border border-field-line bg-hover" style={{ height }} data-testid={testId ? `${testId}-loading` : undefined} />
+          <div className="animate-pulse rounded-tile border border-field-line bg-hover" style={{ height }} data-testid={testId ? `${testId}-loading` : undefined} />
         }
       >
         {/* 스펙을 읽고 쓰는 자리라 줄 번호를 쓸 일이 없다. 어디가 문제인지는 검사 결과가 제 자리에서 말한다 */}

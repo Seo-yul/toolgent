@@ -91,7 +91,7 @@ function FileView({ file, testId }: { file: SkillFile; testId: string }) {
         {file.script ? <ScriptBadge testId={`${testId}-script`} /> : null}
       </div>
       {isMarkdownPath(file.path) ? (
-        <div className="rounded-md border border-line px-4 py-3 text-sm" data-testid={`${testId}-preview`}>
+        <div className="rounded-tile border border-line px-4 py-3 text-sm" data-testid={`${testId}-preview`}>
           <Markdown text={file.path === SKILL_MD ? skillBody(file.content) : file.content} testId={`${testId}-preview`} />
         </div>
       ) : (

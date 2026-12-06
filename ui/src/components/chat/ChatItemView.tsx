@@ -94,7 +94,7 @@ export function Bubble({
       <div
         className={cn(
           "flex min-w-0 flex-col gap-1.5 text-sm leading-relaxed",
-          user ? "max-w-[80%] rounded-dialog rounded-br-[4px] border border-line bg-sunken px-[13px] py-[9px] text-heading" : "max-w-[calc(100%-3.5rem)] px-0.5 py-1 text-fg",
+          user ? "max-w-[80%] rounded-dialog rounded-br-[2px] border border-line bg-sunken px-[13px] py-[9px] text-heading" : "max-w-[calc(100%-3.5rem)] px-0.5 py-1 text-fg",
         )}
       >
         {label ? <span className="block text-[11px] font-semibold text-muted">{label}</span> : null}

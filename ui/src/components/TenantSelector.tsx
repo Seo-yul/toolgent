@@ -8,6 +8,7 @@ import { Input, Select } from "@/components/ui/input";
 import { POPOVER_PANEL_CLASS, usePopover } from "@/components/ui/usePopover";
 import { useT } from "@/i18n";
 import { tokenAuth, useAuthState } from "@/lib/auth";
+import { myTenantsKey } from "@/lib/queryKeys";
 import { isValidTenant, memberTenantNames, setTenant, useRecentTenants, useTenant } from "@/lib/tenant";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +16,7 @@ import { cn } from "@/lib/utils";
 const SWITCHER_CARD = "h-auto min-h-11 gap-2.5 rounded-tile border-line px-2 py-[7px] shadow-hairline hover:border-line-strong";
 const SWITCHER_TILE = "size-10 justify-center rounded-chip border-line p-0 shadow-hairline hover:border-line-strong";
 
-/** 테넌트 머리글자 칸. 쪽빛을 옅게 깔아 먹색 브랜드 마크와 겹쳐 보이지 않게 한다 (P81 5절). */
+/** 테넌트 머리글자 칸. 액센트를 옅게 깔아, 파랑으로 채운 브랜드 마크와 겹쳐 보이지 않게 한다. */
 function TenantInitial({ name }: { name: string }) {
   return (
     <span className="flex size-[26px] shrink-0 items-center justify-center rounded-item bg-accent-soft text-xs font-bold text-accent" aria-hidden>
@@ -45,7 +46,7 @@ export function TenantSelector({ rail = false }: { rail?: boolean } = {}) {
   const [invalid, setInvalid] = useState(false);
 
   const memberships = useQuery({
-    queryKey: ["my-tenants", auth.me?.sub ?? null],
+    queryKey: myTenantsKey(auth.me?.sub ?? null),
     queryFn: listMyTenants,
     enabled: auth.me !== null,
   });

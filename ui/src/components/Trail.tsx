@@ -4,8 +4,9 @@ import { Link } from "react-router";
 import { cn } from "@/lib/utils";
 
 /*
- * 머리 줄의 위치 표시 (P81 5절). 지금 화면이 든 메뉴 묶음, 그 메뉴 항목, 상세면 리소스의 표시 이름이다. 표시 이름은
- * 화면이 `PageHeader` 로 알려 준다(TrailTitleContext). 메뉴에 없는 화면(계정 화면)은 그 화면의 제목 하나다.
+ * 머리 줄의 위치 표시 (P81 5절). 고정폭(JetBrains Mono) 12px 로 적는다. 지금 화면이 든 메뉴 묶음, 그 메뉴 항목, 상세면
+ * 리소스의 표시 이름이다. 표시 이름은 화면이 `PageHeader` 로 알려 준다(TrailTitleContext). 메뉴에 없는 화면(계정 화면)은
+ * 그 화면의 제목 하나다.
  * 메뉴의 생김새는 Layout 이 쥐고, 여기는 화면 언어로 풀린 항목(`TrailEntry`)만 받는다.
  */
 
@@ -39,7 +40,7 @@ const CRUMB_LINK = "truncate rounded-item text-muted hover:text-heading focus-vi
 
 export function Trail({ crumbs }: { crumbs: Crumb[] }) {
   return (
-    <ol className="flex min-w-0 items-center gap-2 text-[13.5px] text-muted" data-testid="trail">
+    <ol className="flex min-w-0 items-center gap-2 font-mono text-xs text-muted" data-testid="trail">
       {crumbs.map((c, i) => {
         const last = i === crumbs.length - 1;
         return (

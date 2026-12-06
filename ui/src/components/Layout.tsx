@@ -6,6 +6,7 @@ import { Link, NavLink, Outlet } from "react-router";
 import { AccountMenu } from "@/components/AccountMenu";
 import { AssistantPanel } from "@/components/assistant/AssistantPanel";
 import { RouteErrorBoundary } from "@/components/ErrorBoundary";
+import { StatusBar } from "@/components/StatusBar";
 import { KubernetesIcon, McpIcon, type NavIcon, ToolgentMark } from "@/components/icons/brand";
 import { TenantSelector } from "@/components/TenantSelector";
 import { Trail, trailFor, TrailTitleContext, type TrailEntry } from "@/components/Trail";
@@ -119,14 +120,14 @@ export function navIcon(path: string): NavIcon {
 }
 
 /*
- * nav 항목: 32px, radius 7, 13.5px. 사이드바는 한지 바탕에 바로 서므로 활성 항목은 흰 면에 머리카락 선과 그림자를 두른
- * 먹 글자다 (P81 5절). 선은 ring 으로 그려 활성이 바뀌어도 글자가 밀리지 않는다.
+ * nav 항목: 32px, radius 4, 13.5px. 활성 항목은 옅은 액센트 면(accent-soft)에 제목색 글자다. 면도 선도 따로 두르지
+ * 않는다 (P89 2절).
  */
 export function navClass({ isActive }: { isActive: boolean }, rail = false) {
   return cn(
     "flex shrink-0 items-center gap-2.5 rounded-item text-[13.5px] font-medium text-fg transition-colors hover:bg-hover hover:text-heading [&>svg]:text-muted",
     rail ? "size-10 justify-center px-0" : "h-8 px-2.5",
-    isActive && "bg-surface font-semibold text-heading shadow-hairline ring-1 ring-line hover:bg-surface [&>svg]:text-heading",
+    isActive && "bg-accent-soft font-semibold text-heading hover:bg-accent-soft [&>svg]:text-heading",
   );
 }
 
@@ -143,24 +144,25 @@ function NavItemLink({ item, rail, end }: { item: NavItem; rail: boolean; end?: 
   );
 }
 
-/* 셸의 꼴 (P81 5절). 본문 패널은 창에서 8px 들어온 흰 면이고, 머리 줄은 52px 다 */
+/* 셸의 꼴 (P89 2절). 사이드바·본문·어시스턴트 세 창이 높이를 다 쓰며 머리카락 선으로 맞닿고, 그 아래를 상태 줄이
+   가로지른다. 사이드바는 떠 있는 면, 본문 창은 본문 면이고 머리 줄은 44px 다 */
 const SKIP_LINK =
   "sr-only rounded-item bg-surface px-3 py-2 text-sm font-medium text-heading shadow-popover outline-none focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:ring-2 focus:ring-focus-ring";
-const SIDEBAR = "flex shrink-0 flex-col py-3 transition-[width] duration-200";
+const SIDEBAR = "flex shrink-0 flex-col border-r border-line bg-surface-strong py-3 transition-[width] duration-200";
 const BRAND_LINK = "flex min-w-0 items-center rounded-item focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none";
 const WORDMARK = "min-w-0 truncate font-display text-[17px] font-bold tracking-[-0.02em] text-heading";
 const SIDEBAR_TOGGLE =
   "flex size-7 shrink-0 items-center justify-center rounded-item text-muted hover:bg-hover hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring";
-const MAIN_PANEL = "my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-hairline";
-const TOP_BAR = "flex h-[52px] shrink-0 items-center gap-3 border-b border-line pl-[22px] pr-3.5";
-/* 본문의 여백. 홈 챗은 대화 목록 열이 패널 가장자리에 붙어야 해서 여백 없이 둔다 (P81 6절) */
+const MAIN_PANEL = "flex min-w-0 flex-1 flex-col overflow-hidden bg-surface";
+const TOP_BAR = "flex h-11 shrink-0 items-center gap-3 border-b border-line pl-[22px] pr-3.5";
+/* 본문의 여백. 홈 챗은 대화 목록 열이 창 가장자리에 붙어야 해서 여백 없이 둔다 */
 const MAIN = "flex min-h-0 flex-1 flex-col overflow-y-auto outline-none";
 const MAIN_PAD = "page-pad py-7";
 const ASSISTANT_TOGGLE =
   "flex h-8 items-center gap-1.5 rounded-chip px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring";
 
-/** 묶음 제목. 대문자로 펴지 않은 12px 글자다. 한글 제목(관리)과 영어 제목(Tool)이 같은 무게로 읽혀야 해서다 */
-const GROUP_LABEL = "flex w-full items-center justify-between px-2.5 pb-1.5 pt-[18px] text-left text-xs font-semibold text-muted";
+/** 묶음 제목. 자간을 벌린 작은 대문자(2xs)이고 label 색이다. 한글 제목(관리)은 대문자가 없어 크기와 자간만 받는다 */
+const GROUP_LABEL = "flex w-full items-center justify-between px-2.5 pb-1.5 pt-[18px] text-left text-2xs font-semibold tracking-[0.08em] text-label uppercase";
 
 function GroupLabel({ children }: { children: React.ReactNode }) {
   return <div className={GROUP_LABEL}>{children}</div>;
@@ -326,118 +328,121 @@ export function Layout() {
     items.map((item) => <NavItemLink key={item.testId} item={item} rail={railed} end={item.to === "/tenant/settings"} />);
 
   return (
-    // 껍데기가 뷰포트 높이를 그대로 쓴다. 스크롤은 사이드바 nav 와 main 각자가 한다.
+    // 껍데기가 뷰포트 높이를 그대로 쓴다. 위가 세 창의 줄이고 아래가 상태 줄이다. 스크롤은 사이드바 nav 와 main 각자가 한다.
     // 첫 화면(홈 챗)이 세로로 꽉 차야 하는데 min-h-screen 이면 카드가 화면 밖으로 밀려 입력칸이 잘린다(실측).
-    <div className="flex h-screen">
-      {/*
-        본문 건너뛰기. 키보드로 오는 사람은 화면마다 사이드바 20여 개를 지나야 본문에 닿는다.
-        평소에는 화면 밖에 있다가 포커스를 받으면 왼쪽 위에 나타난다(`sr-only focus:not-sr-only`).
-        DOM 의 첫 자리여야 Tab 한 번에 닿으므로 사이드바보다 앞에 둔다.
-      */}
-      <a href="#main" data-testid="skip-to-main" className={SKIP_LINK}>
-        {text.skipToMain}
-      </a>
-      {/* 사이드바는 한지 바탕에 바로 선다. 면을 두르지 않아 흰 본문 패널이 화면의 중심으로 읽힌다 (P81 5절) */}
-      <aside
-        className={cn(SIDEBAR, railed ? "w-16 items-center px-3" : "w-[248px] px-2.5")}
-        data-testid="sidebar"
-        data-collapsed={railed ? "true" : "false"}
-      >
-        <div className={cn("flex items-center pb-3", railed ? "flex-col gap-2" : "gap-2.5 px-1.5 pt-1")}>
-          {/* 마크와 워드마크가 홈으로 가는 길이다. nav 의 같은 자리는 "새 대화" 라 홈으로 가는 항목이 따로 없다 */}
-          <Link
-            to="/chat"
-            data-testid="brand-home"
-            aria-label={text.home}
-            title={text.homeTitle}
-            className={cn(BRAND_LINK, !railed && "flex-1 gap-2.5")}
-          >
-            <ToolgentMark size={28} className="shrink-0" data-testid="brand-mark" aria-hidden />
-            {railed ? null : (
-              <span className={WORDMARK} data-testid="brand-wordmark">
-                {t.shell.names.product}
-              </span>
-            )}
-          </Link>
-          {/* 좁은 창에서는 펼칠 자리가 없어 토글이 아무 일도 못 한다. 그때는 버튼을 두지 않는다. */}
-          {narrow ? null : (
-            <button
-              type="button"
-              data-testid="sidebar-toggle"
-              aria-label={railed ? text.expand : text.collapse}
-              aria-expanded={!railed}
-              title={railed ? text.expand : text.collapse}
-              className={SIDEBAR_TOGGLE}
-              onClick={toggleRail}
+    <div className="flex h-screen flex-col">
+      <div className="flex min-h-0 flex-1">
+        {/*
+          본문 건너뛰기. 키보드로 오는 사람은 화면마다 사이드바 20여 개를 지나야 본문에 닿는다.
+          평소에는 화면 밖에 있다가 포커스를 받으면 왼쪽 위에 나타난다(`sr-only focus:not-sr-only`).
+          DOM 의 첫 자리여야 Tab 한 번에 닿으므로 사이드바보다 앞에 둔다.
+        */}
+        <a href="#main" data-testid="skip-to-main" className={SKIP_LINK}>
+          {text.skipToMain}
+        </a>
+        {/* 사이드바는 떠 있는 면에 서고 본문 창과는 머리카락 선 하나로 갈린다 (P89 2절) */}
+        <aside
+          className={cn(SIDEBAR, railed ? "w-16 items-center px-3" : "w-[248px] px-2.5")}
+          data-testid="sidebar"
+          data-collapsed={railed ? "true" : "false"}
+        >
+          <div className={cn("flex items-center pb-3", railed ? "flex-col gap-2" : "gap-2.5 px-1.5 pt-1")}>
+            {/* 마크와 워드마크가 홈으로 가는 길이다. nav 의 같은 자리는 "새 대화" 라 홈으로 가는 항목이 따로 없다 */}
+            <Link
+              to="/chat"
+              data-testid="brand-home"
+              aria-label={text.home}
+              title={text.homeTitle}
+              className={cn(BRAND_LINK, !railed && "flex-1 gap-2.5")}
             >
-              {railed ? <PanelLeftOpen size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
-            </button>
-          )}
-        </div>
-        <TenantSelector rail={railed} />
-        <nav className={cn("mt-3.5 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto", railed && "items-center")}>
-          {NAV_GROUPS.map((group) => {
-            const open = group.id ? groupOpen(group.id) : true;
-            const admin = group.id === ROLE_ITEMS_GROUP ? adminEntries(group.items, visibleRoleItems) : null;
-            return (
-              <div key={group.id ?? "home"} className={cn("flex flex-col gap-0.5", railed && "items-center")}>
-                {railed ? (
-                  group.id ? <div className="my-1.5 h-px w-8 bg-line" aria-hidden /> : null
-                ) : group.id && COLLAPSIBLE_GROUPS.has(group.id) ? (
-                  <CollapsibleGroupLabel id={group.id} label={text.groups[group.id]} open={open} onToggle={() => toggleGroup(group.id!)} />
-                ) : group.id ? (
-                  <GroupLabel>{text.groups[group.id]}</GroupLabel>
-                ) : null}
-                {!railed && !open ? null : admin ? (
-                  <>
-                    {navItems(admin.head)}
-                    {admin.tenantRole.length ? (
-                      <div className="contents" data-testid="role-nav">
-                        {navItems(admin.tenantRole)}
-                      </div>
-                    ) : null}
-                    {navItems(admin.tail)}
-                    {admin.platform.length ? (
-                      <div className={cn("flex flex-col gap-0.5", railed && "items-center")} data-testid="role-nav-platform">
-                        <div className={cn("my-1.5 h-px bg-line", railed ? "w-8" : "mx-2.5")} aria-hidden />
-                        {navItems(admin.platform)}
-                      </div>
-                    ) : null}
-                  </>
-                ) : (
-                  navItems(group.items)
-                )}
-              </div>
-            );
-          })}
-        </nav>
-        <div className="mt-2 w-full border-t border-line pt-2">
-          <AccountMenu rail={railed} />
-        </div>
-      </aside>
-      {/* 본문 패널. 창에서 8px 들어와 흰 면 위에 머리 줄과 화면이 선다. 스크롤은 패널 안의 main 이 한다 (P81 5절) */}
-      <div className={MAIN_PANEL}>
-        <header className={TOP_BAR} data-testid="topbar">
-          <Trail crumbs={trailFor(trailEntries, location.pathname, pageTitle)} />
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {assistant.enabled && !onHomeChat ? <AssistantToggle open={assistantOpen} onToggle={() => setAssistantOpen(!assistantOpen)} /> : null}
+              <ToolgentMark size={28} className="shrink-0" data-testid="brand-mark" aria-hidden />
+              {railed ? null : (
+                <span className={WORDMARK} data-testid="brand-wordmark">
+                  {t.shell.names.product}
+                </span>
+              )}
+            </Link>
+            {/* 좁은 창에서는 펼칠 자리가 없어 토글이 아무 일도 못 한다. 그때는 버튼을 두지 않는다. */}
+            {narrow ? null : (
+              <button
+                type="button"
+                data-testid="sidebar-toggle"
+                aria-label={railed ? text.expand : text.collapse}
+                aria-expanded={!railed}
+                title={railed ? text.expand : text.collapse}
+                className={SIDEBAR_TOGGLE}
+                onClick={toggleRail}
+              >
+                {railed ? <PanelLeftOpen size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
+              </button>
+            )}
           </div>
-        </header>
-        {/* 세로로 꽉 차는 화면(홈 챗)이 flex-1 로 남은 높이를 가져갈 수 있게 열 flex 다.
-            보통 화면은 자식이 하나뿐이라 지금과 같이 내용만큼만 차지한다 */}
-        {/* 건너뛰기 링크의 목적지다. tabIndex=-1 이라야 링크로 왔을 때 포커스가 실제로 옮겨 간다 */}
-        {/* 여백은 여기가 주고 폭 상한은 페이지가 `PageWidth` 로 쥔다(D44 첫째). 안쪽에 래퍼를 끼우면 홈 챗에
-            남은 높이를 넘기는 사슬이 끊겨 입력칸이 화면 밖으로 밀린다(D35) */}
-        {/* 본문만 감싼다. 화면 하나가 그리다 터져도 사이드바와 머리 줄은 남아 다른 곳으로 갈 수 있다 */}
-        <main id="main" tabIndex={-1} className={cn(MAIN, !onHomeChat && MAIN_PAD)}>
-          <TrailTitleContext.Provider value={setPageTitle}>
-            <RouteErrorBoundary>
-              <Outlet />
-            </RouteErrorBoundary>
-          </TrailTitleContext.Provider>
-        </main>
+          <TenantSelector rail={railed} />
+          <nav className={cn("mt-3.5 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto", railed && "items-center")}>
+            {NAV_GROUPS.map((group) => {
+              const open = group.id ? groupOpen(group.id) : true;
+              const admin = group.id === ROLE_ITEMS_GROUP ? adminEntries(group.items, visibleRoleItems) : null;
+              return (
+                <div key={group.id ?? "home"} className={cn("flex flex-col gap-0.5", railed && "items-center")}>
+                  {railed ? (
+                    group.id ? <div className="my-1.5 h-px w-8 bg-line" aria-hidden /> : null
+                  ) : group.id && COLLAPSIBLE_GROUPS.has(group.id) ? (
+                    <CollapsibleGroupLabel id={group.id} label={text.groups[group.id]} open={open} onToggle={() => toggleGroup(group.id!)} />
+                  ) : group.id ? (
+                    <GroupLabel>{text.groups[group.id]}</GroupLabel>
+                  ) : null}
+                  {!railed && !open ? null : admin ? (
+                    <>
+                      {navItems(admin.head)}
+                      {admin.tenantRole.length ? (
+                        <div className="contents" data-testid="role-nav">
+                          {navItems(admin.tenantRole)}
+                        </div>
+                      ) : null}
+                      {navItems(admin.tail)}
+                      {admin.platform.length ? (
+                        <div className={cn("flex flex-col gap-0.5", railed && "items-center")} data-testid="role-nav-platform">
+                          <div className={cn("my-1.5 h-px bg-line", railed ? "w-8" : "mx-2.5")} aria-hidden />
+                          {navItems(admin.platform)}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    navItems(group.items)
+                  )}
+                </div>
+              );
+            })}
+          </nav>
+          <div className="mt-2 w-full border-t border-line pt-2">
+            <AccountMenu rail={railed} />
+          </div>
+        </aside>
+        {/* 본문 창. 본문 면 위에 머리 줄과 화면이 선다. 스크롤은 창 안의 main 이 한다 (P89 2절) */}
+        <div className={MAIN_PANEL}>
+          <header className={TOP_BAR} data-testid="topbar">
+            <Trail crumbs={trailFor(trailEntries, location.pathname, pageTitle)} />
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {assistant.enabled && !onHomeChat ? <AssistantToggle open={assistantOpen} onToggle={() => setAssistantOpen(!assistantOpen)} /> : null}
+            </div>
+          </header>
+          {/* 세로로 꽉 차는 화면(홈 챗)이 flex-1 로 남은 높이를 가져갈 수 있게 열 flex 다.
+              보통 화면은 자식이 하나뿐이라 지금과 같이 내용만큼만 차지한다 */}
+          {/* 건너뛰기 링크의 목적지다. tabIndex=-1 이라야 링크로 왔을 때 포커스가 실제로 옮겨 간다 */}
+          {/* 여백은 여기가 주고 폭 상한은 페이지가 `PageWidth` 로 쥔다(D44 첫째). 안쪽에 래퍼를 끼우면 홈 챗에
+              남은 높이를 넘기는 사슬이 끊겨 입력칸이 화면 밖으로 밀린다(D35) */}
+          {/* 본문만 감싼다. 화면 하나가 그리다 터져도 사이드바와 머리 줄은 남아 다른 곳으로 갈 수 있다 */}
+          <main id="main" tabIndex={-1} className={cn(MAIN, !onHomeChat && MAIN_PAD)}>
+            <TrailTitleContext.Provider value={setPageTitle}>
+              <RouteErrorBoundary>
+                <Outlet />
+              </RouteErrorBoundary>
+            </TrailTitleContext.Provider>
+          </main>
+        </div>
+        {assistant.enabled && assistantOpen && !onHomeChat ? <AssistantPanel onClose={() => setAssistantOpen(false)} /> : null}
       </div>
-      {assistant.enabled && assistantOpen && !onHomeChat ? <AssistantPanel onClose={() => setAssistantOpen(false)} /> : null}
+      <StatusBar />
     </div>
   );
 }
@@ -467,11 +472,11 @@ function AssistantToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
  * 화면의 머리 (D24·D44 둘째).
  *
  * `title` 은 표시 이름이고 `name` 을 주면 K8s 이름을 고정폭 보조로 그 아래에 보인다. 상태 배지는 이름 옆
- * (`badges`)이고 오른쪽에는 동작이 선다. 오른쪽 규칙이 D44 다. 주 동작(`primary`)은 먹 버튼 하나,
+ * (`badges`)이고 오른쪽에는 동작이 선다. 오른쪽 규칙이 D44 다. 주 동작(`primary`)은 채운 파란 버튼 하나,
  * 그 옆이 두 번째 동작(`secondary`, 상세 넷에서는 편집), 나머지는 `···` 가 여는 메뉴(`menu`)다.
  *
- * 버튼 변형도 자리마다 정해져 있다. 주 동작은 `default`(먹 바탕), 리소스에 무언가를 하는 보조 동작은
- * `secondary`(흰 면 + 테두리 + 머리카락 그림자), 멈추거나 지우는 것은 `danger`(붉은 글자)이고 붉은 면의
+ * 버튼 변형도 자리마다 정해져 있다. 주 동작은 `default`(파란 바탕), 리소스에 무언가를 하는 보조 동작은
+ * `secondary`(본문 면 + 테두리 + 머리카락 그림자), 멈추거나 지우는 것은 `danger`(붉은 글자)이고 붉은 면의
  * `destructive` 는 지우기 확인 창의 확정 버튼만 쓴다. `outline` 은 그림자가 없어 표 칸·카드 안에 쓴다
  * (P81 4절).
  *
@@ -537,7 +542,7 @@ export function PageHeader({
       {/* ml-auto 는 줄바꿈이 일어났을 때를 위한 것이다. 제목이 길거나 배지가 많으면 동작 줄이
           아래로 내려가는데, justify-between 은 그 줄에 항목이 하나뿐이라 왼쪽으로 붙여 버린다.
           그러면 같은 버튼이 화면마다 오른쪽 끝에 있다가 왼쪽 끝에 있다가 한다 */}
-      {/* 동작 줄은 오른쪽 끝에 서고 주 동작이 맨 끝이다. 눈이 줄의 끝에서 멈추므로 하나뿐인 먹 단추가
+      {/* 동작 줄은 오른쪽 끝에 서고 주 동작이 맨 끝이다. 눈이 줄의 끝에서 멈추므로 하나뿐인 채운 단추가
           거기 있어야 다른 단추와 다투지 않는다 (P81 6절) */}
       {right ? (
         <div className="ml-auto flex items-center gap-2">

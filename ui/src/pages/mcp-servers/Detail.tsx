@@ -635,7 +635,7 @@ function DefinitionTab({
                     {preview.namespace}
                   </span>
                 </div>
-                <pre className="max-h-96 overflow-auto rounded-md bg-code p-3 font-mono text-xs text-code-fg" data-testid="preview-yaml">
+                <pre className="max-h-96 overflow-auto rounded-tile bg-code p-3 font-mono text-xs text-code-fg" data-testid="preview-yaml">
                   {toYaml(preview.manifest)}
                 </pre>
                 <details className="text-xs text-muted">

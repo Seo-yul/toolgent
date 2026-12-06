@@ -231,7 +231,7 @@ function CheckRow({
 function inlineCode(text: string): ReactNode[] {
   return text.split("`").map((part, i) =>
     i % 2 === 1 ? (
-      <code key={i} className="rounded bg-code px-1 font-mono text-[12px] text-code-fg">
+      <code key={i} className="rounded-badge bg-code px-1 font-mono text-[12px] text-code-fg">
         {part}
       </code>
     ) : (

@@ -228,7 +228,7 @@ function BackendSection({
 
   return (
     <div
-      className="flex flex-col gap-3 rounded-md border border-line p-3"
+      className="flex flex-col gap-3 rounded-tile border border-line p-3"
       data-testid={tid("backend-section", index)}
     >
       <div className="grid grid-cols-2 gap-3">
@@ -345,7 +345,7 @@ function BackendSection({
         </p>
       ) : null}
       <ul
-        className="max-h-64 divide-y divide-line-soft overflow-y-auto rounded-md border border-line"
+        className="max-h-64 divide-y divide-line-soft overflow-y-auto rounded-tile border border-line"
         data-testid={tid("tools-list", index)}
       >
         {visible.length === 0 ? (

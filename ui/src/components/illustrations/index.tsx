@@ -2,8 +2,8 @@
  * 빈 상태의 얼굴이 되는 선 일러스트 아홉 (D44 다섯째 원칙, P24 F4).
  *
  * 리소스마다 그림 하나다. 글만 한 줄 있는 빈 자리는 화면이 비었는지 고장났는지 알려 주지 않으므로,
- * 무엇을 만드는 자리인지 한눈에 보이는 은유를 하나씩 둔다. 선만 쓰고 채우지 않는다. 선은 조용한 먹색이고,
- * 그 그림의 뜻이 모이는 한 곳(`Accent`)만 쪽빛이다 (P81 6절). 테마가 바뀌면 토큰이 따라가므로 라이트·다크에
+ * 무엇을 만드는 자리인지 한눈에 보이는 은유를 하나씩 둔다. 선만 쓰고 채우지 않는다. 선은 조용한 슬레이트이고,
+ * 그 그림의 뜻이 모이는 한 곳(`Accent`)만 액센트 파랑이다 (P81 6절). 테마가 바뀌면 토큰이 따라가므로 라이트·다크에
  * 따로 그릴 것이 없다.
  *
  * 움직임은 넣지 않는다. 빈 자리는 오래 보는 자리가 아니고, 움직이지 않으면 `prefers-reduced-motion`
@@ -22,7 +22,7 @@ export interface IllustrationProps {
 /** 그림의 이름. 낭독기가 읽는 그림 설명을 사전에서 찾는 키다. */
 type IllustrationName = keyof Messages["detail"]["illustrations"];
 
-/** 그림 안에서 쪽빛으로 서는 한 묶음. 나머지 선은 틀의 먹색을 받는다. */
+/** 그림 안에서 액센트 파랑으로 서는 한 묶음. 나머지 선은 틀의 슬레이트를 받는다. */
 function Accent({ children }: { children: ReactNode }) {
   return <g stroke="var(--ui-accent)">{children}</g>;
 }
@@ -176,7 +176,7 @@ export function ClusterIllustration({ className }: IllustrationProps) {
 export function HubIllustration({ className }: IllustrationProps) {
   const t = useT();
   // 허브는 은유가 아니라 MCP 그 자체를 보인다. 공식 마크를 24x24 에서 3.75배로 키워 틀 가운데에 둔다.
-  // 마크는 선이 아니라 면이라 Frame(stroke) 을 쓰지 않는다. 마크 하나뿐이라 통째로 쪽빛이다
+  // 마크는 선이 아니라 면이라 Frame(stroke) 을 쓰지 않는다. 마크 하나뿐이라 통째로 액센트 파랑이다
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"

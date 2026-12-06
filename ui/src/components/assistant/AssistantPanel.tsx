@@ -342,7 +342,7 @@ export function AssistantPanel({ onClose, variant = "drawer", composerLeft, init
   const Root = home ? "div" : "aside";
   return (
     <Root
-      className={home ? "nokey flex min-h-0 flex-1 flex-col" : "nokey my-2 mr-2 flex h-[calc(100vh-1rem)] w-[384px] shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-hairline"}
+      className={home ? "nokey flex min-h-0 flex-1 flex-col" : "nokey flex min-h-0 w-[384px] shrink-0 flex-col overflow-hidden border-l border-line bg-surface"}
       data-testid="assistant-panel"
       data-variant={variant}
       data-session-id={sessionId ?? undefined}
@@ -351,7 +351,7 @@ export function AssistantPanel({ onClose, variant = "drawer", composerLeft, init
     >
       {/* 홈 챗에는 머리줄이 없다. class 로 감추면 닫기 버튼이 DOM 에 남아 탭으로 닿는다 */}
       {home ? null : (
-      <div className="flex h-[52px] shrink-0 items-center gap-2.5 border-b border-line pl-4 pr-2.5">
+      <div className="flex h-11 shrink-0 items-center gap-2.5 border-b border-line pl-4 pr-2.5">
         <CounterpartBadge kind="assistant" size={26} />
         <div className="font-display text-[15px] font-bold tracking-tight text-heading" data-testid="assistant-wordmark">
           {t.shell.names.assistant}

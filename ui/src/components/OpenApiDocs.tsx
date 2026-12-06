@@ -199,7 +199,7 @@ function OperationDetail({ doc, entry, toolNames }: { doc: OpenApiDocument; entr
         {entry.summary ? <p className="mt-2 text-sm font-medium text-fg">{entry.summary}</p> : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span className="text-muted">{text.operationId}</span>
-          <code className="rounded bg-code px-1.5 py-0.5 font-mono text-[12px] text-code-fg" data-testid="api-docs-operation-id">
+          <code className="rounded-badge bg-code px-1.5 py-0.5 font-mono text-[12px] text-code-fg" data-testid="api-docs-operation-id">
             {entry.operationId ?? "-"}
           </code>
           {toolNames ? (
@@ -414,7 +414,7 @@ export function RichText({ text, className }: { text: string; className?: string
             if (token.kind === "break") return <br key={j} />;
             if (token.kind === "code") {
               return (
-                <code key={j} className="rounded bg-code px-1 font-mono text-[12px] text-code-fg">
+                <code key={j} className="rounded-badge bg-code px-1 font-mono text-[12px] text-code-fg">
                   {token.text}
                 </code>
               );

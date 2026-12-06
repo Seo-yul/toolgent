@@ -211,7 +211,7 @@ function DocumentEditor({ doc, onSave, onReset, onAbsorb, onChanged }: AdvancedE
     <div className="grid gap-4 lg:grid-cols-[1fr_18rem]" data-testid={`advanced-doc-${doc.kind}`}>
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 rounded-md border border-line p-0.5" role="tablist">
+          <div className="flex gap-1 rounded-tile border border-line p-0.5" role="tablist">
             {(
               [
                 ["edit", text.view.edit],
@@ -225,7 +225,7 @@ function DocumentEditor({ doc, onSave, onReset, onAbsorb, onChanged }: AdvancedE
                 type="button"
                 aria-selected={view === v}
                 data-testid={`view-${v}`}
-                className={cn("rounded px-2.5 py-1 text-xs", view === v ? "bg-accent-soft border border-accent-line text-heading" : "text-muted hover:bg-hover")}
+                className={cn("rounded-item px-2.5 py-1 text-xs", view === v ? "bg-accent-soft border border-accent-line text-heading" : "text-muted hover:bg-hover")}
                 onClick={() => setView(v)}
               >
                 {label}
@@ -317,7 +317,7 @@ function DocumentEditor({ doc, onSave, onReset, onAbsorb, onChanged }: AdvancedE
           </Alert>
         ) : null}
         {view === "edit" ? (
-          <Suspense fallback={<div className="h-[28rem] animate-pulse rounded-md bg-hover" data-testid="editor-loading" />}>
+          <Suspense fallback={<div className="h-[28rem] animate-pulse rounded-tile bg-hover" data-testid="editor-loading" />}>
             <MonacoYaml value={yaml} onChange={setYaml} marks={marks} testId="yaml-editor" revealLine={reveal} lineNumbers={false} />
           </Suspense>
         ) : null}

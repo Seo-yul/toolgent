@@ -93,6 +93,12 @@ export const shell: Messages["shell"] = {
   languageSwitch: {
     label: "Language",
   },
+  statusBar: {
+    tenant: "tenant",
+    role: "role",
+    auth: "auth",
+    version: "version",
+  },
   versionBadge: {
     release: "release",
     api: "api",

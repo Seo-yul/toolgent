@@ -28,7 +28,7 @@ export default function MonacoText({ value, onChange, language, readOnly, height
   // 편집기만 흰 바탕으로 남으면 다크 화면에서 그 칸만 도려낸 것처럼 보인다
   const theme = useTheme();
   return (
-    <div data-testid={testId} className={cn("overflow-hidden rounded-md border", readOnly ? "border-line" : "border-field-line")}>
+    <div data-testid={testId} className={cn("overflow-hidden rounded-tile border", readOnly ? "border-line" : "border-field-line")}>
       <Editor
         height={height}
         theme={monacoTheme(theme)}

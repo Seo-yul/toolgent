@@ -221,7 +221,7 @@ export function SpecDiff({ original, changes, accepted, onAcceptedChange, rename
               {splitView ? text.inlineView : text.splitView}
             </Button>
           </div>
-          <Suspense fallback={<div className="h-[32rem] animate-pulse rounded-md bg-hover" data-testid="diff-loading" />}>
+          <Suspense fallback={<div className="h-[32rem] animate-pulse rounded-tile bg-hover" data-testid="diff-loading" />}>
             {/* 좌우·인라인이 바뀌면 편집기를 다시 만든다. Monaco 는 renderSideBySide 를 뜬 뒤에 바꿔도
                  듣지 않아서, 폭을 재서 정하는 답이 늦게 와도 첫 모습 그대로 남는다 */}
             <MonacoDiff key={splitView ? "split" : "inline"} original={originalYaml} modified={modifiedYaml} sideBySide={splitView} inlineBreakpoint={DIFF_SIDE_BY_SIDE_MIN} reveal={reveal} testId="spec-diff-editor" />

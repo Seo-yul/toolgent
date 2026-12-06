@@ -376,7 +376,7 @@ export function HubDetailPage() {
                   <div className="mb-1 font-mono text-xs text-muted">
                     {d.kind} {d.name}
                   </div>
-                  <pre className="max-h-80 overflow-auto rounded-md bg-code p-3 font-mono text-xs text-code-fg" data-testid={`hub-manifest-${d.kind}`}>
+                  <pre className="max-h-80 overflow-auto rounded-tile bg-code p-3 font-mono text-xs text-code-fg" data-testid={`hub-manifest-${d.kind}`}>
                     {toYaml(d.rendered)}
                   </pre>
                 </div>

@@ -94,7 +94,7 @@ export default function MonacoYaml({ value, onChange, marks, readOnly, height = 
   }, [revealLine]);
 
   return (
-    <div data-testid={testId} className={cn("overflow-hidden rounded-md border", readOnly ? "border-line" : "border-field-line")}>
+    <div data-testid={testId} className={cn("overflow-hidden rounded-tile border", readOnly ? "border-line" : "border-field-line")}>
       {/*
         빨강은 "여기가 틀렸다" 는 색이다. 잠긴 줄에 그것을 쓰면 아무것도 잘못되지 않았는데 문서의
         3분의 1이 오류로 보인다(MCPServer 100여 줄 중 30줄이 잠겨 있다). 잠김·무시는 "못 고친다"

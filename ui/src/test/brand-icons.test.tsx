@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ToolgentMark } from "@/components/icons/brand";
 
 describe("brand icons", () => {
-  it("Toolgent 마크는 인주 인장에 글자를 새기고, 40px 부터 안쪽 테를 두른다", () => {
+  it("Toolgent 마크는 둥근 네모에 글자를 얹고, 크기가 달라도 면과 글자 둘뿐이다", () => {
     const { container } = render(
       <>
         <ToolgentMark size={28} className="shrink-0" />
@@ -13,10 +13,12 @@ describe("brand icons", () => {
     );
     const [small, large] = Array.from(container.querySelectorAll("svg"));
     expect(small.getAttribute("width")).toBe("28");
-    // 인주와 글자는 마크만 쓰는 토큰이다. 다크에서는 인주가 조금 밝아진다
-    expect(small.querySelector("rect")?.getAttribute("fill")).toBe("var(--ui-seal)");
-    expect(small.querySelector("path")?.getAttribute("fill")).toBe("var(--ui-seal-ink)");
-    expect(small.querySelector("[data-seal-frame]")).toBeNull();
-    expect(large.querySelector("[data-seal-frame]")).not.toBeNull();
+    // 면과 글자는 마크의 토큰이고 테마를 따른다. 모서리는 한 변(32 칸)의 22% 다
+    for (const mark of [small, large]) {
+      expect(mark.querySelector("rect")?.getAttribute("fill")).toBe("var(--ui-brand)");
+      expect(mark.querySelector("rect")?.getAttribute("rx")).toBe("7.04");
+      expect(mark.querySelector("path")?.getAttribute("fill")).toBe("var(--ui-brand-ink)");
+      expect(mark.children).toHaveLength(2);
+    }
   });
 });

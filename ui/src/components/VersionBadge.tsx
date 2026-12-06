@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
+import type { VersionInfo } from "@/api/types";
 import { useT } from "@/i18n";
 import { getServedUiBuild } from "@/lib/servedBuild";
 import { useVersionInfo } from "@/lib/versionInfo";
@@ -7,6 +8,11 @@ import { useVersionInfo } from "@/lib/versionInfo";
 export const UI_BUILD: string = typeof __UI_BUILD__ === "string" ? __UI_BUILD__ : "dev";
 /** 이 번들을 낸 릴리스 태그. 릴리스로 구운 번들에만 있다. */
 export const UI_RELEASE: string | null = typeof __UI_RELEASE__ === "string" ? __UI_RELEASE__ : null;
+
+/** 제품 판(릴리스 태그). API 쪽 태그를 먼저 보고, 없으면 이 번들의 태그다. 둘 다 없으면 null 이다. */
+export function productRelease(info: VersionInfo | undefined): string | null {
+  return info?.release ?? UI_RELEASE;
+}
 
 /**
  * API 빌드와 지금 실행 중인 UI 빌드를 보여 준다. API 와 UI 는 따로 배포되므로 두 값을 각자 읽는다(D52).
@@ -20,7 +26,7 @@ export function VersionBadge() {
   const served = useQuery({ queryKey: ["served-ui-build"], queryFn: getServedUiBuild, staleTime: 60_000 });
   const servedBuild = served.data ?? null;
   const stale = servedBuild !== null && servedBuild !== UI_BUILD;
-  const release = api.data?.release ?? UI_RELEASE;
+  const release = productRelease(api.data);
   return (
     <div className="text-xs text-muted" data-testid="version-badge">
       {release ? (

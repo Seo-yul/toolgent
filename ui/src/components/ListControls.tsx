@@ -86,7 +86,7 @@ const SEARCH_SIZE = {
   sm: { box: "h-7 w-full gap-1.5 rounded-item px-2.5", icon: 12, input: "text-xs" },
 } as const;
 
-/** 검색칸 (P81: 300px, h34, radius 8). 화면 읽기 프로그램의 이름은 따로 주지 않으면 자리표시 글이다. */
+/** 검색칸 (300px, h34, radius 4). 화면 읽기 프로그램의 이름은 따로 주지 않으면 자리표시 글이다. */
 export function SearchInput({
   value,
   onChange,
@@ -143,7 +143,7 @@ export function DeployedOnlyToggle({
   testId?: string;
 }) {
   const t = useT();
-  // 검색칸과 같은 줄에 서므로 높이도 같다 (D44 둘째). 켜면 쪽빛 옅은 면이 깔린다
+  // 검색칸과 같은 줄에 서므로 높이도 같다 (D44 둘째). 켜면 옅은 액센트 면이 깔린다
   return (
     <label
       className={cn(
@@ -251,9 +251,9 @@ export function ViewToggle({ mode, onChange }: { mode: ListMode; onChange: (mode
 }
 
 /**
- * 테이블 하단 페이지네이션 바: "1–n / 전체" + 페이지 칩 (28px, radius 7).
+ * 테이블 하단 페이지네이션 바: "1–n / 전체" + 페이지 칩 (28px, radius 4).
  *
- * 지금 쪽은 쪽빛이 아니라 한 겹 짙은 선과 굵은 먹 글자로 선다. 쪽빛은 링크와 포커스의 색이라 여기서 쓰면
+ * 지금 쪽은 액센트 파랑이 아니라 한 겹 짙은 선과 굵은 제목색 글자로 선다. 파랑은 링크와 포커스의 색이라 여기서 쓰면
  * 누를 수 있는 것과 지금 있는 곳이 같아 보인다 (P81 1절)
  */
 export function Pagination({ view }: { view: ListView }) {

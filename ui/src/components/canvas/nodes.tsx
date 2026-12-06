@@ -135,7 +135,7 @@ function NodeCard({ id, type, role, title, subtitle, selected, children }: { id:
         className={cn(
           "surface relative w-72 rounded-tile px-3.5 py-3 text-fg transition-[opacity,box-shadow,border-color]",
           selected && "border-accent shadow-raised",
-          // 오류는 테두리가 아니라 링으로 낸다. 테두리를 쓰면 선택 표시(쪽빛 테두리)를 덮어
+          // 오류는 테두리가 아니라 링으로 낸다. 테두리를 쓰면 선택 표시(액센트 테두리)를 덮어
           // 고른 노드인지 알 수 없게 된다. 링은 테두리 바깥이라 둘이 같이 보인다
           errors ? "ring-2 ring-err" : warnings ? "ring-1 ring-warn" : null,
           dim && "opacity-35",
@@ -408,7 +408,7 @@ function KindEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
       interactionWidth={18}
       data-issue={hasError ? "error" : undefined}
       // 오류인 간선은 색과 점선으로 말한다. 노드가 링을 쓰는 것과 같은 뜻이고 선에는 링을 못 두른다.
-      // 고른 간선은 쪽빛으로 굵게 그린다. 빛을 두르지 않으므로 색이 갈래 색과 갈려야 보인다
+      // 고른 간선은 액센트 파랑으로 굵게 그린다. 빛을 두르지 않으므로 색이 갈래 색과 갈려야 보인다
       style={{ stroke: hasError ? "var(--ui-err)" : selected ? "var(--ui-accent)" : kindColor(kind), strokeWidth: selected ? 2.6 : hasError ? 2.4 : 1.8, strokeDasharray: hasError ? "6 4" : undefined, opacity: selected ? 1 : 0.9 }}
     />
   );
@@ -421,7 +421,7 @@ function KeyHint({ keys, children }: { keys: string[]; children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1">
       {keys.map((k) => (
-        <kbd key={k} className="rounded-[4px] border border-line bg-surface-strong px-1 py-px font-sans text-[10px] leading-[1.4] text-fg">
+        <kbd key={k} className="rounded-badge border border-line bg-surface-strong px-1 py-px font-sans text-[10px] leading-[1.4] text-fg">
           {k}
         </kbd>
       ))}

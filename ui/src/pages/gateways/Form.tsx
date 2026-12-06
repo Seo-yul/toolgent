@@ -240,7 +240,7 @@ export function GatewayFormPage() {
           <CardContent className="flex flex-col gap-3">
             <NameFields testId="gp" placeholders={{ display: t.gateways.placeholder, name: "support-gateway" }} value={names} onChange={(next) => set({ names: next })} readOnlyName={editing} errors={nameFieldErrors(save.error)} />
             <p className="text-xs text-muted">{text.backendsHint}</p>
-            <ul className="divide-y divide-line-soft rounded-md border border-line" data-testid="backend-list">
+            <ul className="divide-y divide-line-soft rounded-tile border border-line" data-testid="backend-list">
               {hub.data?.length ? null : (
                 <li className="px-3 py-3 text-sm text-muted">{hub.isLoading ? t.common.loading : text.noHubItems}</li>
               )}

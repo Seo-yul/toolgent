@@ -13,7 +13,7 @@
  * (비서 패널) 두 집합이 이미 e2e 의 계약이라 부품을 합치면서도 이름은 그대로 둔다.
  *
  * 보내기 버튼은 두 가지로 쓴다. `onAbort` 를 주면 도는 동안 같은 버튼이 "중단" 이 되고(갈아 끼우면 포커스가
- * 사라진다), 안 주면 `busyLabel` 을 보이며 잠긴다. 모양은 먹색 둥근 네모 안의 아이콘(위 화살표, 정지, 도는 고리)이고
+ * 사라진다), 안 주면 `busyLabel` 을 보이며 잠긴다. 모양은 주 버튼의 파란 네모 안의 아이콘(위 화살표, 정지, 도는 고리)이고
  * 글은 화면 읽기용으로 남긴다. 접근 이름과 글 내용이 그대로라 테스트가 읽는 계약도 그대로다.
  *
  * `attach` 를 주면 파일을 첨부한다(P36 9절, AttachControls.tsx). 아래 줄 왼쪽 맨 앞에 클립 단추가 서고 붙여 넣은 파일(화면 캡처
@@ -181,7 +181,7 @@ function SendButton({
   const aborting = busy && Boolean(onAbort);
   const label = aborting ? t.chat.composer.abort : busy ? (busyLabel ?? t.chat.composer.busy) : t.chat.composer.send;
   const Icon = aborting ? Square : busy ? LoaderCircle : ArrowUp;
-  // 주 버튼 그대로다(먹 바탕). 카드 입력칸은 34px, 좁은 입력칸은 28px 네모다
+  // 주 버튼 그대로다(파란 바탕). 카드 입력칸은 34px, 좁은 입력칸은 28px 네모다
   return (
     <Button
       type={aborting ? "button" : "submit"}

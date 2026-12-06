@@ -18,7 +18,7 @@ import { Alert, Card, CardContent, CardHeader, CardTitle } from "@/components/ui
 import { Field, Input, Select } from "@/components/ui/input";
 import { useT, type Messages } from "@/i18n";
 import { useAuthState } from "@/lib/auth";
-import { LLM_GATEWAY_KEY, PLATFORM_SETTINGS_KEY } from "@/lib/queryKeys";
+import { LLM_GATEWAY_KEY, myTenantsKey, PLATFORM_SETTINGS_KEY } from "@/lib/queryKeys";
 import { TELEMETRY_POLL_MS } from "@/lib/usage";
 import { formatDate, ownValue } from "@/lib/utils";
 
@@ -184,7 +184,7 @@ function LimitsSection({ orig, readOnly }: { orig: PlatformSettings; readOnly: b
   const auth = useAuthState();
   const [form, setForm] = useState<LimitsForm>(() => formOf(orig.llm_gateway.limits ?? {}));
   // 플랫폼 관리자의 테넌트 목록이다. 테넌트는 등록부가 없어 안내로만 쓴다 (P38 7절)
-  const tenants = useQuery({ queryKey: ["my-tenants", auth.me?.sub ?? null], queryFn: listMyTenants, enabled: auth.me !== null && !readOnly });
+  const tenants = useQuery({ queryKey: myTenantsKey(auth.me?.sub ?? null), queryFn: listMyTenants, enabled: auth.me !== null && !readOnly });
   const known = new Set((tenants.data ?? []).map((m) => m.tenant));
   const limits = limitsFromForm(form);
   const save = useMutation({

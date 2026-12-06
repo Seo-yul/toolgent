@@ -11,7 +11,7 @@ export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElemen
   return <div className={cn("flex items-center justify-between gap-2 border-b border-line px-[18px] py-3", className)} {...props} />;
 }
 
-/** 카드 제목은 14px 먹 글자다. 머리 줄의 선이 제목과 내용을 가르므로 대문자·자간으로 겨루지 않는다 (P81 6절) */
+/** 카드 제목은 13px 제목색 글자다. 머리 줄의 선이 제목과 내용을 가르므로 대문자·자간으로 겨루지 않는다 (P81 6절) */
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
   return <h2 className={cn("text-sm font-semibold text-heading", className)} {...props} />;
 }

@@ -785,7 +785,7 @@ function DefinitionTab({
                     ))}
                   </TBody>
                 </Table>
-                <pre className="max-h-96 overflow-auto rounded-md bg-code p-3 font-mono text-xs text-code-fg" data-testid="preview-yaml">
+                <pre className="max-h-96 overflow-auto rounded-tile bg-code p-3 font-mono text-xs text-code-fg" data-testid="preview-yaml">
                   {preview.documents.map((d) => toYaml(d)).join("---\n")}
                 </pre>
               </>

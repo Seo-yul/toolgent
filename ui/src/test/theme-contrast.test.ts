@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /*
- * 테마 대비 (P81 7절). index.css 의 두 테마 블록을 읽어 글자 토큰이 놓이는 면 위에서 4.5:1(AA),
+ * 테마 대비 (P89 1절). index.css 의 두 테마 블록을 읽어 글자 토큰이 놓이는 면 위에서 4.5:1(AA),
  * 입력칸 경계와 포커스 링이 면 위에서 3:1(SC 1.4.11)을 넘는지 잰다. :root 가 다크이고 라이트 블록은
  * 그 위를 덮으므로 라이트는 두 블록을 합친 값이다.
  */
@@ -73,7 +73,7 @@ describe.each([
     expect(contrast(theme, fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
 
-  // 배지·알림·탭 개수 방울은 옅은 면을 얹은 글자다. 본문 면에도 바탕(한지) 위에도 바로 놓인다
+  // 배지·알림·탭 개수 방울은 옅은 면을 얹은 글자다. 본문 면에도, 바탕에도, 사이드바가 서는 떠 있는 면에도 놓인다
   const TINTED = [
     ["ok-fg", "ok-soft"],
     ["warn-fg", "warn-soft"],
@@ -81,7 +81,7 @@ describe.each([
     ["info-fg", "info-soft"],
     ["link", "accent-soft"],
   ];
-  it.each(TINTED.flatMap(([fg, tint]) => ["surface", "app-base"].map((bg) => [fg, tint, bg])))(
+  it.each(TINTED.flatMap(([fg, tint]) => ["surface", "app-base", "surface-strong"].map((bg) => [fg, tint, bg])))(
     "옅은 면의 글자 %s 는 %s 를 얹은 %s 위에서 4.5:1 을 넘는다",
     (fg, tint, bg) => {
       expect(contrast(theme, fg, bg, tint)).toBeGreaterThanOrEqual(4.5);
@@ -103,9 +103,14 @@ describe.each([
     expect(contrast(theme, fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
 
-  // 인장 글자는 로고라 글자 대비 규칙 밖이지만, 그림으로서 3:1(SC 1.4.11)은 넘게 둔다
-  it("마크의 인장 글자 seal-ink 는 인주 seal 위에서 3:1 을 넘는다", () => {
-    expect(contrast(theme, "seal-ink", "seal")).toBeGreaterThanOrEqual(3);
+  // 상태 줄은 주 버튼과 같은 파란 면에 11.5px 고정폭 글자를 얹는다 (components/StatusBar.tsx)
+  it("상태 줄의 글자 on-primary 는 그 줄의 면 primary 위에서 4.5:1 을 넘는다", () => {
+    expect(contrast(theme, "on-primary", "primary")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // 마크의 글자는 로고라 글자 대비 규칙 밖이지만, 그림으로서 3:1(SC 1.4.11)은 넘게 둔다
+  it("마크의 글자 brand-ink 는 마크의 면 brand 위에서 3:1 을 넘는다", () => {
+    expect(contrast(theme, "brand-ink", "brand")).toBeGreaterThanOrEqual(3);
   });
 
   it.each([

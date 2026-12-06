@@ -16,12 +16,12 @@ export function setupMonaco(): void {
   window.MonacoEnvironment = { getWorker: () => createWorker() };
   loader.config({ monaco });
   // 기본 vs 테마는 커서 줄에 회색 테두리(#eeeeee)를 그려 빈 편집기에서 첫 줄이 덜 그린 상자처럼 보인다.
-  // 라이트는 테두리를 없애고 옅은 먹 바탕으로만 커서 줄을 알린다. 값은 라이트 --ui-hover 와 같다.
+  // 라이트는 테두리를 없애고 옅은 슬레이트 바탕으로만 커서 줄을 알린다. 값은 라이트 --ui-hover 와 같다.
   // Monaco 의 색은 CSS 변수를 읽지 못하므로 hex 로 옮겨 적는다 (P81 1절)
   monaco.editor.defineTheme(MONACO_LIGHT, {
     base: "vs",
     inherit: true,
     rules: [],
-    colors: { "editor.lineHighlightBorder": "#00000000", "editor.lineHighlightBackground": "#1a19170b" },
+    colors: { "editor.lineHighlightBorder": "#00000000", "editor.lineHighlightBackground": "#1118270b" },
   });
 }

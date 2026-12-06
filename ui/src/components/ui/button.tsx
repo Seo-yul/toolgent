@@ -4,13 +4,13 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 /*
- * 채운 버튼(주·지우기)의 비활성. 먹 바탕을 반투명으로 두면 켜진 버튼처럼 보이므로 무채색 면과 입력칸 선으로 바꾼다
+ * 채운 버튼(주·지우기)의 비활성. 파란 바탕을 반투명으로 두면 켜진 버튼처럼 보이므로 무채색 면과 입력칸 선으로 바꾼다
  */
 const DISABLED_FILLED = "disabled:border disabled:border-field-line disabled:bg-surface-strong disabled:text-dim disabled:shadow-none disabled:opacity-70";
 
 /*
- * 버튼 (P81 4절, 시안의 "부품"). 주 버튼은 먹으로 채우고 화면에 하나뿐이다(D44). 나머지는 테두리나 글자뿐이라
- * 화면에서 진한 면은 주 버튼 하나다. 크기는 sm 28 · default 34 · lg 40px 이고, 그림 하나만 든 네모 버튼은
+ * 버튼 (P81 4절, 시안의 "부품"). 주 버튼은 액센트 파랑으로 채우고 화면에 하나뿐이다(D44). 나머지는 테두리나 글자뿐이라
+ * 화면에서 채운 파란 컨트롤은 주 버튼 하나다. 크기는 sm 28 · default 34 · lg 40px 이고, 그림 하나만 든 네모 버튼은
  * icon 34 · icon-sm 28px 이다(대화 입력칸의 보내기).
  *
  * `buttonVariants` 를 cn 없이 바로 쓰는 링크·라벨이 있어 겹치는 클래스가 merge 되지 않는다. 그래서 바탕 줄에는
@@ -21,9 +21,9 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        /* 먹 바탕 + 흰 글자. 다크에서는 종이색 바탕 + 먹 글자로 뒤집힌다 */
+        /* 파란 바탕 + 흰 글자. 다크에서는 밝은 파랑 바탕 + 짙은 글자다 */
         default: `border-transparent bg-primary text-on-primary shadow-hairline hover:bg-primary-hover ${DISABLED_FILLED}`,
-        /* 머리 줄의 보조 동작. 흰 면에 테두리와 머리카락 그림자를 얹어 눌리는 것으로 읽힌다 */
+        /* 머리 줄의 보조 동작. 본문 면에 테두리와 머리카락 그림자를 얹어 눌리는 것으로 읽힌다 */
         secondary: "border-control-line bg-surface text-heading shadow-hairline hover:border-field-line hover:bg-surface-strong disabled:opacity-60",
         /* 표 칸·카드 안처럼 그림자가 겹치는 자리의 테두리 버튼 */
         outline: "border-control-line bg-surface text-fg hover:bg-surface-strong hover:text-heading disabled:opacity-60",

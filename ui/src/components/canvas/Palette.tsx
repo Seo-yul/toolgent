@@ -55,7 +55,7 @@ export function Palette({
                 onClick={() => onAdd(type)}
                 className={cn("flex w-full cursor-grab items-start gap-2.5 rounded-item border border-line bg-surface-strong px-2.5 py-2 text-left transition-colors hover:bg-hover active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50")}
               >
-                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px]" style={{ background: kindTint(kindColor(type)), color: kindColor(type) }} aria-hidden>
+                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-item" style={{ background: kindTint(kindColor(type)), color: kindColor(type) }} aria-hidden>
                   <Icon size={13} />
                 </span>
                 <span className="min-w-0">

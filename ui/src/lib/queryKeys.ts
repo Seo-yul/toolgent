@@ -20,6 +20,11 @@ export const AUTH_CONFIG_KEY = ["auth-config"] as const;
 /** GET /version. 사이드바의 빌드 표시와 플랫폼 API 문서 팝업(P59)이 같은 응답을 본다. */
 export const VERSION_KEY = ["version"] as const;
 
+/**
+ * GET /tenants (내 소속 목록). 테넌트 전환, LLM Gateway 카드, 상태 줄이 같은 목록을 본다. 사람마다의 목록이라 sub 로 나눈다.
+ */
+export const myTenantsKey = (sub: string | null) => ["my-tenants", sub] as const;
+
 /** GET /clusters. 플랫폼 전역이다. */
 export const CLUSTERS_KEY = ["clusters"] as const;
 

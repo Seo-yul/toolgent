@@ -54,7 +54,7 @@ export default function MonacoDiff({ original, modified, sideBySide, inlineBreak
   }, [reveal]);
 
   return (
-    <div data-testid={testId} className="overflow-hidden rounded-md border border-line">
+    <div data-testid={testId} className="overflow-hidden rounded-tile border border-line">
       {/* 인라인일 때 Monaco 는 원본 편집기를 없애지 않고 몇 픽셀로 남겨 둔다. 그러면 글자 한 칸씩만
           비어져 나오는 띠가 왼쪽에 생긴다. 그릴 것이 없는 칸이므로 아예 감춘다 */}
       {sideBySide ? null : <style>{`[data-testid="${testId}"] .editor.original { display: none !important; }`}</style>}

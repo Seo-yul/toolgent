@@ -116,6 +116,13 @@ export const shell = {
   languageSwitch: {
     label: "Language",
   },
+  /** 맨 아래 상태 줄의 항목 이름 (P89 2절). 두 언어가 같은 짧은 소문자 낱말을 쓴다. version 은 낭독용 이름이다. */
+  statusBar: {
+    tenant: "tenant",
+    role: "role",
+    auth: "auth",
+    version: "version",
+  },
   /** 계정 메뉴 아래의 빌드 표시 (P81 5절). */
   versionBadge: {
     release: "release",
