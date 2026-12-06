@@ -65,7 +65,7 @@ on:
         default: ""
   # 매주 develop 에서 모든 게이트를 돌린다. 후보 사이에 쌓인 어긋남을 다음 태그 전에 알기 위해서다
   schedule:
-    - cron: "0 17 * * 6" # 매주 일요일 02:00 KST
+    - cron: "0 17 * * 6" # 매주 일요일 02:00 KST (토요일 17:00 UTC)
 
 permissions:
   contents: read
