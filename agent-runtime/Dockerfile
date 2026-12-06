@@ -41,7 +41,7 @@ RUN --mount=type=secret,id=toolgent_ca,required=false --mount=type=tmpfs,target=
     with-toolgent-ca uv sync --frozen --no-dev --no-install-project
 
 # 셸도 패키지 관리자도 없는 베이스다. 바탕은 digest 로 고정하고 OS 보안 판은 make base-pins 가 고정을 옮길 때 따라온다(D55)
-FROM gcr.io/distroless/cc-debian13:latest@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44
+FROM gcr.io/distroless/cc-debian13:latest@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0
 WORKDIR /app
 # 베이스에는 C.UTF-8 로캘 데이터가 없다. LANG 이 없는 로캘을 가리키면 setlocale(LC_ALL, "") 이 실패하므로 빌드 단계의
 # libc-bin 에서 가져온다
