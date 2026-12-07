@@ -70,7 +70,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/toolgent-e2e-evaluation.XXXXXX")"
 K=(kubectl --context "$CTX")
 AUTH=()                            # header 모드라 Bearer 가 없다 (lib/e2e_api.sh 가 읽는다)
 PF_API=""
-HOME_ID=""; MS_ID=""; PET_BP_ID=""; PET_MS_ID=""; AG_ID=""; SET_ID=""; GATE_ON=0
+HOME_ID=""; MS_ID=""; PET_BP_ID=""; PET_MS_ID=""; AG_ID=""; AG_NS=""; SET_ID=""; GATE_ON=0
 
 . "$HERE/lib/e2e_pf.sh"
 kill_stale_pf "$API_PORT"
@@ -83,6 +83,8 @@ kill_stale_pf "$API_PORT"
 . "$HERE/lib/e2e_sse.sh"
 # calc_mcp_server·calc_teardown 은 여기에 있다
 . "$HERE/lib/e2e_calc.sh"
+# 내려가는 파드가 다 지워질 때까지 기다리는 wait_pods_settled 와 Agent 파드의 셀렉터(AGENT_POD_SELECTOR)는 여기에 있다
+. "$HERE/lib/e2e_control_plane.sh"
 
 cleanup() {
   # 게이트는 Agent 문서의 칸이라 Agent 와 함께 사라지지만, Agent 를 지우지 못했을 때 남은 게이트가 다음 실행을 막지 않게 먼저 끈다
@@ -216,6 +218,7 @@ create_fresh 3 /agents "$AG_NAME" "$(agent_body "평가 e2e 의 첫 리비전이
 AG_ID="$CREATED_ID"
 echo ">> waiting up to ${READY_TIMEOUT}s for agent $AG_ID r1"
 deploy_ready 3 /agents "$AG_ID" "{\"cluster_id\": \"$HOME_ID\"}"
+AG_NS="$(jq_ 'd["k8s"]["namespace"]')"
 save_revision 3 "평가 e2e 의 둘째 리비전이다."
 code="$(api POST "/agents/$AG_ID/redeploy" '{}')"
 [ "$code" = 200 ] || die 3 "redeploy r2 -> $code"
@@ -325,6 +328,14 @@ wait_ready "/agents/$AG_ID" 6
 pass 6 "gate on: new content without a run -> 409 evaluation_required (no_run); after run $GATE_RUN passed, r4 deployed and the history names it; replicas-only redeploy passed; skip deployed r5 and kept its reason"
 
 # ---------- 7. a copy needs consent, replaces the phone number, and goes with the rating ----------
+# 6 의 마지막 재배포로 내려가는 옛 파드가 다 지워질 때까지 기다린다. Ready 는 옛 파드가 종료에 들어가면 나오고 그 파드는
+# preStop 동안 요청에 답한다. 이 Agent 는 memory 가 없어 세션이 파드마다 따로 있으므로, 옛 파드가 받은 채팅의 세션은 새
+# 파드에 없고 그 턴에 좋아요를 남기는 요청이 404 session_not_found 다 (2026-12-06 실측). 기다린 뒤 파드가 하나인지 본다.
+# wait_pods_settled 는 셀렉터에 맞는 파드가 없어도 지나가므로, 이 확인이 없으면 기다림이 헛돌아도 드러나지 않는다
+wait_pods_settled "$AG_NS" "$AGENT_POD_SELECTOR$AG_ID" \
+  || die 7 "the old pods of agent $AG_ID were still terminating after ${POD_SETTLE_SECONDS}s" "$(agent_pods "$AG_NS" "$AG_ID" || true)"
+PODS="$(agent_pods "$AG_NS" "$AG_ID" | tr '\n' ' ')" || die 7 "kubectl could not list the pods of agent $AG_ID in $AG_NS" ""
+[ "$(printf '%s' "$PODS" | wc -w | tr -d ' ')" = 1 ] || die 7 "pods of agent $AG_ID in $AG_NS: ${PODS:-none} (expected 1)" "$PODS"
 code="$(chat "/agents/$AG_ID/chat" "$(msg "$PHONE_MSG")")"
 [ "$code" = 200 ] && [ "$(sse_ 'names[-1]')" = "done" ] || { cp "$WORK/sse" "$WORK/body"; die 7 "chat -> $code"; }
 SID="$(sse_ 'first("done")["session_id"]')"; TID="$(sse_ 'first("done")["turn_id"]')"
