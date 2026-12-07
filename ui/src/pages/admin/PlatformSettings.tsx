@@ -22,6 +22,7 @@ import { PageHeader } from "@/components/Layout";
 import { useAdminAccess } from "./permission";
 import { WebToolsSection } from "./WebToolsSettings";
 import { type Messages, useT } from "@/i18n";
+import { cleanApiKey } from "@/lib/apiKey";
 import { ASSISTANT_CONFIG_KEY, CLUSTERS_KEY, LLM_GATEWAY_KEY, PLATFORM_SETTINGS_KEY } from "@/lib/queryKeys";
 import { DEFAULT_EMBEDDING_MODELS, supportsEmbedding } from "@/lib/knowledge";
 import { DEFAULT_BASE_URLS, DEFAULT_MODELS, routingForm, routingFromForm, sdkKind, type RoutingForm } from "@/lib/providers";
@@ -53,7 +54,7 @@ export const MANAGED_KEY_SECRET_PREFIX = "toolgent-llm-key-";
 /** provider 키가 지금 어디에 있는지 한 줄로. 키 값은 화면에 다시 보이지 않는다. */
 export function keyStateText(t: Messages, p: FormProvider): string {
   const text = t.admin.platformSettings.provider.key;
-  if (p.api_key_input?.trim()) return text.pending;
+  if (cleanApiKey(p.api_key_input)) return text.pending;
   const secret = p.api_key_secret?.trim();
   if (!secret) return text.none;
   return secret.startsWith(MANAGED_KEY_SECRET_PREFIX) ? text.managed(secret) : text.operator(secret);
@@ -161,7 +162,7 @@ export function buildPatch(orig: PlatformSettings, f: FormState): PlatformSettin
 
 /** 줄의 연결 확인 요청. 줄의 값을 저장이 보내는 모양으로 바꾼 것과, 키 칸에 입력한 키다(없으면 null 이고 플랫폼이 Secret 에서 읽는다). */
 function checkRequest(p: FormProvider): LLMProviderDraftCheck {
-  return { provider: toProvider(p), api_key: p.api_key_input?.trim() || null };
+  return { provider: toProvider(p), api_key: cleanApiKey(p.api_key_input) || null };
 }
 
 type CheckState = { status: "pending" } | { status: "done"; result: LLMProviderCheck } | { status: "error"; error: unknown };
@@ -298,7 +299,7 @@ function ProviderRow({
             value={p.api_key_input ?? ""}
             onChange={(e) => onChange({ api_key_input: e.target.value })}
           />
-          <span className={p.api_key_secret || p.api_key_input?.trim() ? "text-[11px] text-muted" : "text-[11px] text-warn-fg"} data-testid={`ps-provider-key-state-${i}`}>
+          <span className={p.api_key_secret || cleanApiKey(p.api_key_input) ? "text-[11px] text-muted" : "text-[11px] text-warn-fg"} data-testid={`ps-provider-key-state-${i}`}>
             {keyStateText(t, p)}
           </span>
           <details className="text-[11px]">
@@ -439,7 +440,7 @@ export function PlatformSettingsPage() {
 
   function submit() {
     const patch = buildPatch(orig, form!);
-    const keys = form!.llm_providers.filter((p) => p.api_key_input?.trim()).map((p) => ({ name: p.name.trim(), key: p.api_key_input!.trim() }));
+    const keys = form!.llm_providers.map((p) => ({ name: p.name.trim(), key: cleanApiKey(p.api_key_input) })).filter((k) => k.key);
     if (!Object.keys(patch).length && !keys.length) {
       setNotice({ kind: "noChange" });
       return;

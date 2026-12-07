@@ -156,7 +156,11 @@ describe("platform settings (/admin/settings)", () => {
     expect(screen.getByTestId("ps-provider-key-state-1")).toHaveTextContent("키가 없습니다.");
     const key = screen.getByTestId("ps-provider-key-1");
     expect(key).toHaveAttribute("type", "password");
-    await user.type(key, "sk-new-key-123");
+    // 공백과 보이지 않는 글자뿐이면 키가 없는 것이다
+    await user.type(key, " \u200b");
+    expect(screen.getByTestId("ps-provider-key-state-1")).toHaveTextContent("키가 없습니다.");
+    // 붙여 넣은 키의 가운데에 낀 공백과 보이지 않는 글자는 빼고 보낸다
+    await user.type(key, "sk-new \u200b-key-123\u00a0");
     expect(screen.getByTestId("ps-provider-key-state-1")).toHaveTextContent("저장하면 Secret 에 넣습니다.");
     // 저장한 뒤의 설정에는 새 provider 가 있고, 키는 플랫폼이 만든 Secret 을 가리킨다
     const saved = { name: "openai-mini", kind: "openai", model: null, api_key_secret: "toolgent-llm-key-openai-mini", base_url: null, embedding_model: null, routing: null, stream_usage: true };
@@ -173,7 +177,8 @@ describe("platform settings (/admin/settings)", () => {
     await waitFor(() => expect(lastRequest("PUT", "/settings/llm-providers/openai-mini/api-key")).toBeDefined());
     const patch = lastRequest("PATCH", "/settings")?.body as { llm_providers: Record<string, unknown>[] };
     expect(patch.llm_providers[1]).toEqual({ name: "openai-mini", kind: "openai", model: null, api_key_secret: null, base_url: null, embedding_model: null, routing: null, stream_usage: true });
-    expect(JSON.stringify(patch)).not.toContain("sk-new-key-123");
+    // 칸에 있는 그대로의 키와 다듬은 키가 함께 가진 앞머리로 본다
+    expect(JSON.stringify(patch)).not.toContain("sk-new");
     expect(lastRequest("PUT", "/settings/llm-providers/openai-mini/api-key")?.body).toEqual({ api_key: "sk-new-key-123" });
     expect(await screen.findByTestId("ps-notice")).toHaveTextContent("openai-mini 의 키를 Secret 에 넣었습니다.");
     // 넣은 키가 Secret 에서 읽혀 통하는지 바로 확인한다. 저장된 줄의 값을 보내고 키는 보내지 않는다
@@ -285,6 +290,10 @@ describe("platform settings (/admin/settings)", () => {
     await user.click(screen.getByTestId("ps-provider-check-0"));
     await waitFor(() => expect(screen.getByTestId("ps-provider-check-result-0")).toHaveTextContent("invalid_value"));
     expect(screen.getByTestId("ps-provider-check-hint-0")).toHaveTextContent(reason);
+    // 눈에 보이는 다른 글자가 든 키는 서버가 거절한다. 그 까닭은 사전의 문장이다
+    server.use(http.post("/settings/llm-providers/check", () => apiError(422, "invalid_api_key", "the API key must be one line of ASCII without spaces")));
+    await user.click(screen.getByTestId("ps-provider-check-0"));
+    await waitFor(() => expect(screen.getByTestId("ps-provider-check-hint-0")).toHaveTextContent(dictionary("ko").errors.codes.invalid_api_key));
     // 답이 온 확인에는 까닭 줄이 없다
     server.use(http.post("/settings/llm-providers/check", () => HttpResponse.json({ ok: true, code: "ok" })));
     await user.click(screen.getByTestId("ps-provider-check-0"));
@@ -306,9 +315,9 @@ describe("platform settings (/admin/settings)", () => {
     expect(screen.getByTestId("ps-provider-check-1")).toBeEnabled();
     expect(screen.getByTestId("ps-provider-check-1")).toHaveAttribute("title", text.checkTitle);
 
-    // 입력한 주소와 키가 그대로 간다. 저장 요청은 없다
+    // 입력한 주소와, 공백과 보이지 않는 글자를 뺀 키가 간다. 저장 요청은 없다
     await user.type(screen.getByTestId("ps-provider-url-1"), "http://gw.test/v1");
-    await user.type(screen.getByTestId("ps-provider-key-1"), " sk-typed-key ");
+    await user.type(screen.getByTestId("ps-provider-key-1"), " sk-ty ped\u200b-key ");
     await user.click(screen.getByTestId("ps-provider-check-1"));
     expect(await screen.findByTestId("ps-provider-check-result-1")).toHaveTextContent(CHECK_RESULT.ok);
     expect(lastRequest("POST", "/settings/llm-providers/check")?.body).toEqual({
@@ -317,8 +326,8 @@ describe("platform settings (/admin/settings)", () => {
     });
     expect(lastRequest("PATCH", "/settings")).toBeUndefined();
     expect(lastRequest("PUT", "/settings/llm-providers/gw-new/api-key")).toBeUndefined();
-    // 입력한 키는 폼에 그대로 남아 저장할 때 쓰인다
-    expect(screen.getByTestId("ps-provider-key-1")).toHaveValue(" sk-typed-key ");
+    // 입력한 키는 폼에 그대로 남아 저장할 때 쓰인다. 공백과 보이지 않는 글자는 보낼 때 뺀다
+    expect(screen.getByTestId("ps-provider-key-1")).toHaveValue(" sk-ty ped\u200b-key ");
   });
 
   it("shows a check result only on a row that holds the values it was made with", async () => {

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { useT } from "@/i18n";
+import { cleanApiKey } from "@/lib/apiKey";
 import { DATA_PLANE_AUTH_KEY, PLATFORM_SETTINGS_KEY } from "@/lib/queryKeys";
 
 import { useAdminAccess } from "./permission";
@@ -61,11 +62,13 @@ export function WebToolsSection({ orig, readOnly }: { orig: PlatformSettings; re
   const fetch = form.tools.fetch!;
   const search = form.tools.search!;
   const setTools = (patch: Partial<WebToolsSettings>) => setForm((f) => ({ ...f, tools: { ...f.tools, ...patch } }));
+  // 저장이 보내는 키. 붙여 넣은 키에서 공백과 보이지 않는 글자를 뺀 것이다
+  const apiKey = cleanApiKey(form.apiKey);
   const save = useMutation({
     mutationFn: async () => {
       const patch = webPatch(orig, form);
       if (Object.keys(patch).length) await patchPlatformSettings(patch);
-      if (form.apiKey.trim()) await setWebSearchKey(form.apiKey.trim());
+      if (apiKey) await setWebSearchKey(apiKey);
     },
     onSuccess: () => {
       setForm((f) => ({ ...f, apiKey: "" }));
@@ -78,10 +81,10 @@ export function WebToolsSection({ orig, readOnly }: { orig: PlatformSettings; re
   const { isPlatformAdmin } = useAdminAccess();
   const dataPlane = useQuery({ queryKey: DATA_PLANE_AUTH_KEY, queryFn: getDataPlaneAuth, enabled: isPlatformAdmin });
   const staleCa = dataPlane.data?.mcp_servers_stale_ca ?? 0;
-  const dirty = Object.keys(webPatch(orig, form)).length > 0 || Boolean(form.apiKey.trim());
+  const dirty = Object.keys(webPatch(orig, form)).length > 0 || Boolean(apiKey);
   // 키 상태와 연결 확인의 말은 provider 표의 것이다. 검색 키는 늘 화면에서 넣은 관리 Secret 이다
   const providerText = t.admin.platformSettings.provider;
-  const keyText = form.apiKey.trim() ? providerText.key.pending : search.api_key_secret ? providerText.key.managed(search.api_key_secret) : providerText.key.none;
+  const keyText = apiKey ? providerText.key.pending : search.api_key_secret ? providerText.key.managed(search.api_key_secret) : providerText.key.none;
   return (
     <fieldset className="contents" disabled={readOnly}>
       <Card className="lg:col-span-2" data-testid="ps-web-tools">

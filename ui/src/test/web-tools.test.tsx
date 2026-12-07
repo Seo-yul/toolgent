@@ -144,7 +144,13 @@ describe("설정의 웹 Tool 카드 저장", () => {
     const model = await screen.findByTestId("ps-model");
     await user.clear(model);
     await user.type(model, "claude-sonnet-5");
-    await user.type(screen.getByTestId("ps-web-search-key"), "brave-key");
+    // 공백과 보이지 않는 글자뿐이면 키가 없는 것이다. 저장할 것이 없다
+    await user.type(screen.getByTestId("ps-web-search-key"), " \u200b");
+    expect(screen.getByTestId("ps-web-save")).toBeDisabled();
+    expect(screen.getByTestId("ps-web-search-key-state")).not.toHaveTextContent(ko.admin.platformSettings.provider.key.pending);
+    // 붙여 넣은 키에 낀 공백과 보이지 않는 글자는 빼고 보낸다
+    await user.type(screen.getByTestId("ps-web-search-key"), "bra ve\u200b-key ");
+    expect(screen.getByTestId("ps-web-search-key-state")).toHaveTextContent(ko.admin.platformSettings.provider.key.pending);
     expect(screen.getByTestId("ps-web-search-key")).toHaveAttribute("autocomplete", "new-password");
     expect(screen.getByTestId("ps-web-search-check")).toBeDisabled();
     await user.click(screen.getByTestId("ps-web-save"));
