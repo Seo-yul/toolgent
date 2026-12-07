@@ -242,6 +242,7 @@ export const errors: Messages["errors"] = {
     no_api_key: "The Secret holds no API key. In Platform Settings, select a Secret that holds the key.",
     provider_no_key: "Could not read the provider's API key. Check the key Secret in Platform Settings.",
     no_secret_store: "There is no home cluster to read the key Secret from. Ask an admin to connect a home cluster.",
+    invalid_api_key: "The API key contains characters that cannot be used. Copy only the key and paste it again.",
     auth: "The provider rejected the key. Check in Platform Settings that the key value is correct.",
     connection: "Could not reach the provider. Check the endpoint address and the network.",
     provider_error: "The provider returned an error. Try again in a moment, and if it keeps happening, check the provider settings.",

@@ -275,8 +275,10 @@ export type ProviderKind = Exclude<LLMProvider["kind"], "stub">;
 export type LLMProvider = Schemas["LLMProvider"];
 /** OpenRouter 업체 선호 (T19). openrouter provider 만 갖는다. */
 export type ProviderRouting = Schemas["ProviderRouting"];
-/** `POST /settings/llm-providers/{name}/check`. code 는 고정 6종이고 provider 원문 메시지는 없다. */
+/** 연결 확인 `POST /settings/llm-providers/check` 의 응답. code 는 고정된 값이고 provider 원문 메시지는 없다. */
 export type LLMProviderCheck = Schemas["LLMProviderCheckOut"];
+/** 연결 확인의 요청. provider 는 줄의 값을 저장이 보내는 모양으로 바꾼 것이고, api_key 는 키 칸에 입력한 키다(없으면 null 이고 플랫폼이 Secret 에서 읽는다). */
+export type LLMProviderDraftCheck = Schemas["LLMProviderDraftCheckIn"];
 export type PlatformSettings = Schemas["PlatformSettingsOut"];
 export type PlatformSettingsPatch = Schemas["SettingsPatch"];
 export type DataPlaneAuth = Schemas["DataPlaneAuthOut"];

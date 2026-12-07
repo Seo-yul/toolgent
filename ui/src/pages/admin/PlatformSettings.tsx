@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { ApiError } from "@/api/client";
-import { checkLlmProvider, getLlmGateway, getPlatformSettings, listClusters, patchPlatformSettings, setLlmProviderKey } from "@/api/resources";
+import { checkLlmProviderDraft, getLlmGateway, getPlatformSettings, listClusters, patchPlatformSettings, setLlmProviderKey } from "@/api/resources";
 import {
   ASSISTANT_EFFORTS,
   ASSISTANT_MAX_TOOL_CALLS,
@@ -10,18 +9,20 @@ import {
   type AssistantSettings,
   type LLMProvider,
   type LLMProviderCheck,
+  type LLMProviderDraftCheck,
   type LlmGatewayProviderState,
   type PlatformSettings,
   type PlatformSettingsPatch,
   type ProviderKind,
 } from "@/api/types";
-import { ErrorMessage } from "@/components/ErrorMessage";
+import { describeError, ErrorMessage } from "@/components/ErrorMessage";
 import { Link } from "react-router";
 
 import { PageHeader } from "@/components/Layout";
 import { useAdminAccess } from "./permission";
 import { WebToolsSection } from "./WebToolsSettings";
 import { type Messages, useT } from "@/i18n";
+import { cleanApiKey } from "@/lib/apiKey";
 import { ASSISTANT_CONFIG_KEY, CLUSTERS_KEY, LLM_GATEWAY_KEY, PLATFORM_SETTINGS_KEY } from "@/lib/queryKeys";
 import { DEFAULT_EMBEDDING_MODELS, supportsEmbedding } from "@/lib/knowledge";
 import { DEFAULT_BASE_URLS, DEFAULT_MODELS, routingForm, routingFromForm, sdkKind, type RoutingForm } from "@/lib/providers";
@@ -53,7 +54,7 @@ export const MANAGED_KEY_SECRET_PREFIX = "toolgent-llm-key-";
 /** provider 키가 지금 어디에 있는지 한 줄로. 키 값은 화면에 다시 보이지 않는다. */
 export function keyStateText(t: Messages, p: FormProvider): string {
   const text = t.admin.platformSettings.provider.key;
-  if (p.api_key_input?.trim()) return text.pending;
+  if (cleanApiKey(p.api_key_input)) return text.pending;
   const secret = p.api_key_secret?.trim();
   if (!secret) return text.none;
   return secret.startsWith(MANAGED_KEY_SECRET_PREFIX) ? text.managed(secret) : text.operator(secret);
@@ -103,6 +104,24 @@ function fromSettings(s: PlatformSettings): FormState {
   };
 }
 
+/**
+ * 폼의 줄 → 서버가 받는 provider. 저장(PATCH)과 저장 전 연결 확인이 같은 값을 보낸다. embedding_model 은 Knowledge Base 가
+ * 쓰는 임베딩 모델이다(D32). 빈 문자열은 null(kind 기본)이고 supportsEmbedding 이 거짓인 kind 는 항상 null 이다.
+ */
+function toProvider(p: FormProvider): LLMProvider {
+  return {
+    name: p.name.trim(),
+    kind: p.kind,
+    model: p.model?.trim() || null,
+    api_key_secret: p.api_key_secret?.trim() || null,
+    base_url: p.base_url?.trim() || null,
+    embedding_model: supportsEmbedding(p.kind) ? p.embedding_model?.trim() || null : null,
+    // 업체 선호는 openrouter 만 받는다. 다른 kind 로 바꾸면 적혀 있던 값은 서버가 거부하므로 비운다
+    routing: p.kind === "openrouter" ? routingFromForm(p.routing_form) : null,
+    stream_usage: p.stream_usage ?? true,
+  };
+}
+
 /** 폼 → PATCH 본문. 원본과 다른 키만 넣는다. */
 export function buildPatch(orig: PlatformSettings, f: FormState): PlatformSettingsPatch {
   const patch: PlatformSettingsPatch = {};
@@ -113,18 +132,7 @@ export function buildPatch(orig: PlatformSettings, f: FormState): PlatformSettin
   if (cluster !== orig.default_cluster_id) patch.default_cluster_id = cluster;
   const oidc = f.oidc_enabled ? { issuer: f.oidc_issuer.trim(), client_id: f.oidc_client_id.trim(), audience: f.oidc_audience.trim() || null } : null;
   if (JSON.stringify(oidc) !== JSON.stringify(orig.oidc)) patch.oidc = oidc;
-  // embedding_model 은 Knowledge Base 가 쓰는 임베딩 모델이다(D32). 빈 문자열은 null(kind 기본)이고 supportsEmbedding 이 거짓인 kind 는 항상 null 이다
-  const providers = f.llm_providers.map((p) => ({
-    name: p.name.trim(),
-    kind: p.kind,
-    model: p.model?.trim() || null,
-    api_key_secret: p.api_key_secret?.trim() || null,
-    base_url: p.base_url?.trim() || null,
-    embedding_model: supportsEmbedding(p.kind) ? p.embedding_model?.trim() || null : null,
-    // 업체 선호는 openrouter 만 받는다. 다른 kind 로 바꾸면 적혀 있던 값은 서버가 거부하므로 비운다
-    routing: p.kind === "openrouter" ? routingFromForm(p.routing_form) : null,
-    stream_usage: p.stream_usage ?? true,
-  }));
+  const providers = f.llm_providers.map(toProvider);
   const origProviders = orig.llm_providers.map((p) => ({
     name: p.name,
     kind: p.kind,
@@ -152,14 +160,25 @@ export function buildPatch(orig: PlatformSettings, f: FormState): PlatformSettin
   return patch;
 }
 
-type CheckState = { status: "pending" } | { status: "done"; result: LLMProviderCheck } | { status: "error"; code: string };
+/** 줄의 연결 확인 요청. 줄의 값을 저장이 보내는 모양으로 바꾼 것과, 키 칸에 입력한 키다(없으면 null 이고 플랫폼이 Secret 에서 읽는다). */
+function checkRequest(p: FormProvider): LLMProviderDraftCheck {
+  return { provider: toProvider(p), api_key: cleanApiKey(p.api_key_input) || null };
+}
 
-/** 연결 확인 배지. 결과 문구는 사전이 코드로 고른다. 서버는 고정 코드만 주고 provider 의 원문 메시지는 주지 않는다 (D25). */
-function checkBadge(t: Messages, state: CheckState): { variant: BadgeProps["variant"]; text: string } {
+type CheckState = { status: "pending" } | { status: "done"; result: LLMProviderCheck } | { status: "error"; error: unknown };
+
+/**
+ * 연결 확인 배지. 결과 문구는 사전이 코드로 고른다. 서버는 고정 코드만 주고 provider 의 원문 메시지는 주지 않는다 (D25).
+ *
+ * 요청이 거절되면 hint 가 까닭이다. 이름, 주소, 키처럼 줄에서 고칠 수 있는 것이 많으므로 사전의 문장을, 사전에 없는 코드는 서버가
+ * 적은 까닭을 배지 아래에 보인다.
+ */
+function checkBadge(t: Messages, state: CheckState): { variant: BadgeProps["variant"]; text: string; hint?: string } {
   const text = t.admin.platformSettings.provider;
   if (state.status === "pending") return { variant: "muted", text: text.checking };
-  if (state.status === "error") return { variant: "error", text: text.checkFailed(state.code) };
-  return { variant: state.result.ok ? "ok" : "error", text: text.checkResult[state.result.code] };
+  if (state.status === "done") return { variant: state.result.ok ? "ok" : "error", text: text.checkResult[state.result.code] };
+  const { text: sentence, detail, code } = describeError(t, state.error);
+  return { variant: "error", text: text.checkFailed(code ?? "error"), hint: detail || sentence };
 }
 
 /** 저장 결과 안내. 상태에는 문장 대신 무슨 일이 있었는지만 둔다. keyed 는 키를 Secret 에 넣은 provider 이름이다. */
@@ -201,11 +220,10 @@ function GatewayState({ state, i }: { state: LlmGatewayProviderState; i: number 
   );
 }
 
-/** provider 표의 한 줄. 연결 확인은 저장된 provider 만 부를 수 있어 `saved` 가 아니면 버튼을 잠근다. */
+/** provider 표의 한 줄. 연결 확인은 이 줄에 입력한 값으로 하므로 저장하지 않은 줄에서도 누른다. 이름이 없는 줄만 잠근다. */
 function ProviderRow({
   p,
   i,
-  saved,
   check,
   gateway,
   onChange,
@@ -214,7 +232,6 @@ function ProviderRow({
 }: {
   p: FormProvider;
   i: number;
-  saved: boolean;
   check: CheckState | undefined;
   /** 켠 게이트웨이의 이 provider 상태. 꺼져 있거나 모르면 없다 */
   gateway: LlmGatewayProviderState | undefined;
@@ -227,6 +244,7 @@ function ProviderRow({
   // 칸마다 표 머리의 이름을 낭독기 이름으로 쓴다
   const columns = t.admin.platformSettings.providers.columns;
   const badge = check ? checkBadge(t, check) : null;
+  const named = p.name.trim() !== "";
   return (
     <TR data-testid={`ps-provider-row-${i}`}>
       <TD>
@@ -281,7 +299,7 @@ function ProviderRow({
             value={p.api_key_input ?? ""}
             onChange={(e) => onChange({ api_key_input: e.target.value })}
           />
-          <span className={p.api_key_secret || p.api_key_input?.trim() ? "text-[11px] text-muted" : "text-[11px] text-warn-fg"} data-testid={`ps-provider-key-state-${i}`}>
+          <span className={p.api_key_secret || cleanApiKey(p.api_key_input) ? "text-[11px] text-muted" : "text-[11px] text-warn-fg"} data-testid={`ps-provider-key-state-${i}`}>
             {keyStateText(t, p)}
           </span>
           <details className="text-[11px]">
@@ -318,8 +336,8 @@ function ProviderRow({
             size="sm"
             variant="outline"
             data-testid={`ps-provider-check-${i}`}
-            disabled={!saved || check?.status === "pending"}
-            title={saved ? text.checkTitle : text.checkUnsaved}
+            disabled={!named || check?.status === "pending"}
+            title={named ? text.checkTitle : text.checkUnnamed}
             onClick={onCheck}
           >
             {text.check}
@@ -328,6 +346,11 @@ function ProviderRow({
             <Badge variant={badge.variant} data-testid={`ps-provider-check-result-${i}`}>
               {badge.text}
             </Badge>
+          ) : null}
+          {badge?.hint ? (
+            <p className="max-w-[16rem] text-[11px] text-muted" data-testid={`ps-provider-check-hint-${i}`}>
+              {badge.hint}
+            </p>
           ) : null}
           {gateway ? <GatewayState state={gateway} i={i} /> : null}
         </div>
@@ -354,8 +377,11 @@ export function PlatformSettingsPage() {
   const gatewayOn = gateway.data !== undefined && gateway.data.switch !== "off";
   const [form, setForm] = useState<FormState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  // provider 이름 → 연결 확인 결과. 저장된 provider 만 확인할 수 있으므로 이름으로 둔다
+  // 연결 확인 결과. 확인 요청을 직렬화한 글로 찾는다. 결과는 확인한 값의 것이므로, 줄을 고치면 그 줄의 글이 달라져 앞선
+  // 결과도 늦게 온 답도 그 줄에 보이지 않는다. 줄을 지우거나 값이 같은 줄이 둘이어도 따로 챙길 것이 없다
   const [checks, setChecks] = useState<Record<string, CheckState>>({});
+  // 저장한 횟수. 키를 입력해 보낸 확인의 답이 저장 뒤에 오면 받지 않는 데 쓴다
+  const saves = useRef(0);
   // 이 폼의 절이 서버에서 바뀌었을 때만 폼을 다시 채운다. 아래 웹 Tool 카드의 저장이 이 폼의 고친 값을 지우지 않게 한다
   const own = q.data ? JSON.stringify(fromSettings(q.data)) : null;
   useEffect(() => {
@@ -363,13 +389,19 @@ export function PlatformSettingsPage() {
   }, [own]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<FormState>) => setForm((f) => (f ? { ...f, ...patch } : f));
 
-  async function runCheck(name: string) {
-    setChecks((c) => ({ ...c, [name]: { status: "pending" } }));
+  async function runCheck(request: LLMProviderDraftCheck) {
+    const key = JSON.stringify(request);
+    const started = saves.current;
+    const put = (state: CheckState) => {
+      // 입력한 키로 보낸 확인의 답이 저장 뒤에 오면 버린다. 저장이 그 키가 든 기록을 지웠으므로 다시 만들지 않는다
+      if (request.api_key != null && started !== saves.current) return;
+      setChecks((c) => ({ ...c, [key]: state }));
+    };
+    put({ status: "pending" });
     try {
-      const result = await checkLlmProvider(name);
-      setChecks((c) => ({ ...c, [name]: { status: "done", result } }));
-    } catch (e) {
-      setChecks((c) => ({ ...c, [name]: { status: "error", code: e instanceof ApiError ? e.code : "error" } }));
+      put({ status: "done", result: await checkLlmProviderDraft(request) });
+    } catch (error) {
+      put({ status: "error", error });
     }
   }
 
@@ -383,11 +415,19 @@ export function PlatformSettingsPage() {
     },
     onSuccess: async (keyed) => {
       setNotice({ kind: "saved", keyed });
-      await queryClient.invalidateQueries({ queryKey: PLATFORM_SETTINGS_KEY });
+      // 입력한 키는 저장하면 화면에 다시 보이지 않는다. 키만 바꾼 저장은 설정이 그대로라 위의 effect 가 폼을 다시 채우지 않으므로
+      // 여기서 키 칸을 비운다
+      setForm((f) => (f ? { ...f, llm_providers: f.llm_providers.map((p) => ({ ...p, api_key_input: "" })) } : f));
+      // 그 키가 든 확인 기록도 지우고, 그런 확인의 답이 늦게 와도 받지 않는다. 키 없이 확인한 결과는 확인한 값의 것이므로 남긴다
+      saves.current += 1;
+      setChecks((c) => Object.fromEntries(Object.entries(c).filter(([request]) => (JSON.parse(request) as LLMProviderDraftCheck).api_key == null)));
+      const fresh = await q.refetch();
       // 비서를 켜고 끄면 헤더의 어시스턴트 토글이 바로 따라온다 (D31)
       await queryClient.invalidateQueries({ queryKey: ASSISTANT_CONFIG_KEY });
-      // 넣은 키가 실제로 통하는지 바로 확인한다
-      for (const name of keyed) void runCheck(name);
+      // 넣은 키가 Secret 에서 읽혀 실제로 통하는지 바로 확인한다. 저장한 줄의 값으로 부르므로 결과가 그 줄에 보인다. 다시 읽지
+      // 못했으면 저장한 값을 모르므로 확인하지 않는다
+      if (!fresh.isSuccess) return;
+      for (const p of fromSettings(fresh.data).llm_providers) if (keyed.includes(p.name)) void runCheck(checkRequest(p));
     },
     onError: async () => {
       // PATCH 는 됐는데 키 넣기에서 멈췄을 수 있다. 서버 상태를 다시 읽어 폼이 그것을 보이게 한다
@@ -400,7 +440,7 @@ export function PlatformSettingsPage() {
 
   function submit() {
     const patch = buildPatch(orig, form!);
-    const keys = form!.llm_providers.filter((p) => p.api_key_input?.trim()).map((p) => ({ name: p.name.trim(), key: p.api_key_input!.trim() }));
+    const keys = form!.llm_providers.map((p) => ({ name: p.name.trim(), key: cleanApiKey(p.api_key_input) })).filter((k) => k.key);
     if (!Object.keys(patch).length && !keys.length) {
       setNotice({ kind: "noChange" });
       return;
@@ -585,20 +625,22 @@ export function PlatformSettingsPage() {
                       </td>
                     </tr>
                   ) : null}
-                  {form.llm_providers.map((p, i) => (
-                    <ProviderRow
-                      key={i}
-                      p={p}
-                      i={i}
-                      // 확인은 저장된 provider 를 이름으로 부른다. 아직 저장하지 않은 행은 서버가 모른다
-                      saved={orig.llm_providers.some((o) => o.name === p.name)}
-                      check={checks[p.name]}
-                      gateway={gatewayOn ? gateway.data?.providers.find((g) => g.name === p.name) : undefined}
-                      onChange={(patch) => setProvider(i, patch)}
-                      onCheck={() => void runCheck(p.name)}
-                      onRemove={() => set({ llm_providers: form.llm_providers.filter((_, j) => j !== i) })}
-                    />
-                  ))}
+                  {form.llm_providers.map((p, i) => {
+                    // 줄에 지금 입력한 값과 키가 확인 요청이다
+                    const request = checkRequest(p);
+                    return (
+                      <ProviderRow
+                        key={i}
+                        p={p}
+                        i={i}
+                        check={checks[JSON.stringify(request)]}
+                        gateway={gatewayOn ? gateway.data?.providers.find((g) => g.name === p.name) : undefined}
+                        onChange={(patch) => setProvider(i, patch)}
+                        onCheck={() => void runCheck(request)}
+                        onRemove={() => set({ llm_providers: form.llm_providers.filter((_, j) => j !== i) })}
+                      />
+                    );
+                  })}
                 </TBody>
               </Table>
               <p className="mt-2 text-xs text-muted" data-testid="ps-provider-secret-hint">

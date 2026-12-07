@@ -241,12 +241,9 @@ export const authSettingsHandlers: HttpHandler[] = [
     const name = String(params.name);
     return HttpResponse.json({ name, api_key_secret: `toolgent-llm-key-${name.toLowerCase()}` });
   }),
-  /** LLM provider 연결 확인 (D25). 픽스처의 provider 는 ok, 모르는 이름은 404. 다른 코드는 테스트가 덮어쓴다. */
-  http.post("/settings/llm-providers/:name/check", async ({ request, params }) => {
+  /** LLM provider 연결 확인 (D25). 줄에 입력한 값과 키를 받는다. 기본은 ok 이고 다른 코드는 테스트가 덮어쓴다. */
+  http.post("/settings/llm-providers/check", async ({ request }) => {
     await record(request);
-    if (!platformSettings.llm_providers.some((p) => p.name === params.name)) {
-      return HttpResponse.json({ detail: { code: "not_found", detail: `llm provider '${String(params.name)}' is not configured` } }, { status: 404 });
-    }
     return HttpResponse.json({ ok: true, code: "ok" });
   }),
   http.get("/group-mappings", async ({ request }) => {

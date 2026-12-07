@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import httpx2
 import pytest
 
@@ -102,6 +104,156 @@ def test_check_llm_provider_codes(client, fake_secrets, mongo):
     assert not any("sk-" in str(row) for row in rows)
 
 
+DRAFT_CHECK = "/settings/llm-providers/check"
+
+
+def test_check_llm_provider_draft_uses_the_typed_values_and_stores_nothing(
+    client, fake_secrets, mongo, caplog
+):
+    """저장하지 않은 provider 값으로 확인한다. 입력한 키는 그 요청에만 쓰이고 Secret·설정·감사·로그
+    어디에도 남지 않는다."""
+    caplog.set_level(logging.INFO, logger="toolgent.api.settings")
+    status = {"code": 200}
+    seen: list[httpx2.Request] = []
+    client.app.state.llm_http_client = _mock_llm_http(status, seen)
+    saved = [{"name": "gw", "kind": "openai", "base_url": "http://old/v1"}]
+    assert client.patch("/settings", json={"llm_providers": saved}).status_code == 200
+    before = client.get("/settings").json()
+
+    def check(provider: dict, **body: str) -> str:
+        r = client.post(DRAFT_CHECK, json={"provider": provider, **body})
+        assert r.status_code == 200, r.text
+        assert set(r.json()) == {"ok", "code"}
+        assert r.json()["ok"] is (r.json()["code"] == "ok")
+        return r.json()["code"]
+
+    # 저장된 이름이든 새 이름이든 입력한 주소를 입력한 키로 부른다. 키의 앞뒤 공백은 뗀다
+    draft = {"name": "gw", "kind": "openai", "base_url": "http://gw/v1"}
+    assert check(draft, api_key="  sk-typed  ") == "ok"
+    assert str(seen[-1].url) == "http://gw/v1/models"
+    assert seen[-1].headers["authorization"] == "Bearer sk-typed"
+    assert check({"name": "new", "kind": "anthropic"}, api_key="sk-ant-typed") == "ok"
+    assert seen[-1].url.path == "/v1/models"
+    assert seen[-1].headers["authorization"] == "Bearer sk-ant-typed"
+    # 키가 없으면 그 값이 가리키는 Secret 에서 읽는다. 저장된 확인과 같은 코드이고, 키 경로의
+    # 문제는 HTTP 를 부르지 않는다
+    calls = len(seen)
+    assert check(draft) == "no_api_key"
+    assert check({**draft, "api_key_secret": "nope"}) == "no_secret"
+    assert len(seen) == calls
+    assert check({**draft, "api_key_secret": LLM_KEY_SECRET}) == "ok"
+    assert seen[-1].headers["authorization"] == "Bearer sk-test-key"
+    # 입력한 키가 Secret 이름보다 먼저다. 저장된 provider 의 키를 바꾸는 줄이 그렇다
+    assert check({**draft, "api_key_secret": LLM_KEY_SECRET}, api_key="sk-rotated") == "ok"
+    assert seen[-1].headers["authorization"] == "Bearer sk-rotated"
+    # stub 은 키도 연결도 없다
+    assert check({"name": "s", "kind": "stub"}) == "ok"
+    # provider 의 오류는 고정 코드로만 나간다. 401 본문의 마스킹된 키도 입력한 키도 응답에 없다
+    status["code"] = 401
+    r = client.post(DRAFT_CHECK, json={"provider": draft, "api_key": "sk-typed"})
+    assert r.json() == {"ok": False, "code": "auth"}
+    assert "sk-" not in r.text and "Incorrect" not in r.text
+    status["code"] = 500
+    assert check(draft, api_key="sk-typed") == "provider_error"
+    status["code"] = 0
+    assert check(draft, api_key="sk-typed") == "connection"
+    # 주소로 읽히지 않는 base_url 은 연결하지 못한 것이다. 500 이 아니다
+    for kind in ("openai", "anthropic"):
+        broken = {"name": "gw", "kind": kind, "base_url": "http://[::1/v1"}
+        assert check(broken, api_key="sk-typed") == "connection"
+    # 한 줄이 아닌 키, 헤더에 실을 수 없는 키와 저장이 받지 않는 provider 값은 422 다
+    for key in ("sk a", "sk-\u200btyped", "키"):
+        r = client.post(DRAFT_CHECK, json={"provider": draft, "api_key": key})
+        assert detail_code(r) == (422, "invalid_api_key"), key
+    anthropic = {"name": "a", "kind": "anthropic", "embedding_model": "x"}
+    for bad in ({**draft, "name": "bad name"}, anthropic, {**draft, "key": "sk-typed"}):
+        r = client.post(DRAFT_CHECK, json={"provider": bad, "api_key": "sk-typed"})
+        assert r.status_code == 422 and "sk-typed" not in r.text, r.text
+    # 아무것도 저장하지 않았다. 설정 문서와 Secret 이 그대로다
+    assert client.get("/settings").json() == before
+    assert fake_secrets.get("toolgent-llm-key-gw", namespace=PLATFORM_NS) is None
+    assert fake_secrets.get("toolgent-llm-key-new", namespace=PLATFORM_NS) is None
+    # 감사: 핸들러 이름이 action 이고 확인한 provider 의 이름이 남는다. 본문, 곧 키는 남지 않는다
+    rows = list(mongo["audit_events"].find({"action": "check_llm_provider_draft"}).sort("ts", 1))
+    assert len(rows) == 18 and not any("sk-" in str(row) or "키" in str(row) for row in rows)
+    assert [row["resource_id"] for row in rows[:2]] == ["gw", "new"]
+    assert rows[0]["status"] == 200 and rows[0]["path_params"] == {}
+    # 로그: 감사 행에 없는 호스트와 Secret 이름이 남는다. 주소의 자격과 키는 남지 않는다
+    r = client.post(
+        DRAFT_CHECK,
+        json={"provider": {**draft, "base_url": "http://u:pw-in-url@gw/v1"}, "api_key": "sk-typed"},
+    )
+    assert r.status_code == 200, r.text
+    lines = [m for m in caplog.messages if m.startswith("llm provider draft check: ")]
+    assert lines[0] == "llm provider draft check: provider=gw host='gw' secret=None typed_key=True"
+    assert "provider=new host='(sdk default)' secret=None typed_key=True" in lines[1]
+    assert f"provider=gw host='gw' secret={LLM_KEY_SECRET} typed_key=False" in lines[4]
+    assert "llm provider draft check: provider=gw host='' secret=None typed_key=True" in lines
+    assert lines[-1] == lines[0]
+    assert not any(secret in line for line in lines for secret in ("sk-", "pw-in-url", "키"))
+
+
+def test_check_llm_provider_draft_refuses_a_stub_the_deployment_does_not_allow(
+    settings, mongo, fake_clusters, fake_secrets
+):
+    """저장이 받지 않는 kind: stub 은 확인도 받지 않는다."""
+    app = make_app(settings, fake_clusters, fake_secrets, allow_stub_provider=False)
+    with api_client(app) as c:
+        r = c.post(DRAFT_CHECK, json={"provider": {"name": "s", "kind": "stub"}})
+        assert detail_code(r) == (422, "stub_provider_disallowed")
+
+
+def test_check_llm_provider_draft_refuses_the_addresses_a_save_refuses_with_the_gateway_on(
+    settings, mongo, fake_clusters, fake_secrets
+):
+    """게이트웨이를 켠 배포본은 저장이 거절하는 주소(공인이 아닌 IP, 한 마디 이름, 평문 http)를
+    확인도 같은 422 로 거절한다. Secret 의 키가 그 주소로 나가지 않는다."""
+    app = make_app(
+        settings,
+        fake_clusters,
+        fake_secrets,
+        llm_gateway="agentgateway",
+        llm_gateway_images=IMAGES,
+    )
+    seen: list[httpx2.Request] = []
+    with api_client(app) as c:
+        c.app.state.llm_http_client = _mock_llm_http({"code": 200}, seen)
+        draft = {"name": "gw", "kind": "openai", "api_key_secret": LLM_KEY_SECRET}
+        for url in ("https://10.0.0.5/v1", "https://gw/v1", "http://gw.example/v1"):
+            body = {**draft, "base_url": url}
+            r = c.post(DRAFT_CHECK, json={"provider": body})
+            assert detail_code(r) == (422, "invalid_value"), url
+            assert r.json()["detail"]["provider"] == "gw"
+            r = c.post(DRAFT_CHECK, json={"provider": body, "api_key": "sk-typed"})
+            assert detail_code(r) == (422, "invalid_value"), url
+            assert detail_code(c.patch("/settings", json={"llm_providers": [body]})) == (
+                422,
+                "invalid_value",
+            ), url
+        assert seen == []
+        # 저장이 받는 주소는 확인한다. 게이트웨이를 거치지 않고 provider 에 바로 간다
+        body = {**draft, "base_url": "https://gw.example/v1"}
+        assert c.post(DRAFT_CHECK, json={"provider": body}).json() == {"ok": True, "code": "ok"}
+    assert str(seen[0].url) == "https://gw.example/v1/models"
+    assert seen[0].headers["authorization"] == "Bearer sk-test-key"
+
+
+def test_check_llm_provider_draft_without_secret_store(settings, mongo, fake_clusters):
+    """입력한 키는 Secret 을 읽지 않으므로 Secret 저장소(home 클러스터)가 없어도 확인한다. Secret 을
+    읽어야 하는 확인은 저장된 확인처럼 422 no_secret_store 다."""
+    app = make_app(settings, fake_clusters, None)
+    seen: list[httpx2.Request] = []
+    with api_client(app) as c:
+        c.app.state.llm_http_client = _mock_llm_http({"code": 200}, seen)
+        draft = {"name": "o", "kind": "openai", "base_url": "http://gw/v1", "api_key_secret": "k"}
+        r = c.post(DRAFT_CHECK, json={"provider": draft, "api_key": "sk-typed"})
+        assert r.status_code == 200 and r.json() == {"ok": True, "code": "ok"}, r.text
+        assert seen[-1].headers["authorization"] == "Bearer sk-typed"
+        r = c.post(DRAFT_CHECK, json={"provider": draft})
+        assert detail_code(r) == (422, "no_secret_store")
+        assert len(seen) == 1
+
+
 KEY = "/settings/llm-providers/{}/api-key"
 
 
@@ -142,9 +294,10 @@ def test_put_api_key_creates_a_managed_secret_and_points_the_provider_at_it(
     assert client.patch("/settings", json={"llm_providers": stub}).status_code == 200
     r = client.put(KEY.format("s"), json={"api_key": "sk-s"})
     assert detail_code(r) == (422, "stub_has_no_key")
-    # 한 줄이 아닌 키는 받지 않는다
-    r = client.put(KEY.format("openai"), json={"api_key": "sk a"})
-    assert detail_code(r) == (422, "invalid_api_key")
+    # 한 줄이 아닌 키와 헤더에 실을 수 없는 키(붙여 넣을 때 딸려 온 폭 없는 공백 등)는 받지 않는다
+    for key in ("sk a", "sk-\u200bx"):
+        r = client.put(KEY.format("openai"), json={"api_key": key})
+        assert detail_code(r) == (422, "invalid_api_key"), key
     assert client.put(KEY.format("openai"), json={"api_key": ""}).status_code == 422
     # 키 값은 Mongo(설정 문서·감사) 어디에도 없다
     assert "sk-first" not in str(mongo["settings"].find_one({"_id": "platform"}))

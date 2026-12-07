@@ -15,7 +15,7 @@ from toolgent.store.auth_reapply import AuthSummary, ClusterAuthState, TurnGateH
 from toolgent.store.base import UtcDatetime
 from toolgent.store.memberships import GroupMapping, Membership
 from toolgent.store.observability import OtlpSettings
-from toolgent.store.settings import PlatformSettings
+from toolgent.store.settings import LLMProvider, PlatformSettings
 from toolgent.store.tenants import TenantSettings
 
 
@@ -55,6 +55,16 @@ class ApiKeyIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     api_key: str = Field(min_length=1, max_length=4096)
+
+
+class LLMProviderDraftCheckIn(BaseModel):
+    """`POST /settings/llm-providers/check` 의 본문. 저장하지 않은 provider 값과, 화면에서 받은 키가
+    있으면 그 키다. 키는 그 확인에만 쓰이고 Secret·응답·감사·Mongo 어디에도 남지 않는다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: LLMProvider
+    api_key: str | None = Field(default=None, min_length=1, max_length=4096)
 
 
 class LLMProviderKeyOut(BaseModel):
@@ -156,7 +166,8 @@ class WebSearchCheckOut(BaseModel):
 
 
 class LLMProviderCheckOut(BaseModel):
-    """`POST /settings/llm-providers/{name}/check`. 고정 코드뿐이고 provider 의 원문 메시지는 없다.
+    """`POST /settings/llm-providers/{name}/check` 와 `POST /settings/llm-providers/check` 의 응답.
+    고정 코드뿐이고 provider 의 원문 메시지는 없다.
     no_secret: Secret 이 없다. no_api_key: api_key_secret 이 비었거나 Secret 에 api_key 가 없다.
     auth: provider 가 키를 거부했다(401·403). connection: 연결 실패. provider_error: 그 밖의
     오류."""

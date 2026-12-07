@@ -1031,6 +1031,10 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "비밀 값(API 키)을 받는 경로다. 비서는 비밀을 묻지도 받지도 않으므로 사람이 Platform "
         "Settings 화면에서 넣는다(D56)"
     ),
+    ("POST", "/api/settings/llm-providers/check"): (
+        "화면에 입력한 값을 저장하기 전에 확인하는 경로이고 비밀 값(API 키)을 받는다. 비서는 "
+        "비밀을 묻지도 받지도 않으며, 저장된 provider 는 check_llm_provider 로 확인한다(D56)"
+    ),
     ("PUT", f"{HUB}/{{item_id}}/secret-env"): (
         "비밀 값(image 항목의 Secret env)을 받는 경로다. 비서는 비밀을 묻지도 받지도 않으므로 "
         "사람이 허브 화면에서 넣는다(D56, P55 5절)"

@@ -326,6 +326,7 @@ export const errors = {
       "provider 의 API 키를 읽지 못했습니다. Platform Settings 에서 키 Secret 을 확인해 주세요.",
     no_secret_store:
       "키 Secret 을 읽을 home 클러스터가 없습니다. 플랫폼 관리자에게 home 클러스터 연결을 요청해 주세요.",
+    invalid_api_key: "API 키에 사용할 수 없는 글자가 있습니다. 키만 다시 복사해 붙여 넣어 주세요.",
     auth: "provider 가 키를 거부했습니다. Platform Settings 에서 키 값이 맞는지 확인해 주세요.",
     connection: "provider 에 연결하지 못했습니다. endpoint 주소와 네트워크를 확인해 주세요.",
     provider_error:
