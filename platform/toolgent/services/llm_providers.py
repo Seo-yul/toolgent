@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from urllib.parse import urlparse
 
 import anthropic
+import httpx2
 import openai
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -425,22 +426,29 @@ async def check_provider(
     *,
     namespace: str,
     http_client: Any = None,
+    api_key: str | None = None,
 ) -> ProviderCheck:
     """Secret 존재·키 유무를 본 뒤 두 kind 모두 `models.list` 를 한 번 불러 키와 연결을 확인한다.
     모델 목록을 키 없이 주는 게이트웨이(`KEY_CHECK_PATHS`)는 키 확인 경로를 한 번 더 부른다.
     재시도 없이 요청마다 CHECK_TIMEOUT 안에 끝난다. Secret 저장소가 없으면
     ProviderError(no_secret_store) 를 그대로 올리므로 호출자가 먼저 막는다.
 
+    `api_key` 를 주면 Secret 을 읽지 않고 그 키로 확인한다. 저장하기 전에 화면에서 받은 키를
+    확인하는 길이고, 그때는 Secret 저장소가 없어도 된다.
+
     크레딧을 다 쓴 키(T20)는 모델 목록이 200 이므로 따로 본다. OpenRouter 는 키 확인 경로가 주는
     남은 한도(`limit_remaining`)를, OpenAI 자체는 가장 싼 임베딩 한 번을 본다. 임베딩이 크레딧 소진
     말고 다른 이유로 실패하면 키와 연결은 이미 확인했으므로 결과는 ok 그대로다. 요청마다
     CHECK_TIMEOUT 이 상한이라 두 번 부르면 그 두 배까지 걸린다."""
-    try:
-        api_key = await run_in_threadpool(resolve_api_key, cfg, secret_store, namespace=namespace)
-    except ProviderError as e:
-        if e.code in ("no_secret", "no_api_key"):
-            return ProviderCheck(False, e.code)
-        raise
+    if api_key is None:
+        try:
+            api_key = await run_in_threadpool(
+                resolve_api_key, cfg, secret_store, namespace=namespace
+            )
+        except ProviderError as e:
+            if e.code in ("no_secret", "no_api_key"):
+                return ProviderCheck(False, e.code)
+            raise
     client_kw: dict[str, Any] = {
         "api_key": api_key,
         "base_url": cfg.effective_base_url,
@@ -462,7 +470,8 @@ async def check_provider(
             await anthropic.AsyncAnthropic(**client_kw, open_telemetry=False).models.list()
         else:
             raise ProviderError("unknown_kind", f"unsupported provider kind {cfg.kind!r}")
-    except (openai.APIConnectionError, anthropic.APIConnectionError):
+    except (openai.APIConnectionError, anthropic.APIConnectionError, httpx2.InvalidURL):
+        # 주소로 읽히지 않는 base_url 은 SDK 가 감싸지 않고 올린다. 연결하지 못한 것으로 답한다
         return ProviderCheck(False, "connection")
     except (openai.APIStatusError, anthropic.APIStatusError) as e:
         if llm_http.quota_exhausted(e):

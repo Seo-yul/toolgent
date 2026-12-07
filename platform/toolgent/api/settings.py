@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import Annotated, Any, Protocol
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -28,6 +29,7 @@ from toolgent.api.schemas.tenancy import (
     HubImagesCredentialOut,
     HubImagesStatusOut,
     LLMProviderCheckOut,
+    LLMProviderDraftCheckIn,
     LLMProviderKeyOut,
     OtlpSettingsOut,
     OtlpStatusOut,
@@ -47,7 +49,7 @@ from toolgent.services.hub_images import (
     overlapping_clusters,
     prefix_host,
 )
-from toolgent.services.llm_gateway import check_limits, check_upstreams
+from toolgent.services.llm_gateway import check_limits, check_upstream, check_upstreams
 from toolgent.services.llm_providers import (
     SECRET_KEY,
     check_provider,
@@ -250,15 +252,7 @@ async def patch_platform_settings(
             raise error(422, "unknown_cluster", patch.default_cluster_id)
     if "llm_providers" in sent:
         providers = not_null(patch.llm_providers, "llm_providers")
-        stubs = [p.name for p in providers if p.is_stub]
-        if stubs and not request.app.state.settings.allow_stub_provider:
-            # e2e·로컬 실증용 예외다 (D25). 배포본이 허용하지 않으면 등록 자체를 막는다
-            raise error(
-                422,
-                "stub_provider_disallowed",
-                "kind: stub providers need TOOLGENT_ALLOW_STUB_PROVIDER=true on this deployment",
-                providers=stubs,
-            )
+        _refuse_stubs(request, providers)
     for section in (
         "defaults",
         "assistant",
@@ -391,11 +385,25 @@ def _check_gateway(request: Request, before: PlatformSettings, changes: dict[str
     check_upstreams(after, request.app.state.settings)
 
 
-def _one_line_key(body: ApiKeyIn) -> str:
-    """앞뒤 공백을 뗀 키. 한 줄이 아니거나 공백·제어 문자가 있으면 422 invalid_api_key 다."""
-    key = one_line(body.api_key)
-    if key is None:
-        raise error(422, "invalid_api_key", "the API key must be one line without spaces")
+def _refuse_stubs(request: Request, providers: list[LLMProvider]) -> None:
+    """kind: stub 은 e2e·로컬 실증용 예외다 (D25). 배포본이 허용하지 않으면 등록도 확인도 422 다."""
+    stubs = [p.name for p in providers if p.is_stub]
+    if stubs and not request.app.state.settings.allow_stub_provider:
+        raise error(
+            422,
+            "stub_provider_disallowed",
+            "kind: stub providers need TOOLGENT_ALLOW_STUB_PROVIDER=true on this deployment",
+            providers=stubs,
+        )
+
+
+def _one_line_key(api_key: str) -> str:
+    """앞뒤 공백을 뗀 키. 한 줄이 아니거나 공백·제어 문자, ASCII 가 아닌 글자가 있으면 422
+    invalid_api_key 다. 키는 HTTP 헤더에 실리므로 ASCII 가 아닌 글자(붙여 넣을 때 딸려 온 폭 없는
+    공백 등)가 있으면 보낼 수 없다."""
+    key = one_line(api_key)
+    if key is None or not key.isascii():
+        raise error(422, "invalid_api_key", "the API key must be one line of ASCII without spaces")
     return key
 
 
@@ -453,7 +461,7 @@ async def put_llm_provider_key(
         raise not_found(f"llm provider {name!r} is not configured")
     if cfg.is_stub:
         raise error(422, "stub_has_no_key", "kind: stub providers take no API key", provider=name)
-    key = _one_line_key(body)
+    key = _one_line_key(body.api_key)
     secrets = require_secret_store(request, name)
     secret = managed_secret_name(name)
     namespace = request.app.state.settings.namespace
@@ -494,15 +502,71 @@ async def check_llm_provider(store: SettingsStore, request: Request, name: str) 
     cfg = (await store.get()).provider(name)
     if cfg is None:
         raise not_found(f"llm provider {name!r} is not configured")
+    return await _run_check(request, cfg)
+
+
+@router.post(
+    "/llm-providers/check",
+    response_model=LLMProviderCheckOut,
+    dependencies=[Depends(require_scope("settings:write"))],
+)
+async def check_llm_provider_draft(
+    request: Request, body: LLMProviderDraftCheckIn
+) -> dict[str, Any]:
+    """저장하지 않은 provider 값으로 연결을 확인한다. 화면의 줄에 입력한 값을 저장하기 전에 보는
+    길이다. 본문의 provider 는 저장이 받는 값이어야 한다. 같은 모델이 검증하고, kind: stub 과 켠
+    게이트웨이의 주소 검사도 저장과 같이 거절한다. 키는 본문의 `api_key` 가 있으면 그것이고, 없으면
+    그 provider 가 가리키는 Secret 에서 저장된 확인과 같은 경로로 읽는다. 아무것도 저장하지 않아
+    Secret, 설정 문서, 게이트웨이의 키 사본이 그대로다. 저장한 뒤 확인하면 나가는 호출과 같고
+    권한도 저장과 같으므로, 저장으로 못 하던 일을 하게 하지 않는다. 키는 응답·감사·로그에 남지
+    않는다. 감사 action 은 핸들러 이름 check_llm_provider_draft 이고 resource_id 는 provider
+    이름이다. 감사 행에 없는 호스트와 Secret 이름은 로그 한 줄에 남는다."""
+    cfg = body.provider
+    # 경로에 이름이 없다. 감사 행이 어느 provider 를 확인했는지 남도록 이름을 둔다
+    request.state.audit_resource_id = cfg.name
+    _refuse_stubs(request, [cfg])
+    # 게이트웨이를 켠 배포본은 저장이 거절하는 주소를 확인도 거절한다
+    check_upstream(cfg, request.app.state.settings)
+    key = None if body.api_key is None else _one_line_key(body.api_key)
+    if not cfg.is_stub:
+        # 저장은 설정 문서에 주소를 남기지만 이 확인은 아무것도 남기지 않는다. 어느 Secret 의 키를
+        # 어느 호스트로 보냈는지 로그에 둔다
+        logger.info(
+            "llm provider draft check: provider=%s host=%r secret=%s typed_key=%s",
+            cfg.name,
+            _log_host(cfg.effective_base_url),
+            None if key else cfg.api_key_secret,
+            key is not None,
+        )
+    return await _run_check(request, cfg, key)
+
+
+def _log_host(url: str | None) -> str:
+    """로그에 적을 호스트. 주소 전체는 자격을 담을 수 있어 적지 않는다. 주소가 비었으면 SDK 의 기본
+    주소로 가고, 주소로 읽히지 않으면 빈 글이다."""
+    if not url:
+        return "(sdk default)"
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
+async def _run_check(
+    request: Request, cfg: LLMProvider, api_key: str | None = None
+) -> dict[str, Any]:
+    """provider 하나의 연결 확인을 돌려 고정 코드로 답한다. 키를 주지 않으면 그 provider 가 가리키는
+    Secret 에서 읽고, 그때 Secret 저장소(home 클러스터)가 없으면 422 no_secret_store 다."""
     if cfg.is_stub:
         # 키도 연결도 없다. 등록돼 있다는 것 자체가 준비 상태다
         return {"ok": True, "code": "ok"}
     result = await check_provider(
         cfg,
-        require_secret_store(request, cfg.name, verb="read"),
+        None if api_key else require_secret_store(request, cfg.name, verb="read"),
         namespace=request.app.state.settings.namespace,
         # 테스트가 httpx MockTransport 클라이언트를 꽂는 자리. 운영에서는 없다
         http_client=getattr(request.app.state, "llm_http_client", None),
+        api_key=api_key,
     )
     return {"ok": result.ok, "code": result.code}
 
@@ -519,7 +583,7 @@ async def put_web_search_key(
     `api_key`)에 넣고 `web_tools.search.api_key_secret` 을 그 이름으로 맞춘다 (D56, P39b 15절). 키는
     응답·감사·Mongo 에 남지 않는다. searxng·stub 은 키가 없어도 된다. 감사 action 은 핸들러
     이름이다."""
-    key = _one_line_key(body)
+    key = _one_line_key(body.api_key)
     secrets = require_secret_store(request, "web-search")
     namespace = request.app.state.settings.namespace
     await run_in_threadpool(secrets.put, SEARCH_KEY_SECRET, {SECRET_KEY: key}, namespace=namespace)

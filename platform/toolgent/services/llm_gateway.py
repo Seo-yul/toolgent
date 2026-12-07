@@ -929,12 +929,18 @@ def check_limits(limits: Any, ps: PlatformSettings, *, tenant_ok: Callable[[str]
         raise LlmGatewayError(422, "invalid_value", f"invalid tenant names {bad}")
 
 
+def check_upstream(p: LLMProvider, settings: Settings) -> None:
+    """켠 게이트웨이가 부를 provider 하나의 주소 검사. 맞지 않으면 422 invalid_value 다. 저장과
+    저장 전 연결 확인이 같은 주소를 거절하도록 둘이 함께 쓴다."""
+    if not settings.llm_gateway_on or p.is_stub:
+        return
+    if problem := upstream_problem(p, settings.reserved_namespaces):
+        raise LlmGatewayError(
+            422, "invalid_value", f"llm provider {p.name!r}: {problem}", provider=p.name
+        )
+
+
 def check_upstreams(ps: PlatformSettings, settings: Settings) -> None:
     """켠 게이트웨이의 provider 주소 검사. 저장할 때 본다. 렌더도 틱마다 다시 본다."""
-    if not settings.llm_gateway_on:
-        return
     for p in ps.llm_providers:
-        if not p.is_stub and (problem := upstream_problem(p, settings.reserved_namespaces)):
-            raise LlmGatewayError(
-                422, "invalid_value", f"llm provider {p.name!r}: {problem}", provider=p.name
-            )
+        check_upstream(p, settings)

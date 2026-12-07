@@ -4084,6 +4084,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/llm-providers/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Llm Provider Draft
+         * @description 저장하지 않은 provider 값으로 연결을 확인한다. 화면의 줄에 입력한 값을 저장하기 전에 보는
+         *     길이다. 본문의 provider 는 저장이 받는 값이어야 한다. 같은 모델이 검증하고, kind: stub 과 켠
+         *     게이트웨이의 주소 검사도 저장과 같이 거절한다. 키는 본문의 `api_key` 가 있으면 그것이고, 없으면
+         *     그 provider 가 가리키는 Secret 에서 저장된 확인과 같은 경로로 읽는다. 아무것도 저장하지 않아
+         *     Secret, 설정 문서, 게이트웨이의 키 사본이 그대로다. 저장한 뒤 확인하면 나가는 호출과 같고
+         *     권한도 저장과 같으므로, 저장으로 못 하던 일을 하게 하지 않는다. 키는 응답·감사·로그에 남지
+         *     않는다. 감사 action 은 핸들러 이름 check_llm_provider_draft 이고 resource_id 는 provider
+         *     이름이다. 감사 행에 없는 호스트와 Secret 이름은 로그 한 줄에 남는다.
+         */
+        post: operations["check_llm_provider_draft_api_settings_llm_providers_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/web-tools/search/api-key": {
         parameters: {
             query?: never;
@@ -11260,7 +11287,8 @@ export interface components {
         };
         /**
          * LLMProviderCheckOut
-         * @description `POST /settings/llm-providers/{name}/check`. 고정 코드뿐이고 provider 의 원문 메시지는 없다.
+         * @description `POST /settings/llm-providers/{name}/check` 와 `POST /settings/llm-providers/check` 의 응답.
+         *     고정 코드뿐이고 provider 의 원문 메시지는 없다.
          *     no_secret: Secret 이 없다. no_api_key: api_key_secret 이 비었거나 Secret 에 api_key 가 없다.
          *     auth: provider 가 키를 거부했다(401·403). connection: 연결 실패. provider_error: 그 밖의
          *     오류.
@@ -11273,6 +11301,16 @@ export interface components {
              * @enum {string}
              */
             code: "ok" | "no_secret" | "no_api_key" | "auth" | "connection" | "quota_exhausted" | "provider_error";
+        };
+        /**
+         * LLMProviderDraftCheckIn
+         * @description `POST /settings/llm-providers/check` 의 본문. 저장하지 않은 provider 값과, 화면에서 받은 키가
+         *     있으면 그 키다. 키는 그 확인에만 쓰이고 Secret·응답·감사·Mongo 어디에도 남지 않는다.
+         */
+        LLMProviderDraftCheckIn: {
+            provider: components["schemas"]["LLMProvider"];
+            /** Api Key */
+            api_key?: string | null;
         };
         /**
          * LLMProviderKeyOut
@@ -39387,6 +39425,102 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMProviderCheckOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    check_llm_provider_draft_api_settings_llm_providers_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LLMProviderDraftCheckIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

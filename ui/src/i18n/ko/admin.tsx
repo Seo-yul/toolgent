@@ -181,8 +181,8 @@ export const admin = {
       streamUsage: "스트리밍 사용량 받기",
       streamUsageHint: "stream_options 를 받지 않는 호환 서버라면 꺼 주세요. 끄면 토큰 수를 글자 수로 추정합니다.",
       check: "연결 확인",
-      checkTitle: "Secret 과 키를 확인하고 provider 에 연결해 봅니다.",
-      checkUnsaved: "저장한 provider 만 확인할 수 있습니다.",
+      checkTitle: "입력한 값으로 provider 에 연결해 봅니다. 저장하지 않아도 확인할 수 있습니다.",
+      checkUnnamed: "이름을 입력하면 확인할 수 있습니다.",
       checking: "확인 중…",
       /** code 는 서버 오류 코드다. */
       checkFailed: (code: string): string => `확인하지 못했습니다: ${code}`,
@@ -190,7 +190,7 @@ export const admin = {
       checkResult: {
         ok: "연결에 성공했습니다.",
         no_secret: "Secret 이 없습니다.",
-        no_api_key: "Secret 에 api_key 가 없습니다.",
+        no_api_key: "API 키가 없습니다. 키를 입력하거나 Secret 의 api_key 항목을 확인해 주세요.",
         auth: "provider 가 키를 거부했습니다.",
         connection: "provider 에 연결하지 못했습니다.",
         quota_exhausted: "키는 맞지만 크레딧을 다 썼거나 사용 한도에 도달했습니다.",

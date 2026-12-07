@@ -29,6 +29,19 @@ def test_provider_key_route_drops_the_refused_body(client):
     _assert_no_echo(client.put(url, json={"api_key": "sk-ok", "note": SECRET}))
 
 
+def test_provider_draft_check_drops_the_refused_body(client):
+    """저장 전 연결 확인도 키를 받는다. 틀린 provider 값, 남는 필드, 너무 긴 키 어디에도 키가
+    없다."""
+    url = "/settings/llm-providers/check"
+    errors = _assert_no_echo(client.post(url, json={"provider": {"name": "p"}, "api_key": SECRET}))
+    assert {e["type"] for e in errors} == {"missing"}
+    _assert_no_echo(client.post(url, json={"apikey": SECRET}))
+    _assert_no_echo(client.post(url, json={"provider": {"name": f"{SECRET} x", "kind": "openai"}}))
+    provider = {"name": "p", "kind": "openai"}
+    _assert_no_echo(client.post(url, json={"provider": provider, "api_key": SECRET * 200}))
+    _assert_no_echo(client.post(url, json={"provider": provider, "note": SECRET}))
+
+
 def test_local_login_drops_the_refused_body(local_client):
     _assert_no_echo(local_client.post("/auth/login", json={"password": SECRET}))
     _assert_no_echo(local_client.post("/auth/login", json={"username": "a", "password": [SECRET]}))

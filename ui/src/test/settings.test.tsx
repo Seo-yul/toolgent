@@ -158,6 +158,15 @@ describe("platform settings (/admin/settings)", () => {
     expect(key).toHaveAttribute("type", "password");
     await user.type(key, "sk-new-key-123");
     expect(screen.getByTestId("ps-provider-key-state-1")).toHaveTextContent("저장하면 Secret 에 넣습니다.");
+    // 저장한 뒤의 설정에는 새 provider 가 있고, 키는 플랫폼이 만든 Secret 을 가리킨다
+    const saved = { name: "openai-mini", kind: "openai", model: null, api_key_secret: "toolgent-llm-key-openai-mini", base_url: null, embedding_model: null, routing: null, stream_usage: true };
+    server.use(
+      http.put("/settings/llm-providers/:name/api-key", async ({ request }) => {
+        await record(request);
+        server.use(http.get("/settings", () => HttpResponse.json({ ...platformSettings, llm_providers: [...platformSettings.llm_providers, saved] })));
+        return HttpResponse.json({ name: "openai-mini", api_key_secret: saved.api_key_secret });
+      }),
+    );
     await user.click(screen.getByTestId("save-button"));
 
     // 설정 PATCH 가 먼저 provider 를 만들고, 키는 따로 간다
@@ -167,8 +176,10 @@ describe("platform settings (/admin/settings)", () => {
     expect(JSON.stringify(patch)).not.toContain("sk-new-key-123");
     expect(lastRequest("PUT", "/settings/llm-providers/openai-mini/api-key")?.body).toEqual({ api_key: "sk-new-key-123" });
     expect(await screen.findByTestId("ps-notice")).toHaveTextContent("openai-mini 의 키를 Secret 에 넣었습니다.");
-    // 넣은 키가 통하는지 바로 확인한다
-    await waitFor(() => expect(lastRequest("POST", "/settings/llm-providers/openai-mini/check")).toBeDefined());
+    // 넣은 키가 Secret 에서 읽혀 통하는지 바로 확인한다. 저장된 줄의 값을 보내고 키는 보내지 않는다
+    await waitFor(() => expect(lastRequest("POST", "/settings/llm-providers/check")?.body).toEqual({ provider: saved, api_key: null }));
+    expect(await screen.findByTestId("ps-provider-check-result-1")).toHaveTextContent(CHECK_RESULT.ok);
+    expect(screen.getByTestId("ps-provider-key-1")).toHaveValue("");
   });
 
   it("only a new key, with no other change, is still saved", async () => {
@@ -179,9 +190,69 @@ describe("platform settings (/admin/settings)", () => {
     await user.click(screen.getByTestId("save-button"));
     await waitFor(() => expect(lastRequest("PUT", "/settings/llm-providers/openai-main/api-key")).toBeDefined());
     expect(lastRequest("PATCH", "/settings")).toBeUndefined();
+    // 설정은 그대로여도 입력한 키는 폼에서 사라지고, 바꾼 키를 Secret 에서 읽어 확인한 결과가 그 줄에 보인다
+    await waitFor(() => expect(screen.getByTestId("ps-provider-key-0")).toHaveValue(""));
+    expect(screen.getByTestId("ps-provider-key-state-0")).not.toHaveTextContent("저장하면 Secret 에 넣습니다.");
+    expect(await screen.findByTestId("ps-provider-check-result-0")).toHaveTextContent(CHECK_RESULT.ok);
+    expect((lastRequest("POST", "/settings/llm-providers/check")?.body as { api_key: unknown }).api_key).toBeNull();
   });
 
-  it("checks a saved provider and shows one badge per result code", async () => {
+  it("a save keeps the results of rows it did not change and forgets the checks made with a typed key", async () => {
+    const user = userEvent.setup();
+    // 키를 입력해 보낸 확인은 auth, 키 없이 보낸 확인은 ok 로 답한다. hold 가 있으면 키를 입력한 확인의 답을 붙잡아 둔다
+    let hold: Promise<void> | null = null;
+    let lateAnswers = 0;
+    server.use(
+      http.post("/settings/llm-providers/check", async ({ request }) => {
+        const { body } = await record(request);
+        if ((body as { api_key: string | null }).api_key === null) return HttpResponse.json({ ok: true, code: "ok" });
+        if (hold) {
+          await hold;
+          lateAnswers += 1;
+        }
+        return HttpResponse.json({ ok: false, code: "auth" });
+      }),
+    );
+    render(<TestApp initialPath="/admin/settings" />);
+    await waitFor(() => expect(screen.getByTestId("ps-provider-name-0")).toHaveValue("openai-main"));
+    const key = screen.getByTestId("ps-provider-key-0");
+    const result = () => screen.queryByTestId("ps-provider-check-result-0");
+
+    // 저장이 건드리지 않은 줄의 결과는 저장한 뒤에도 그 줄에 남는다
+    await user.click(screen.getByTestId("ps-provider-check-0"));
+    await waitFor(() => expect(result()).toHaveTextContent(CHECK_RESULT.ok));
+    const model = screen.getByTestId("ps-model");
+    await user.clear(model);
+    await user.type(model, "claude-sonnet-5");
+    await user.click(screen.getByTestId("save-button"));
+    expect(await screen.findByTestId("ps-notice")).toHaveTextContent("저장했습니다");
+    expect(result()).toHaveTextContent(CHECK_RESULT.ok);
+
+    // 입력한 키로 확인한 결과는 저장하면 지운다. 같은 키를 다시 입력해도 그 결과가 돌아오지 않는다
+    await user.type(key, "sk-a");
+    await user.click(screen.getByTestId("ps-provider-check-0"));
+    await waitFor(() => expect(result()).toHaveTextContent(CHECK_RESULT.auth));
+    await user.click(screen.getByTestId("save-button"));
+    await waitFor(() => expect(key).toHaveValue(""));
+    await waitFor(() => expect(result()).toHaveTextContent(CHECK_RESULT.ok));
+    await user.type(key, "sk-a");
+    expect(result()).not.toBeInTheDocument();
+
+    // 입력한 키로 보낸 확인의 답이 저장 뒤에 오면 받지 않는다
+    let answer: () => void = () => {};
+    hold = new Promise<void>((resolve) => (answer = resolve));
+    await user.click(screen.getByTestId("ps-provider-check-0"));
+    await waitFor(() => expect(result()).toHaveTextContent(dictionary("ko").admin.platformSettings.provider.checking));
+    await user.click(screen.getByTestId("save-button"));
+    await waitFor(() => expect(key).toHaveValue(""));
+    answer();
+    await waitFor(() => expect(lateAnswers).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await user.type(key, "sk-a");
+    expect(result()).not.toBeInTheDocument();
+  });
+
+  it("checks a row with the values typed in it and shows one badge per result code", async () => {
     const user = userEvent.setup();
     render(<TestApp initialPath="/admin/settings" />);
     await waitFor(() => expect(screen.getByTestId("ps-provider-name-0")).toHaveValue("openai-main"));
@@ -189,26 +260,112 @@ describe("platform settings (/admin/settings)", () => {
     expect(screen.getByTestId("ps-provider-key-state-0")).toHaveTextContent("운영자가 만든 Secret openai-key");
     expect(screen.getByTestId("ps-provider-key-0")).toHaveAttribute("placeholder", "바꿀 때만 입력");
 
+    // 키 칸이 비어 있으면 줄의 값만 보낸다. 키는 플랫폼이 그 줄이 가리키는 Secret 에서 읽는다
     await user.click(screen.getByTestId("ps-provider-check-0"));
     expect(await screen.findByTestId("ps-provider-check-result-0")).toHaveTextContent(CHECK_RESULT.ok);
-    expect(lastRequest("POST", "/settings/llm-providers/openai-main/check")).toBeDefined();
+    expect(lastRequest("POST", "/settings/llm-providers/check")?.body).toEqual({
+      provider: { name: "openai-main", kind: "openai", model: null, api_key_secret: "openai-key", base_url: null, embedding_model: null, routing: null, stream_usage: true },
+      api_key: null,
+    });
 
     // 서버 코드마다 합니다체 문구 하나. provider 원문 메시지는 오지 않는다
     for (const code of ["no_secret", "no_api_key", "auth", "connection", "quota_exhausted", "provider_error"] as const) {
-      server.use(http.post("/settings/llm-providers/:name/check", () => HttpResponse.json({ ok: false, code })));
+      server.use(http.post("/settings/llm-providers/check", () => HttpResponse.json({ ok: false, code })));
       await user.click(screen.getByTestId("ps-provider-check-0"));
       await waitFor(() => expect(screen.getByTestId("ps-provider-check-result-0")).toHaveTextContent(CHECK_RESULT[code]));
     }
-    // 요청 자체가 실패하면(home 클러스터 없음 등) 오류 코드를 보인다
-    server.use(http.post("/settings/llm-providers/:name/check", () => apiError(422, "no_secret_store", "home cluster is not available")));
+    // 요청이 거절되면(home 클러스터 없음 등) 배지에 오류 코드를, 그 아래에 사전의 문장을 보인다
+    server.use(http.post("/settings/llm-providers/check", () => apiError(422, "no_secret_store", "home cluster is not available")));
     await user.click(screen.getByTestId("ps-provider-check-0"));
     await waitFor(() => expect(screen.getByTestId("ps-provider-check-result-0")).toHaveTextContent("no_secret_store"));
+    expect(screen.getByTestId("ps-provider-check-hint-0")).toHaveTextContent(dictionary("ko").errors.codes.no_secret_store);
+    // 사전에 없는 코드는 서버가 적은 까닭을 보인다. 게이트웨이를 켠 배포본이 주소를 거절할 때가 그렇다
+    const reason = "llm provider 'openai-main': base_url must not be a private address";
+    server.use(http.post("/settings/llm-providers/check", () => apiError(422, "invalid_value", reason)));
+    await user.click(screen.getByTestId("ps-provider-check-0"));
+    await waitFor(() => expect(screen.getByTestId("ps-provider-check-result-0")).toHaveTextContent("invalid_value"));
+    expect(screen.getByTestId("ps-provider-check-hint-0")).toHaveTextContent(reason);
+    // 답이 온 확인에는 까닭 줄이 없다
+    server.use(http.post("/settings/llm-providers/check", () => HttpResponse.json({ ok: true, code: "ok" })));
+    await user.click(screen.getByTestId("ps-provider-check-0"));
+    await waitFor(() => expect(screen.getByTestId("ps-provider-check-result-0")).toHaveTextContent(CHECK_RESULT.ok));
+    expect(screen.queryByTestId("ps-provider-check-hint-0")).not.toBeInTheDocument();
+  });
 
-    // 아직 저장하지 않은 행은 서버가 모르므로 확인할 수 없다
+  it("checks a row that is not saved yet with the typed key, and saves nothing", async () => {
+    const user = userEvent.setup();
+    render(<TestApp initialPath="/admin/settings" />);
+    await waitFor(() => expect(screen.getByTestId("ps-provider-name-0")).toHaveValue("openai-main"));
+    const text = dictionary("ko").admin.platformSettings.provider;
+
+    // 이름이 없는 줄만 잠근다
     await user.click(screen.getByTestId("ps-provider-add"));
     expect(screen.getByTestId("ps-provider-check-1")).toBeDisabled();
-    await user.type(screen.getByTestId("ps-provider-name-1"), "openai-main");
+    expect(screen.getByTestId("ps-provider-check-1")).toHaveAttribute("title", text.checkUnnamed);
+    await user.type(screen.getByTestId("ps-provider-name-1"), "gw-new");
     expect(screen.getByTestId("ps-provider-check-1")).toBeEnabled();
+    expect(screen.getByTestId("ps-provider-check-1")).toHaveAttribute("title", text.checkTitle);
+
+    // 입력한 주소와 키가 그대로 간다. 저장 요청은 없다
+    await user.type(screen.getByTestId("ps-provider-url-1"), "http://gw.test/v1");
+    await user.type(screen.getByTestId("ps-provider-key-1"), " sk-typed-key ");
+    await user.click(screen.getByTestId("ps-provider-check-1"));
+    expect(await screen.findByTestId("ps-provider-check-result-1")).toHaveTextContent(CHECK_RESULT.ok);
+    expect(lastRequest("POST", "/settings/llm-providers/check")?.body).toEqual({
+      provider: { name: "gw-new", kind: "openai", model: null, api_key_secret: null, base_url: "http://gw.test/v1", embedding_model: null, routing: null, stream_usage: true },
+      api_key: "sk-typed-key",
+    });
+    expect(lastRequest("PATCH", "/settings")).toBeUndefined();
+    expect(lastRequest("PUT", "/settings/llm-providers/gw-new/api-key")).toBeUndefined();
+    // 입력한 키는 폼에 그대로 남아 저장할 때 쓰인다
+    expect(screen.getByTestId("ps-provider-key-1")).toHaveValue(" sk-typed-key ");
+  });
+
+  it("shows a check result only on a row that holds the values it was made with", async () => {
+    const user = userEvent.setup();
+    render(<TestApp initialPath="/admin/settings" />);
+    await waitFor(() => expect(screen.getByTestId("ps-provider-name-0")).toHaveValue("openai-main"));
+    const url = screen.getByTestId("ps-provider-url-0");
+
+    // 결과는 확인한 값의 것이다. 줄을 고치면 보이지 않고, 그 값으로 돌아오면 다시 보인다
+    await user.click(screen.getByTestId("ps-provider-check-0"));
+    expect(await screen.findByTestId("ps-provider-check-result-0")).toHaveTextContent(CHECK_RESULT.ok);
+    await user.type(url, "h");
+    expect(screen.queryByTestId("ps-provider-check-result-0")).not.toBeInTheDocument();
+    await user.clear(url);
+    expect(screen.getByTestId("ps-provider-check-result-0")).toHaveTextContent(CHECK_RESULT.ok);
+
+    // 답을 기다리는 사이 줄을 고치면, 늦게 온 답은 고친 줄에 보이지 않는다
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    let answered = false;
+    server.use(
+      http.post("/settings/llm-providers/check", async () => {
+        await held;
+        answered = true;
+        return HttpResponse.json({ ok: false, code: "connection" });
+      }),
+    );
+    await user.type(url, "http://a.test/v1");
+    await user.click(screen.getByTestId("ps-provider-check-0"));
+    expect(await screen.findByTestId("ps-provider-check-result-0")).toHaveTextContent(dictionary("ko").admin.platformSettings.provider.checking);
+    expect(screen.getByTestId("ps-provider-check-0")).toBeDisabled();
+    await user.type(url, "x");
+    expect(screen.queryByTestId("ps-provider-check-result-0")).not.toBeInTheDocument();
+    expect(screen.getByTestId("ps-provider-check-0")).toBeEnabled();
+    answer();
+    await waitFor(() => expect(answered).toBe(true));
+    // 응답을 처리할 틈을 준 뒤에도 고친 줄에는 배지가 없다. 확인한 값으로 돌아가면 그 답이 보인다
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("ps-provider-check-result-0")).not.toBeInTheDocument();
+    await user.type(url, "{Backspace}");
+    expect(screen.getByTestId("ps-provider-check-result-0")).toHaveTextContent(CHECK_RESULT.connection);
+
+    // 줄을 지우고 같은 이름으로 다시 만든 줄은 값이 다르므로 옛 결과가 붙지 않는다
+    await user.click(screen.getByTestId("ps-provider-remove-0"));
+    await user.click(screen.getByTestId("ps-provider-add"));
+    await user.type(screen.getByTestId("ps-provider-name-0"), "openai-main");
+    expect(screen.queryByTestId("ps-provider-check-result-0")).not.toBeInTheDocument();
   });
 
   it("has an Embedding model column per provider: openai sends embedding_model, anthropic is disabled with a hint (D32)", async () => {

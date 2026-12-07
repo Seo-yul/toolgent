@@ -129,6 +129,7 @@ import type {
   GroupMapping,
   IssuedPersonalToken,
   LLMProviderCheck,
+  LLMProviderDraftCheck,
   MCPAuditEvent,
   MCPAuditFilters,
   Membership,
@@ -753,9 +754,12 @@ export async function getDataPlaneAuth(): Promise<DataPlaneAuth> {
   return unwrap(await api.GET("/settings/data-plane-auth"));
 }
 
-/** 저장된 LLM provider 의 키 경로(Secret)와 연결(models.list)을 확인한다. 응답은 고정 코드뿐이다. */
-export async function checkLlmProvider(name: string): Promise<LLMProviderCheck> {
-  return unwrap(await api.POST("/settings/llm-providers/{name}/check", { params: { path: { name } } }));
+/**
+ * 줄에 입력한 provider 값으로 연결(models.list)을 확인한다. 저장하지 않은 값도 확인한다. 요청의 api_key 는 화면에 입력한 키이고,
+ * null 이면 플랫폼이 그 provider 가 가리키는 Secret 에서 읽는다. 아무것도 저장하지 않으며 응답은 고정 코드뿐이다.
+ */
+export async function checkLlmProviderDraft(request: LLMProviderDraftCheck): Promise<LLMProviderCheck> {
+  return unwrap(await api.POST("/settings/llm-providers/check", { body: request }));
 }
 
 /**

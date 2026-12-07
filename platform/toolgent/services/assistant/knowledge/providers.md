@@ -23,7 +23,7 @@
 ## 등록과 확인
 1. get_platform_settings 로 llm_providers 전체를 읽는다.
 2. update_platform_settings 에 llm_providers 를 보낸다. 목록 전체를 바꾸는 필드라 기존 항목을 함께 보낸다. 이름은 유일해야 하고 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 이다. defaults 의 이름은 목록에 있어야 한다.
-3. 연결 확인은 Platform Settings 화면(/admin/settings)의 "연결 확인" 버튼이다. Secret 존재, api_key 항목, models.list 한 번을 본다. openrouter 는 모델 목록이 키 없이 열려 있어 키 확인(/key)을 한 번 더 부른다. 연결 확인은 zai 의 잔액을 보지 않으므로, 잔액이 없으면 실제 호출에서 quota_exhausted 가 난다. 결과 code 는 ok, no_secret, no_api_key, auth, connection, provider_error 다.
+3. 저장한 provider 의 연결은 check_llm_provider 로 확인한다. 저장하기 전의 값은 Platform Settings 화면(/admin/settings)의 "연결 확인" 버튼이 확인한다. 그 줄에 지금 입력한 값으로 확인하며, "API 키" 칸에 입력한 키가 있으면 그 키로, 없으면 그 줄이 가리키는 Secret 의 키로 확인하고 아무것도 저장하지 않는다. 두 확인 모두 키를 얻은 뒤 models.list 를 한 번 부른다. 입력한 키가 없으면 먼저 Secret 과 그 api_key 항목이 있는지 본다. openrouter 는 모델 목록이 키 없이 열려 있어 키 확인(/key)을 한 번 더 부른다. 연결 확인은 zai 의 잔액을 보지 않으므로, 잔액이 없으면 실제 호출에서 quota_exhausted 가 난다. 결과 code 는 ok, no_secret, no_api_key, auth, connection, quota_exhausted, provider_error 다.
 
 ## 흔한 오류와 대처
 | code | 뜻 | 대처 |
