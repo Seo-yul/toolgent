@@ -1,6 +1,8 @@
 """Agent 런타임 프록시 라우트가 함께 쓰는 도우미 (D21, D65, D61).
 
-세션 소유자는 호출자의 `sub` 이고 `agent:approve` scope 가 있으면 승인자다. 런타임 오류 본문
+세션은 그 세션을 연 호출자의 `sub` 가 소유하고 `agent:approve` scope 가 있으면 승인자다. 소유자는
+런타임의 세션 한 줄(`user_sub`)에서 읽고(`owner_of`), 부른 사람의 읽기 자격은
+`services/session_readers.py` 가 그 소유자로 정한다(P90 5.1절). 런타임 오류 본문
 `{code, message, ...}` 는 플랫폼 형식 `{code, detail, ...}` 로 올린다.
 
 런타임 능력에 기대는 라우트는 두 겹으로 가른다. 먼저 이 에이전트의 기록
@@ -36,10 +38,10 @@ from toolgent.services.agents import AgentService
 from toolgent.services.approval_choices import ApprovalChoiceService
 from toolgent.services.chat_uploads import ChatUploadService
 from toolgent.services.runs.service import RunService
+from toolgent.services.session_readers import APPROVE_SCOPE, SessionReaders
 from toolgent.services.turn_person import TurnDelegation
 from toolgent.store.agents import Agent, MongoAgentStore
 
-APPROVE_SCOPE = "agent:approve"
 # FastAPI 가 모르는 경로와 메서드에 내는 상태다. 본문은 `{"detail": "Not Found"}` 꼴이다
 ROUTE_MISSING_STATUSES: frozenset[int] = frozenset({404, 405})
 
@@ -55,6 +57,12 @@ def get_approval_choices(request: Request) -> ApprovalChoiceService:
     """기억한 승인 선택이다(P43 5절). 세 턴 라우트가 싣고 결정이 기억하며 계정 화면이 보고
     지운다."""
     return request.app.state.approval_choices
+
+
+def get_session_readers(request: Request) -> SessionReaders:
+    """세션의 내용을 읽을 사람을 정하는 서비스다 (P90 5.1절). 공유와 열람을 열고 부른 사람의 자격을
+    답한다."""
+    return request.app.state.session_readers
 
 
 def get_run_service(request: Request) -> RunService:
@@ -75,14 +83,47 @@ def is_approver(user: Principal, tenant: str) -> bool:
     return APPROVE_SCOPE in user.scopes_in(tenant)
 
 
+def session_row_of(body: Any) -> dict[str, Any] | None:
+    """런타임 응답에 든 세션 한 줄이다. 세션 상세는 `session` 아래에 그 줄이 있고, 보류 요청은
+    본문 자체가 그 줄의 칸(`user_sub`)을 가진다. 본문이 객체가 아니면 None 이다."""
+    if not isinstance(body, dict):
+        return None
+    return body["session"] if isinstance(body.get("session"), dict) else body
+
+
+def _row_owner(body: Any) -> Any:
+    """세션 한 줄의 `user_sub` 를 있는 그대로 준다. `check_owner` 는 글자가 아닌 값도 남의 것으로
+    본다."""
+    row = session_row_of(body)
+    return row.get("user_sub") if row is not None else None
+
+
+def owner_of(body: Any) -> str | None:
+    """런타임 응답이 대는 세션 소유자다. 비지 않은 글자로 대지 않으면 None 이다."""
+    owner = _row_owner(body)
+    return owner if isinstance(owner, str) and owner else None
+
+
 def check_owner(body: Any, user_sub: str, approver: bool) -> None:
     """런타임 응답에 세션 소유자가 있으면 소유자 또는 approver 만 본다."""
-    if approver or not isinstance(body, dict):
+    if approver:
         return
-    session = body.get("session") if isinstance(body.get("session"), dict) else body
-    owner = session.get("user_sub")
+    owner = _row_owner(body)
     if owner is not None and owner != user_sub:
         raise error(403, "not_session_owner", "session belongs to another user")
+
+
+async def session_owner_sub(
+    service: AgentService, doc: Agent, session_id: str, user: Principal
+) -> str | None:
+    """그 세션의 소유자를 런타임에 묻는다. 허락을 열기 전에 부른다(P90 5.3절·5.4절). 허락에 적는
+    소유자는 요청이 아니라 런타임의 세션 한 줄에서 온다. 가벼운 읽기이고 승인자 헤더를 싣지
+    않는다. 없는 세션과 잠든 Agent 는 런타임 프록시의 오류 그대로다."""
+    st, body = await service.proxy.session(
+        doc, session_id, user_sub=user.sub, approver=False, view="progress"
+    )
+    expect_status(st, body)
+    return owner_of(body)
 
 
 async def owned_session(

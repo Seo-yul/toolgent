@@ -2,8 +2,8 @@
 
 role: platform-admin(전체) > tenant-admin(테넌트 전체 + 멤버 관리)
       > developer(리소스 CRUD) > viewer(읽기).
-cluster:write·hub:share·skill:share·settings:write 는 platform-admin 만, members:write 와
-usage:read 는 tenant-admin 이상, audit:read 는 developer 이상(viewer 제외). gateway:* 는 Gateway
+cluster:write·hub:share·skill:share·settings:write 는 platform-admin 만, members:write·usage:read·
+agent:inspect 는 tenant-admin 이상, audit:read 는 developer 이상(viewer 제외). gateway:* 는 Gateway
 라우터(D23)다. agent:* 는 Agent 라우터(D26)다. knowledge:* 는 Knowledge Base 라우터(D32)다.
 skill:* 는 Skill 라우터(D64)다.
 viewer 는 read 와 `agent:chat` 을, developer 이상이 write·deploy·approve 를 갖는다.
@@ -11,7 +11,8 @@ viewer 는 read 와 `agent:chat` 을, developer 이상이 write·deploy·approve
 `agent:chat` 이 viewer 에 있는 것은 홈 챗이 배포된 에이전트와 대화하는 자리이기 때문이다(D35).
 그 scope 를 요구하는 라우터는 `/chat` 과 `/sessions/{sid}/decisions` 둘뿐이고, 결정도 여기 든다.
 `agent:approve` 가 가르는 것은 자기 세션의 승인이 아니라 **남의 세션을 대신 결정하는 것**이다.
-배포(`agent:deploy`)는 그대로 developer 위에 남는다.
+배포(`agent:deploy`)는 그대로 developer 위에 남는다. `agent:inspect` 는 사유를 적고 남의 대화를
+여는 것이고 tenant-admin 이상이다(P90 5.4절).
 """
 
 from __future__ import annotations
@@ -96,6 +97,8 @@ SCOPES: frozenset[str] = frozenset(
         "agent:deploy",
         "agent:chat",
         "agent:approve",
+        # 사유를 적고 남의 대화를 연다 (P90 5.4절). tenant-admin 이상
+        "agent:inspect",
         "knowledge:read",
         "knowledge:write",
         "skill:read",
@@ -143,7 +146,7 @@ _DEVELOPER = _VIEWER | {
     "skill:write",
     "audit:read",
 }
-_TENANT_ADMIN = _DEVELOPER | {"members:write", "usage:read"}
+_TENANT_ADMIN = _DEVELOPER | {"members:write", "usage:read", "agent:inspect"}
 
 ROLE_SCOPES: dict[str, frozenset[str]] = {
     VIEWER: _VIEWER,

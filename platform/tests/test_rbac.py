@@ -66,8 +66,13 @@ def test_role_scope_table():
         "audit:read",
     }
     assert rbac.scopes_for_role("developer") == dev
-    # 사용량과 사람별 비용은 tenant-admin 부터다 (P37 14절)
-    assert rbac.scopes_for_role("tenant-admin") == dev | {"members:write", "usage:read"}
+    # 사용량과 사람별 비용(P37 14절), 사유를 적고 남의 대화를 여는 것(P90 5.4절)은 tenant-admin
+    # 부터다
+    assert rbac.scopes_for_role("tenant-admin") == dev | {
+        "members:write",
+        "usage:read",
+        "agent:inspect",
+    }
     assert rbac.scopes_for_role("platform-admin") == rbac.SCOPES
     # platform-admin 전용
     for s in ("cluster:write", "hub:share", "skill:share", "settings:write"):
@@ -79,6 +84,7 @@ def test_role_scope_table():
         assert s not in rbac.scopes_for_role("viewer")
     assert "members:write" not in rbac.scopes_for_role("developer")
     assert "usage:read" not in rbac.scopes_for_role("developer")
+    assert "agent:inspect" not in rbac.scopes_for_role("developer")
     assert rbac.scopes_for_role("nope") == frozenset()
     assert rbac.highest_role(["viewer", "tenant-admin", "developer"]) == "tenant-admin"
     assert rbac.role_at_least("developer", "viewer") and not rbac.role_at_least(

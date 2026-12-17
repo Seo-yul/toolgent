@@ -32,18 +32,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api._advanced import overrides_manifest
 from toolgent.api._agent_proxy import (
-    APPROVE_SCOPE,
     check_owner,
     expect_status,
     get_agent_or_404,
     get_approval_choices,
     get_enabled_runs,
+    get_session_readers,
     get_turns,
     is_approver,
     owned_session,
+    owner_of,
     proxied_sse,
     require_runtime_feature,
     runtime_rolling,
+    session_row_of,
     stream_error,
     turn_attachments,
 )
@@ -65,7 +67,9 @@ from toolgent.api.schemas.agents import (
     AgentPendingOut,
     AgentRevisionOut,
     AgentSaved,
+    AgentSessionInspectionOut,
     AgentSessionOut,
+    AgentSessionShareOut,
     AgentSessionsOut,
     AgentSummary,
     AgentTemplateOut,
@@ -97,6 +101,12 @@ from toolgent.services.agents import AgentService, GraphReview
 from toolgent.services.approval_choices import ApprovalChoiceService, strip_remember
 from toolgent.services.chat_uploads import ChatUploadService
 from toolgent.services.runs.service import RunService
+from toolgent.services.session_readers import (
+    APPROVE_SCOPE,
+    INSPECT_SCOPE,
+    SessionReaders,
+    SessionStanding,
+)
 from toolgent.services.telemetry.traces import AgentTraces
 from toolgent.services.turn_person import TURN_ID_HEADER, TurnDelegation
 from toolgent.store.agent_instance_tokens import MongoAgentInstanceTokenStore, pinned_agent
@@ -159,6 +169,8 @@ Uploads = Annotated[ChatUploadService, Depends(get_chat_uploads)]
 Turns = Annotated[TurnDelegation, Depends(get_turns)]
 # 기억한 승인 선택 (P43 5절). 세 턴 라우트가 싣고 결정이 기억하며 계정 화면이 보고 지운다
 Choices = Annotated[ApprovalChoiceService, Depends(get_approval_choices)]
+# 세션의 내용을 누가 읽는가 (P90 5.1절). 공유와 열람을 열고 부른 사람의 자격을 답한다
+Readers = Annotated[SessionReaders, Depends(get_session_readers)]
 # 백그라운드 실행을 켰을 때만 있다 (P41)
 EnabledRuns = Annotated[RunService | None, Depends(get_enabled_runs)]
 # viewer 는 읽기와 채팅만, developer 이상이 저장·배포·재배포·해제를 한다 (D35)
@@ -167,6 +179,7 @@ WRITE = Depends(require_scope("agent:write"))
 DEPLOY = Depends(require_scope("agent:deploy"))
 CHAT = Depends(require_scope("agent:chat"))
 APPROVE = Depends(require_scope(APPROVE_SCOPE))
+INSPECT = Depends(require_scope(INSPECT_SCOPE))
 HUB_WRITE = Depends(require_scope("hub:write"))
 
 
@@ -830,6 +843,7 @@ async def list_agent_sessions(
     store: Agents,
     service: Service,
     traces: Traces,
+    readers: Readers,
     run_service: EnabledRuns,
     agent_id: str,
     status: Literal["active", "pending", "closed"] | None = None,
@@ -839,10 +853,11 @@ async def list_agent_sessions(
     runs: Literal["include", "only"] | None = None,
 ) -> dict[str, Any]:
     """세션 색인 목록. 기본은 자기 세션이고 all_users 는 agent:approve 가 있을 때만 전체다. 세션마다
-    원장의 금액(`cost_usd`)이 붙고 원장에 행이 없으면 null 이다(P37 12절). q 는
-    제목 검색이라 기록에 `session_admin` 이 있어야 한다(P36). 롤링 중에는 기록에 이름이 있어도 q 를
-    모르는 옛 파드가 그 쿼리를 버리고 거르지 않은 목록을 200 으로 줄 수 있다. 그래서 런타임이 받은
-    q 를 되돌려주지 않았으면 409 runtime_rolling 이다.
+    원장의 금액(`cost_usd`)이 붙고 원장에 행이 없으면 null 이다(P37 12절). 부른 사람이 그 세션에서
+    갖는 자격(`access`)도 붙는다(P90 5.2절). q 는 제목 검색이라 기록에 `session_admin` 이 있어야
+    한다(P36). 롤링 중에는 기록에 이름이 있어도 q 를 모르는 옛 파드가 그 쿼리를 버리고 거르지 않은
+    목록을 200 으로 줄 수 있다. 그래서 런타임이 받은 q 를 되돌려주지 않았으면 409 runtime_rolling
+    이다.
 
     runs 는 백그라운드 실행의 세션을 넣거나(`include`) 그것만 본다(`only`, P41 7절). 실행을 켰으면
     줄마다 그 실행(`run`: id, 상태, 마감)을 붙이고, `only` 는 실행 세션만, 그 가운데 `pending` 은
@@ -869,8 +884,10 @@ async def list_agent_sessions(
             tenant, agent_id, sessions, runs=runs, status=status
         )
     costs = await traces.session_costs(doc, [s["session_id"] for s in sessions])
+    access = await readers.access_of(doc, {s["session_id"]: owner_of(s) for s in sessions}, user)
     for s in sessions:
         s["cost_usd"] = costs.get(s["session_id"])
+        s["access"] = access[s["session_id"]]
     return body
 
 
@@ -882,17 +899,34 @@ async def get_agent_session(
     user: User,
     store: Agents,
     service: Service,
+    readers: Readers,
     agent_id: str,
     session_id: str,
     view: Literal["progress"] | None = None,
 ) -> dict[str, Any]:
     """세션 상세(대화 요약·토큰·상태). 소유자 또는 agent:approve. `view=progress` 는 진행 중 턴을
     따라가는 가벼운 읽기다. 체크포인트와 메시지 요약을 읽지 않고, 화면이 다시 읽을 간격
-    `poll_seconds` 를 싣는다(P78 2·4절)."""
+    `poll_seconds` 를 싣는다(P78 2·4절). 세션 한 줄에 부른 사람의 자격(`access`)이 붙고,
+    소유자에게는 열린 공유(`share`)와 이 세션을 연 열람 기록(`inspections`)도 붙는다(P90
+    5.3절·5.4절)."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return await owned_session(
+    body = await owned_session(
         service, doc, session_id, user, approver=is_approver(user, tenant), view=view
     )
+    return with_standing(body, await readers.standing(doc, session_id, owner_of(body), user))
+
+
+def with_standing(body: Any, standing: SessionStanding) -> Any:
+    """런타임의 세션 상세에 부른 사람의 자격을 붙인다. 공유와 열람 기록은 서비스가 소유자에게만
+    채우므로 다른 사람의 답에는 null 과 빈 목록이다."""
+    row = session_row_of(body)
+    if row is None:
+        return body
+    row["access"] = standing.access
+    share = standing.share
+    body["share"] = AgentSessionShareOut.of(share) if share is not None else None
+    body["inspections"] = [AgentSessionInspectionOut.of(g) for g in standing.inspections]
+    return body
 
 
 @router.get(

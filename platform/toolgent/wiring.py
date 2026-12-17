@@ -117,6 +117,7 @@ from toolgent.services.sandbox_check import SandboxChecks
 from toolgent.services.sandbox_sweep import SandboxSweep
 from toolgent.services.sandboxes import SandboxService
 from toolgent.services.service_accounts import ServiceAccountService
+from toolgent.services.session_readers import SessionReaders
 from toolgent.services.shared_clones import SharedCloneReapply, SharedClones
 from toolgent.services.shipped_redis import adopt_shipped_redis_tls, mark_shipped_plain
 from toolgent.services.skills import SkillService
@@ -147,6 +148,7 @@ from toolgent.store.agent_instance_tokens import MongoAgentInstanceTokenStore
 from toolgent.store.agent_previews import MongoAgentPreviewStore
 from toolgent.store.agent_runs import MongoAgentRunStore
 from toolgent.store.agent_schedules import MongoAgentScheduleStore
+from toolgent.store.agent_session_access import MongoAgentSessionAccessStore
 from toolgent.store.agent_session_owners import MongoAgentSessionOwnerStore
 from toolgent.store.agent_tasks import MongoAgentTaskThreadStore
 from toolgent.store.agent_triggers import MongoAgentTriggerStore
@@ -279,6 +281,8 @@ class Stores:
     web_search_counts: MongoWebSearchCountStore
     # Agent 세션의 소유자 기록 (P53 5.1절). 소유자 자신의 요청이 받아들여졌을 때 쓴다
     agent_session_owners: MongoAgentSessionOwnerStore
+    # 세션의 내용을 소유자가 아닌 사람이 읽게 하는 허락 (P90 5.8절). 공유와 사유를 적은 열람이다
+    agent_session_access: MongoAgentSessionAccessStore
     # 턴 위임 (P53 4절). 토큰은 없고 갱신 비밀의 해시와 대상이다
     turn_grants: MongoTurnGrantStore
     # 백그라운드 실행의 기록과 스케줄 (P41 1·3절)
@@ -389,6 +393,7 @@ def build_stores(settings: Settings) -> Stores:
         usage=MongoUsageStore(db, retention_days=settings.usage_retention_days),
         web_search_counts=MongoWebSearchCountStore(db),
         agent_session_owners=MongoAgentSessionOwnerStore(db),
+        agent_session_access=MongoAgentSessionAccessStore(db),
         turn_grants=MongoTurnGrantStore(db),
         agent_runs=MongoAgentRunStore(db),
         agent_task_threads=MongoAgentTaskThreadStore(db),
@@ -423,6 +428,8 @@ class Services:
     deploy_gate: DeployGate
     # 사람이 기억한 승인 선택 (P43 5절)
     approval_choices: ApprovalChoiceService
+    # 세션의 내용을 누가 읽는가 (P90 5.1절). Agent·세션 삭제가 그 허락을 지운다
+    session_readers: SessionReaders
     # 답이 인용한 Knowledge 문서의 원문 (P36 7절)
     citation_sources: CitationSources
     # 채팅 첨부의 업로드와 턴에 싣기 (P36 9절). 문서의 글은 toolgent-docparse 가 뽑는다
@@ -686,6 +693,9 @@ def build_services(
     )
     # local 모드는 사람 토큰도 플랫폼이 낸다 (D40)
     local = settings.auth_mode == "local"
+    # 세션의 내용을 누가 읽는가 (P90 5.1절). 공유와 사유를 적은 열람을 열고, 라우트마다 부른
+    # 사람의 자격을 답한다
+    session_readers = SessionReaders(stores.agent_session_access)
     # 기억한 승인 선택 (P43 5절). 턴 라우트와 실행의 시작이 싣고, 배포·삭제·접근을 잃은 사람이
     # 걷는다. 실행 세션은 실행 기록으로, 카드의 선택을 받을 사람은 소유자 기록으로 가린다
     approval_choices = ApprovalChoiceService(
@@ -927,6 +937,7 @@ def build_services(
         hub=hub_service,
         run_hooks=run_service,
         choices=approval_choices,
+        readers=session_readers,
         sandboxes=sandboxes,
         # 잠들기 앞에 열린 실행을 센다 (P44 7절). 실행을 끄면 세지 않는다
         runs=stores.agent_runs if settings.runs_enabled else None,
@@ -1319,6 +1330,7 @@ def build_services(
         evaluation_copies=evaluation_copies,
         deploy_gate=deploy_gate,
         approval_choices=approval_choices,
+        session_readers=session_readers,
         citation_sources=CitationSources(stores.knowledge, stores.knowledge_files),
         chat_uploads=ChatUploadService(
             stores.chat_uploads, docparse, stores.db, pod_id=settings.pod_id
@@ -1586,6 +1598,7 @@ def attach(app: FastAPI, stores: Stores, services: Services) -> None:
     state.deploy_gate = services.deploy_gate
     state.evaluation_copies = services.evaluation_copies
     state.approval_choices = services.approval_choices
+    state.session_readers = services.session_readers
     state.spec_jobs = stores.spec_jobs
     state.spec_job_files = stores.spec_job_files
     state.reconciler = services.reconciler

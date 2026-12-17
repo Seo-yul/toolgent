@@ -1,10 +1,15 @@
-"""Agent 채팅의 세션 관리(이름 바꾸기·지우기), 다시 생성, 인용 원문, 내 장기 기억, 첨부 업로드,
-세션 파일 라우트다(P36 4절·5절·7절·8절·9절·10절, D61).
+"""Agent 채팅의 세션 관리(이름 바꾸기·지우기), 공유와 열람, 다시 생성, 인용 원문, 내 장기 기억,
+첨부 업로드, 세션 파일 라우트다(P36 4절·5절·7절·8절·9절·10절, D61, P90 5.3절·5.4절).
 
 채팅이 쓰는 런타임 프록시 가운데 세션 관리와 다시 생성을 `api/agents.py` 밖에 둔다. 모두
 `agent:chat` 이다. 주체는 언제나 호출자의 sub 이고 승인자 헤더를 붙이지 않는다. 남의 대화를
 지우거나 이름을 바꾸거나 다시 생성할 까닭이 없어서 `agent:approve` 가 있어도 남의 세션은 런타임의
 403 not_session_owner 다.
+
+공유와 열람(P90 5.3절·5.4절)은 소유자가 아닌 사람이 세션의 내용을 읽게 하는 허락이다
+(`services/session_readers.py`). 공유(`share`)는 소유자가 열고 끝낸다. 열 때 런타임에 그 세션의
+소유자를 물어 허락에 적고, 끝낼 때는 묻지 않아 Agent 가 잠들어 있어도 된다. 열람(`inspect`)은
+`agent:inspect` 가 사유를 적고 남의 세션을 자기에게 연다. 셋 다 쓰기라 감사 미들웨어가 남긴다.
 
 세션 관리 두 라우트는 런타임 능력 `session_admin`, 다시 생성은 `regenerate` 에 기댄다. 이 에이전트의
 기록에 그 이름이 없으면 런타임을 부르지 않고 409 runtime_feature_missing 이고, 롤링 중에 그 라우트를
@@ -54,11 +59,24 @@ from toolgent.api._agent_proxy import (
     proxied_download,
     proxied_sse,
     require_runtime_feature,
+    session_owner_sub,
 )
-from toolgent.api._common import audit_read, audit_target
+from toolgent.api._common import audit_read, audit_target, error
 from toolgent.api._download import download_openapi, download_response
 from toolgent.api.agent_feedback import Feedback
-from toolgent.api.agents import CHAT, READ, SSE_RESPONSES, Agents, Choices, Service, Turns, Uploads
+from toolgent.api.agents import (
+    CHAT,
+    INSPECT,
+    READ,
+    SSE_RESPONSES,
+    Agents,
+    Choices,
+    Readers,
+    Service,
+    Turns,
+    Uploads,
+)
+from toolgent.api.auth import display_name
 from toolgent.api.deps import Tenant, User, require_scope
 from toolgent.api.schemas import ERROR_RESPONSES, ErrorResponse
 from toolgent.api.schemas.agents import (
@@ -68,8 +86,11 @@ from toolgent.api.schemas.agents import (
     AgentRegenerateBody,
     AgentSessionDeleteOut,
     AgentSessionFilesOut,
+    AgentSessionInspectBody,
+    AgentSessionInspectionOut,
     AgentSessionPatchOut,
     AgentSessionRenameBody,
+    AgentSessionShareOut,
 )
 from toolgent.api.schemas.chat_uploads import AgentUploadOut
 from toolgent.auth.principal import Principal
@@ -95,6 +116,7 @@ from toolgent.urls import API_PREFIX
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/agents", tags=["agents"])
 
 SESSION_PATH = "/{agent_id}/sessions/{session_id}"
+SHARE_PATH = f"{SESSION_PATH}/share"
 MY_MEMORIES_PATH = "/{agent_id}/memories/me"
 MY_MEMORY_FILE_PATH = f"{MY_MEMORIES_PATH}/files/{{key:path}}"
 KNOWLEDGE_READ = Depends(require_scope("knowledge:read"))
@@ -157,17 +179,99 @@ async def delete_agent_session(
     store: Agents,
     service: Service,
     feedback: Feedback,
+    readers: Readers,
     agent_id: str,
     session_id: str,
 ) -> dict[str, Any]:
-    """세션을 지운다. 체크포인트, 전사, 색인 행과 그 세션의 답변 피드백이 사라지고 장기 기억과
-    감사 기록은 남는다. 도는 턴이 있으면 409 turn_in_progress 다."""
+    """세션을 지운다. 체크포인트, 전사, 색인 행과 그 세션의 답변 피드백, 공유와 열람 기록이
+    사라지고 장기 기억과 감사 기록은 남는다. 도는 턴이 있으면 409 turn_in_progress 다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
     require_runtime_feature(doc, SESSION_ADMIN)
     st, out = await service.proxy.delete_session(doc, session_id, user_sub=user.sub)
     expect_status(st, out, feature=SESSION_ADMIN)
     await feedback.forget_session(doc, session_id)
+    await readers.forget_session(doc, session_id)
     return out
+
+
+@router.put(SHARE_PATH, response_model=AgentSessionShareOut, dependencies=[CHAT])
+async def share_agent_session(
+    tenant: Tenant,
+    user: User,
+    store: Agents,
+    service: Service,
+    readers: Readers,
+    agent_id: str,
+    session_id: str,
+) -> AgentSessionShareOut:
+    """이 세션을 Agent 를 만드는 사람들에게 7일 동안 공유한다. 소유자만 연다. 열려 있는 동안 그
+    테넌트의 `agent:approve` 가 이 세션의 내용을 읽는다. 이미 열려 있으면 끝을 지금부터 7일 뒤로
+    늦춘다. 남의 세션과 소유자를 알 수 없는 세션은 403 not_session_owner, 잠든 Agent 는 409
+    agent_asleep 이다."""
+    doc = await get_agent_or_404(store, tenant, agent_id)
+    owner_sub = await session_owner_sub(service, doc, session_id, user)
+    if owner_sub != user.sub:
+        raise error(403, "not_session_owner", "only the owner of a session shares it")
+    return AgentSessionShareOut.of(await readers.share(doc, session_id, owner_sub))
+
+
+@router.delete(
+    SHARE_PATH,
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    dependencies=[CHAT],
+)
+async def end_agent_session_share(
+    tenant: Tenant, user: User, store: Agents, readers: Readers, agent_id: str, session_id: str
+) -> Response:
+    """공유를 끝낸다. 자기가 연 공유만 끝내고, 없는 공유와 남의 공유를 가르지 않고 204 다.
+    런타임에 묻지 않으므로 Agent 가 잠들어 있어도 끝낼 수 있다."""
+    doc = await get_agent_or_404(store, tenant, agent_id)
+    await readers.end_share(doc, session_id, user.sub)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    f"{SESSION_PATH}/inspect",
+    response_model=AgentSessionInspectionOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[INSPECT],
+)
+async def inspect_agent_session(
+    tenant: Tenant,
+    user: User,
+    store: Agents,
+    service: Service,
+    readers: Readers,
+    agent_id: str,
+    session_id: str,
+    body: AgentSessionInspectBody,
+) -> AgentSessionInspectionOut:
+    """사유를 적고 남의 세션을 자기에게 1시간 동안 연다. `agent:inspect` 가 있어야 하고 그 scope 는
+    읽을 때마다 다시 본다. 세션 소유자는 연 사람과 때, 사유를 세션 상세에서 본다. 자기 세션은
+    422 invalid_value, 소유자를 알 수 없는 세션은 403 not_session_owner, 잠든 Agent 는 409
+    agent_asleep 이다."""
+    doc = await get_agent_or_404(store, tenant, agent_id)
+    owner_sub = await session_owner_sub(service, doc, session_id, user)
+    if owner_sub is None:
+        raise error(
+            403, "not_session_owner", "the session has no known owner, so it cannot be inspected"
+        )
+    if owner_sub == user.sub:
+        raise error(
+            422,
+            "invalid_value",
+            "this is your own session; an inspection is for another person's session",
+        )
+    grant = await readers.inspect(
+        doc,
+        session_id,
+        owner_sub,
+        reader_sub=user.sub,
+        reader_name=display_name(user) or "",
+        reason=body.reason,
+    )
+    return AgentSessionInspectionOut.of(grant)
 
 
 @router.post(f"{SESSION_PATH}/regenerate", responses=SSE_RESPONSES, dependencies=[CHAT])
