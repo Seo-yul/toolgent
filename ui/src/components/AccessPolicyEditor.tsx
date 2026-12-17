@@ -4,6 +4,7 @@ import { HUB_ACTIONS, type AccessSubjects, type HubAccess, type HubAction } from
 import { Badge } from "@/components/ui/badge";
 import { Input, Label, Select } from "@/components/ui/input";
 import { useT } from "@/i18n";
+import { useAuthState } from "@/lib/auth";
 import { ACCESS_ROLES, DEFAULT_MIN_ROLE } from "@/lib/hubAccess";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,8 @@ import { cn } from "@/lib/utils";
  *   테넌트 줄 전체가 비활성이다.
  * - Skill(D64)도 같은 정책을 쓴다. 동작의 뜻(labels), 넓히는 scope(shareScope), 항목을 가진 테넌트를 부르는 말(ownerLabel)이
  *   다르고, manage 는 소유 테넌트 밖으로 열지 못해 tenantActions 에 없는 동작은 테넌트 칸 대신 그 사실을 적는다.
+ * - local 모드의 사람에게는 그룹이 없어 그룹은 누구도 고르지 못한다. 그래서 local 모드에서는 그룹 칸을 숨긴다. 이미 저장된
+ *   그룹은 그 줄에 칩으로 보이고 뺄 수만 있으며, 그 까닭을 아래에 적는다(`<testId>-groups-unused`).
  * - data-testid: `<testId>-fields`, `<testId>-<action>-tenants|tenants-all|tenants-fixed|role|groups`, `<testId>-toggle`.
  */
 export interface AccessPolicyEditorProps {
@@ -69,6 +72,8 @@ export function AccessPolicyEditor({
 
   const tenantsLocked = disabled || !crossTenant;
   const tenantsAddLocked = tenantsLocked || !canShare;
+  const groupsOffered = useAuthState().mode !== "local";
+  const storedGroups = HUB_ACTIONS.some((action) => value[action].groups.length > 0);
 
   const body = (
     <div id={bodyId} className="flex flex-col gap-3" data-testid={`${testId}-fields`}>
@@ -76,13 +81,14 @@ export function AccessPolicyEditor({
         const s = value[action];
         const all = s.tenants.includes("*");
         const chips = s.tenants.filter((tenant) => tenant !== "*");
+        const showGroups = groupsOffered || s.groups.length > 0;
         return (
           <div key={action} className="rounded-card border border-line bg-surface px-3 py-2.5" data-testid={`${testId}-${action}`}>
             <div className="mb-2 flex items-center gap-2">
               <Badge variant={action === "manage" ? "accent" : action === "consume" ? "info" : "default"}>{labels[action].title}</Badge>
               <span className="text-xs text-muted">{labels[action].hint}</span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-[1fr_10rem_1fr]">
+            <div className={cn("grid gap-3", showGroups ? "sm:grid-cols-[1fr_10rem_1fr]" : "sm:grid-cols-[1fr_10rem]")}>
               {tenantActions.includes(action) ? (
                 <div className="flex flex-col gap-1">
                   <Label htmlFor={`${testId}-${action}-tenants`}>{text.tenants}</Label>
@@ -129,25 +135,32 @@ export function AccessPolicyEditor({
                   ))}
                 </Select>
               </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor={`${testId}-${action}-groups`}>{text.oktaGroups}</Label>
-                <ChipInput
-                  id={`${testId}-${action}-groups`}
-                  testId={`${testId}-${action}-groups`}
-                  values={s.groups}
-                  onChange={(next) => update(action, { groups: next })}
-                  canAdd={!disabled}
-                  canRemove={!disabled}
-                  placeholder={text.groupPlaceholder}
-                />
-              </div>
+              {showGroups ? (
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor={`${testId}-${action}-groups`}>{text.oktaGroups}</Label>
+                  <ChipInput
+                    id={`${testId}-${action}-groups`}
+                    testId={`${testId}-${action}-groups`}
+                    values={s.groups}
+                    onChange={(next) => update(action, { groups: next })}
+                    canAdd={!disabled && groupsOffered}
+                    canRemove={!disabled}
+                    placeholder={text.groupPlaceholder}
+                  />
+                </div>
+              ) : null}
             </div>
           </div>
         );
       })}
       <p className="text-xs text-muted" data-testid={`${testId}-hint`}>
-        {text.hint}
+        {[text.hint, ...(groupsOffered ? [text.hintEither] : [])].join(" ")}
       </p>
+      {!groupsOffered && storedGroups ? (
+        <p className="text-xs text-warn-fg" data-testid={`${testId}-groups-unused`}>
+          {text.groupsUnused}
+        </p>
+      ) : null}
       {!crossTenant ? (
         <p className="text-xs text-muted" data-testid={`${testId}-cross-tenant-reason`}>
           {text.crossTenant(ownerLabel)}

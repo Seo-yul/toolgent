@@ -197,6 +197,7 @@ export const hub: Messages["hub"] = {
     kindHint: "entry: registers the URL, and Gateways call it directly / image: deploys it as a container",
     urlHint: "The address of the remote MCP server. The platform calls tools/list at this address to fill in the Tool list.",
     imageHint: "The MCP server container image. When another tenant uses it, the platform copies it into that tenant's namespace.",
+    imageState: "What the server stores (notes, files and the like) is not kept per person. Anything one person stores can be read and changed by every other person and Agent that calls the same pod.",
     portHint: "Leave empty to use 8080.",
     toolsFilterHint: "Separate names with commas. Leave empty to expose all Tools.",
     transportHint: { entry: "Required for entry.", other: "Leave empty to use streamable-http." },
@@ -218,6 +219,7 @@ export const hub: Messages["hub"] = {
     auths: { none: "none", header: "header" },
     authHint: "none: calls without auth / header: adds the same header (an API key, say) to every call. It cannot be changed after registration.",
     headerValueHint: "The value cannot be viewed after saving. Every Gateway that uses this hub item as a backend keeps a copy of it in its namespace.",
+    headerShared: "Everyone and every Agent that calls this item shares the one account behind this header value.",
     fromCatalog: (name: string): string => `Filled from the catalog: ${name}`,
     mirrorAdmin: "To use this image, run the hub mirror job with the values below to copy it to the company registry. If it is already copied, register it as is.",
     mirrorMember: "Catalog images can be registered once a platform-admin has copied them to the company registry. If not copied yet, registration is refused.",
@@ -229,5 +231,6 @@ export const hub: Messages["hub"] = {
     envHint: "Values are visible to everyone who can view this item. Put secret values in Secret env.",
     secretEnv: "Secret env",
     secretEnvHint: "Values are stored in a Secret only this item uses and are not shown again. Items with Secret env cannot be opened to other tenants.",
+    secretEnvShared: "Everyone and every Agent that calls this item shares the one account behind the tokens or keys in Secret env.",
   },
 };

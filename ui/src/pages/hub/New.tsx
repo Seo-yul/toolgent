@@ -159,7 +159,7 @@ function HubForm({ server, missing, admission }: { server: HubCatalogServer | nu
               </Field>
             ) : (
               <>
-                <Field label={text.image} hint={text.imageHint} htmlFor="hub-image">
+                <Field label={text.image} hint={[text.imageHint, text.imageState].join(" ")} htmlFor="hub-image">
                   <Input id="hub-image" data-testid="hub-image" required placeholder="ghcr.io/acme/some-mcp:1.0" value={image} onChange={(e) => setImage(e.target.value)} />
                 </Field>
                 <Field label={text.port} htmlFor="hub-port" hint={text.portHint}>
@@ -187,6 +187,9 @@ function HubForm({ server, missing, admission }: { server: HubCatalogServer | nu
                     <Field label={text.labels.headerValue} htmlFor="hub-header-value" hint={text.headerValueHint}>
                       <Input id="hub-header-value" data-testid="hub-header-value" type="password" autoComplete="new-password" required value={headerValue} onChange={(e) => setHeaderValue(e.target.value)} />
                     </Field>
+                    <p className="col-span-2 text-xs text-muted" data-testid="hub-header-shared">
+                      {text.headerShared}
+                    </p>
                   </div>
                 ) : null}
               </>

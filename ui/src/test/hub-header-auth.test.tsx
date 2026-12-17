@@ -34,6 +34,8 @@ describe("hub header auth (P86)", () => {
     await user.type(screen.getByTestId("hub-header-name"), "X-API-Key");
     await user.type(screen.getByTestId("hub-header-value"), "k-123");
     expect(screen.getByTestId("hub-header-value")).toHaveAttribute("type", "password");
+    // 헤더 값은 호출자 모두가 함께 사용하는 계정 하나다 (D121)
+    expect(screen.getByTestId("hub-header-shared")).toHaveTextContent("이 항목을 호출하는 모든 사람과 Agent 가 이 헤더 값으로 같은 계정 하나를 사용합니다.");
     await user.click(screen.getByTestId("save-button"));
     expect(await screen.findByTestId("hub-detail-page")).toBeInTheDocument();
     expect(lastRequest("POST", "/hub")?.body).toMatchObject({
@@ -49,6 +51,7 @@ describe("hub header auth (P86)", () => {
     expect(screen.queryByTestId("hub-auth")).not.toBeInTheDocument();
     await selectValue(user, "hub-kind", "entry");
     expect(screen.getByTestId("hub-auth")).toHaveValue("none");
+    expect(screen.queryByTestId("hub-header-shared")).not.toBeInTheDocument();
     await user.type(screen.getByTestId("hub-name"), "ext");
     await user.type(screen.getByTestId("hub-url"), "https://mcp.example.com/mcp");
     await selectValue(user, "hub-transport", "streamable-http");
@@ -68,6 +71,7 @@ describe("hub header auth (P86)", () => {
     render(<TestApp initialPath="/hub/hub-out" />);
     const card = await screen.findByTestId("hub-auth-card");
     expect(card).toHaveTextContent("X-API-Key");
+    expect(screen.getByTestId("hub-header-shared")).toHaveTextContent("이 헤더 값으로 같은 계정 하나를 사용합니다.");
     expect(screen.getByTestId("hub-header-check")).toHaveTextContent("header_refused");
     expect(screen.getByTestId("hub-header-refused")).toHaveTextContent("외부 서버가 이 헤더 값을 거절했습니다");
     await user.click(screen.getByTestId("replace-header-button"));

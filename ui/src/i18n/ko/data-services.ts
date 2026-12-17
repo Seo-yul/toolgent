@@ -22,6 +22,8 @@ export const dataServices = {
     db: "DB 번호",
     dbHint: "Redis 의 DB 번호입니다. Agent 의 memory 로 쓰려면 0 이어야 합니다. RediSearch 가 db 0 에서만 인덱스를 만듭니다.",
     usernameHint: "접속 계정입니다. 비밀번호는 K8s Secret 에 들어가고 여기에 다시 보이지 않습니다.",
+    /** Username 과 비밀번호 칸 아래에 적는다. 접속 계정은 이 Database 를 사용하는 것 모두가 함께 쓴다. */
+    shared: "이 Database 를 사용하는 MCP Server, Agent, Knowledge Base 는 누가 호출하든 이 계정 하나로 접속합니다.",
     host: "Host",
     port: "Port",
     username: "Username",

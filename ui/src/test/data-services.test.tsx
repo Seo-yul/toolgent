@@ -30,6 +30,8 @@ describe("data services", () => {
     await user.type(screen.getByTestId("ds-database"), "app");
     await user.type(screen.getByTestId("ds-username"), "app");
     await user.type(screen.getByTestId("ds-password"), "s3cret");
+    // 접속 계정은 이 Database 를 사용하는 것 모두가 함께 사용하는 계정 하나다 (D121)
+    expect(screen.getByTestId("ds-shared")).toHaveTextContent("누가 호출하든 이 계정 하나로 접속합니다.");
     await user.click(screen.getByTestId("save-button"));
     expect(await screen.findByTestId("data-service-detail-page")).toBeInTheDocument();
     expect(lastRequest("POST", "/data-services")?.body).toEqual({

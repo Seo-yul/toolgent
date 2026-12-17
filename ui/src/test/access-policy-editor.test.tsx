@@ -5,7 +5,9 @@ import { useState } from "react";
 import type { HubAccess } from "@/api/types";
 import { AccessPolicyEditor } from "@/components/AccessPolicyEditor";
 import { dictionary } from "@/i18n";
+import { initAuth } from "@/lib/auth";
 import { describeSubjects, emptyAccess, isEmptyAccess, normalizeAccess } from "@/lib/hubAccess";
+import { authConfigState } from "./msw";
 import { selectValue } from "./select";
 
 /** 편집기는 controlled 다. 테스트는 마지막 onChange 값을 읽는다. */
@@ -55,7 +57,9 @@ describe("AccessPolicyEditor", () => {
     render(<Harness canShare onChange={(v) => (last = v)} />);
     const fields = screen.getByTestId("access-fields");
     for (const a of ["view", "consume", "manage"]) expect(within(fields).getByTestId(`access-${a}`)).toBeInTheDocument();
-    expect(screen.getByTestId("access-hint")).toHaveTextContent("view 는 viewer 이상, consume·manage 는 developer 이상");
+    expect(screen.getByTestId("access-hint")).toHaveTextContent(
+      "비우면 view 는 viewer 이상, consume·manage 는 developer 이상입니다. role 과 그룹은 둘 중 하나만 맞아도 됩니다.",
+    );
 
     await selectValue(user, "access-view-role", "developer");
     expect(last.view.roles).toEqual(["developer"]);
@@ -105,6 +109,37 @@ describe("AccessPolicyEditor", () => {
     expect(screen.getByTestId("access-manage-tenants-all")).toBeDisabled();
     expect(screen.getByTestId("access-cross-tenant-reason")).toHaveTextContent("다른 테넌트에 열 수 없습니다");
     expect(screen.queryByTestId("access-share-reason")).not.toBeInTheDocument();
+  });
+
+  it("local mode hides the group field and the sentence about groups", async () => {
+    // local 모드의 사람에게는 그룹이 없어 그룹은 누구도 고르지 못한다
+    authConfigState.mode = "local";
+    await initAuth();
+    render(<Harness canShare onChange={() => {}} />);
+    for (const a of ["view", "consume", "manage"]) {
+      expect(screen.getByTestId(`access-${a}-role`)).toBeInTheDocument();
+      expect(screen.queryByTestId(`access-${a}-groups`)).not.toBeInTheDocument();
+    }
+    expect(screen.getByTestId("access-hint")).toHaveTextContent("비우면 view 는 viewer 이상, consume·manage 는 developer 이상입니다.");
+    expect(screen.getByTestId("access-hint")).not.toHaveTextContent("그룹");
+    expect(screen.queryByTestId("access-groups-unused")).not.toBeInTheDocument();
+  });
+
+  it("local mode shows a stored group only to remove it, and says why", async () => {
+    const user = userEvent.setup();
+    authConfigState.mode = "local";
+    await initAuth();
+    let last: HubAccess = emptyAccess();
+    const initial = normalizeAccess({ consume: { groups: ["g-pay"] } });
+    render(<Harness canShare onChange={(v) => (last = v)} initial={initial} />);
+    // 그룹이 저장된 줄만 칸이 있고, 더할 수는 없다
+    expect(screen.queryByTestId("access-view-groups")).not.toBeInTheDocument();
+    expect(screen.getByTestId("access-consume-groups")).toBeDisabled();
+    expect(screen.getByTestId("access-groups-unused")).toHaveTextContent("그룹만 있는 동작에는 기본 role 도 적용되지 않습니다. 그룹을 지워 주세요.");
+    await user.click(screen.getByTestId("access-consume-groups-remove-g-pay"));
+    expect(last.consume.groups).toEqual([]);
+    expect(screen.queryByTestId("access-consume-groups")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("access-groups-unused")).not.toBeInTheDocument();
   });
 
   it("collapsible mode starts closed and toggles the fields", async () => {

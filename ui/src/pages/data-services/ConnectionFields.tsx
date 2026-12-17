@@ -34,7 +34,7 @@ export function connectionValues(kind: DataServiceKind, v: ConnectionValue): Con
  * Host·Port·DB 이름(또는 DB 번호)·Username 칸이다.
  *
  * 비밀번호는 만들 때는 필수이고 고칠 때는 "비우면 바꾸지 않음" 이라 뜻이 달라서 각 페이지가 `password` 로 넘긴다.
- * Username 옆 자리에 그대로 놓인다.
+ * Username 옆 자리에 그대로 놓인다. 접속 계정은 이 Database 를 사용하는 것 모두가 함께 쓰는 계정 하나라 그 아래에 그렇게 적는다(D121).
  */
 export function ConnectionFields({
   kind,
@@ -74,6 +74,9 @@ export function ConnectionFields({
         </Field>
         {password}
       </div>
+      <p className="text-xs text-muted" data-testid="ds-shared">
+        {text.shared}
+      </p>
     </>
   );
 }

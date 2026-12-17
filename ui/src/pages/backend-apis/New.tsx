@@ -554,8 +554,13 @@ export function BackendApiNewPage() {
             />
           </Field>
         </div>
+        {auth !== "none" ? (
+          <p className="text-xs text-muted" data-testid="bp-shared">
+            {t.backendApis.connection.shared}
+          </p>
+        ) : null}
         {showSoap ? (
-          <Field label={t.backendApis.connection.labels.soapHeadersSecret} hint={t.backendApis.detail.soapHeadersHint} htmlFor="bp-soap-secret">
+          <Field label={t.backendApis.connection.labels.soapHeadersSecret} hint={[t.backendApis.detail.soapHeadersHint, t.backendApis.connection.soapShared].join(" ")} htmlFor="bp-soap-secret">
             <Input id="bp-soap-secret" data-testid="bp-soap-secret" value={soapSecret} onChange={(e) => setSoapSecret(e.target.value)} />
           </Field>
         ) : null}

@@ -355,8 +355,13 @@ function ConnectionCard({ profile }: { profile: BackendAPI }) {
               <Input id="conn-secret" data-testid="conn-secret" value={secret} disabled={auth === "none"} onChange={(e) => setSecret(e.target.value)} />
             </Field>
           </div>
+          {auth !== "none" ? (
+            <p className="text-xs text-muted" data-testid="conn-shared">
+              {t.backendApis.connection.shared}
+            </p>
+          ) : null}
           {showSoap ? (
-            <Field label={t.backendApis.connection.labels.soapHeadersSecret} hint={text.soapHeadersHint} htmlFor="conn-soap-secret">
+            <Field label={t.backendApis.connection.labels.soapHeadersSecret} hint={[text.soapHeadersHint, t.backendApis.connection.soapShared].join(" ")} htmlFor="conn-soap-secret">
               <Input id="conn-soap-secret" data-testid="conn-soap-secret" value={soapSecret} onChange={(e) => setSoapSecret(e.target.value)} />
             </Field>
           ) : null}

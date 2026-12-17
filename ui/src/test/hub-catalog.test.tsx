@@ -88,6 +88,9 @@ describe("hub catalog import (P55 8절)", () => {
     expect(screen.getByTestId("hub-secret-env-name-0")).toHaveValue("OSV_TOKEN");
     expect(screen.getByTestId("hub-secret-env-value-0")).toHaveAttribute("type", "password");
     expect(screen.getByTestId("hub-secret-env-description-0")).toHaveTextContent("API token for the OSV mirror");
+    // image 항목의 파드와 Secret env 의 값은 호출자 모두가 함께 사용한다 (D121)
+    expect(screen.getByTestId("hub-image")).toHaveAccessibleDescription(expect.stringContaining("서버가 저장하는 내용(메모, 파일 등)은 사람마다 나뉘지 않습니다."));
+    expect(screen.getByTestId("hub-secret-env")).toHaveAccessibleDescription(expect.stringContaining("Secret env 의 토큰이나 키로 같은 계정 하나를 사용합니다."));
     await user.type(screen.getByTestId("hub-secret-env-value-0"), "s3cret");
     await user.click(screen.getByTestId("save-button"));
     expect(await screen.findByTestId("hub-detail-page")).toBeInTheDocument();
@@ -339,6 +342,8 @@ describe("hub image item detail (P55 8절)", () => {
     expect(screen.getByTestId("hub-image-env")).toHaveTextContent("OSV_LOG=info");
     expect(screen.getByTestId("hub-secret-OSV_TOKEN")).toHaveTextContent("설정됨");
     expect(screen.getByTestId("hub-secret-OSV_EXTRA")).toHaveTextContent("비어 있음");
+    expect(screen.getByTestId("hub-image-state")).toHaveTextContent("같은 파드를 호출하는 다른 사람과 Agent 도 읽고 바꿀 수 있습니다.");
+    expect(screen.getByTestId("hub-secrets-shared")).toHaveTextContent("Secret env 의 토큰이나 키로 같은 계정 하나를 사용합니다.");
     expect(screen.getByTestId("hub-catalog-origin")).toHaveTextContent("osv@v0.20261026.0");
     expect(card).not.toHaveTextContent("osv@");
     expect(screen.getByTestId("hub-admission-card")).toHaveTextContent("허용 기록");
@@ -386,6 +391,9 @@ describe("hub image item detail (P55 8절)", () => {
     render(<TestApp initialPath="/hub/hub-osv" />);
     expect(await screen.findByTestId("hub-image-card")).toBeInTheDocument();
     expect(screen.queryByTestId("replace-secrets-button")).not.toBeInTheDocument();
+    // Secret env 가 없어도 파드 하나의 상태는 함께 사용한다
+    expect(screen.getByTestId("hub-image-state")).toBeInTheDocument();
+    expect(screen.queryByTestId("hub-secrets-shared")).not.toBeInTheDocument();
   });
 
   it("shows the catalog origin of an entry item imported with a header (P86 A3)", async () => {

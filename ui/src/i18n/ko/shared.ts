@@ -58,7 +58,11 @@ export const shared = {
     ownerFixed: (owner: string): string => `${owner} 안에서만 열 수 있습니다.`,
     defaultRole: (role: string): string => `(기본: ${role})`,
     groupPlaceholder: "그룹 이름",
-    hint: "비우면 view 는 viewer 이상, consume·manage 는 developer 이상입니다. role 과 그룹은 둘 중 하나만 맞아도 됩니다.",
+    hint: "비우면 view 는 viewer 이상, consume·manage 는 developer 이상입니다.",
+    /** 그룹 칸이 있을 때 hint 뒤에 잇는다. local 모드에는 그룹 칸이 없다. */
+    hintEither: "role 과 그룹은 둘 중 하나만 맞아도 됩니다.",
+    /** local 모드인데 그룹이 저장돼 있을 때. 그 그룹은 지울 수만 있고, 그룹이 있는 동작에는 기본 role 이 적용되지 않는다. */
+    groupsUnused: "이 배포본은 local 모드라 그룹을 사용하지 않습니다. 저장된 그룹에 해당하는 사람이 없고, 그룹만 있는 동작에는 기본 role 도 적용되지 않습니다. 그룹을 지워 주세요.",
     crossTenant: (owner: string): string => `이 종류의 항목은 다른 테넌트에 열 수 없습니다. 테넌트는 ${owner}${particle(owner, "으로/로")} 고정됩니다.`,
     share: (scope: string): string => `다른 테넌트에 열려면 ${scope} 권한이 필요합니다. 테넌트 추가와 * 는 platform-admin 만 할 수 있습니다.`,
     collapsed: "비우면 기본 정책입니다",

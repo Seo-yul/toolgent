@@ -20,6 +20,10 @@ export const backendApis = {
   connection: {
     endpointHint: "이 백엔드를 실제로 부를 주소입니다. 스펙의 servers 대신 이 값을 사용합니다.",
     authHint: "백엔드를 부를 때 붙일 인증 방식입니다. none 이면 자격증명을 쓰지 않습니다.",
+    /** Auth 가 none 이 아닐 때 Auth 와 Credential Secret 칸 아래에 적는다. 자격증명은 호출자 모두가 함께 쓰는 계정이다. */
+    shared: "이 Backend API 의 Tool 을 호출하는 모든 사람과 Agent 가 이 Secret 의 자격증명으로 같은 계정 하나를 사용합니다.",
+    /** SOAP Header Secret 칸의 도움말 뒤에 잇는다. 그 헤더 값도 호출자와 상관없이 같다. */
+    soapShared: "이 Backend API 의 Tool 은 누가 호출하든 이 Secret 의 헤더 값을 똑같이 보냅니다.",
     /** 연결 칸 이름. API 필드라 두 언어 모두 영어다. */
     labels: {
       endpoint: "Endpoint",

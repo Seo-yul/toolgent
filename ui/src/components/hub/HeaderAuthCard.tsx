@@ -10,7 +10,8 @@ import { formatDate } from "@/lib/utils";
 
 /**
  * header 항목의 인증 카드 (P86 6.1·6.3절). 헤더 이름, 값이 있는지, 플랫폼이 값을 실어 마지막으로 불러 본 답을 보인다. 값 바꾸기는
- * 서버가 판정한 `permissions.replace_header` 가 열고, 값은 다시 보이지 않는다.
+ * 서버가 판정한 `permissions.replace_header` 가 열고, 값은 다시 보이지 않는다. 헤더 값은 이 항목을 호출하는 모두가 함께 쓰는 계정
+ * 하나라 카드가 그렇게 적는다(D121).
  */
 export function HeaderAuthCard({ item }: { item: HubItem }) {
   const t = useT();
@@ -50,6 +51,9 @@ export function HeaderAuthCard({ item }: { item: HubItem }) {
             )}
           </dd>
         </dl>
+        <p className="text-xs text-muted" data-testid="hub-header-shared">
+          {t.hub.new.headerShared}
+        </p>
         {outcome === "header_refused" ? (
           <Alert variant="warn" data-testid="hub-header-refused">
             {text.auth.checkRefused}

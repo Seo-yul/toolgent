@@ -16,6 +16,8 @@ export const backendApis: Messages["backendApis"] = {
   connection: {
     endpointHint: "The address used to call this backend. It replaces the servers in the spec.",
     authHint: 'How to authenticate when calling the backend. With "none", no credentials are sent.',
+    shared: "Everyone and every Agent that calls a Tool of this Backend API shares the one account in this Secret.",
+    soapShared: "Every call to a Tool of this Backend API carries the header values in this Secret, whoever makes the call.",
     labels: {
       endpoint: "Endpoint",
       auth: "Auth",
