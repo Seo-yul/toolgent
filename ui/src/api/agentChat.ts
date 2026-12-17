@@ -6,9 +6,13 @@
  * 런타임이 그 능력(`session_admin`, `regenerate`)을 알리지 않았으면 409 runtime_feature_missing 이므로 부르는 쪽은
  * `lib/runtimeFeatures.ts` 로 먼저 가른다.
  *
+ * 공유와 열람(P90)은 플랫폼의 라우트라 능력 이름이 없다. 공유는 대화한 사람이 열고 끝내고, 열람은 `agent:inspect` 가 사유를
+ * 입력하고 연다.
+ *
  * 피드백(P36 6절)은 플랫폼에 있어 능력 이름이 없다. 평가는 세션 소유자만 매기고, 목록과 내보내기는 `agent:approve` 다.
  *
- * 인용 원문(P36 7절)은 세션 상세와 같이 소유자나 `agent:approve` 가 받고 `knowledge:read` 도 요구한다. 배포된 런타임이
+ * 인용 원문(P36 7절)은 세션 상세와 같이 그 대화를 읽을 수 있는 사람(대화한 사람, 공유받은 사람, 사유를 입력하고 연 사람)이
+ * 받고 `knowledge:read` 도 요구한다. 배포된 런타임이
  * `citations` 를 알리지 않았으면 409 runtime_feature_missing 이므로 원문 다운로드 단추는 그 이름이 있을 때만 선다.
  *
  * 내 장기 기억(P36 8절)은 늘 호출자 자신의 것이다. 목록·읽기·하나 삭제는 런타임 능력 `memory_files` 에 기대고, 모두 삭제는
@@ -17,8 +21,8 @@
  * 첨부(P36 9절)는 파일을 선택하는 순간 업로드하고 보낼 때는 `/chat` 의 `attachments` 에 id 만 싣는다. 업로드는 런타임 능력
  * `attachments` 에 기대고, 업로드한 사람만 그 업로드를 싣거나 삭제한다.
  *
- * 세션 파일(P36 10절)은 그 대화에 업로드한 파일과 에이전트가 파일 도구로 쓴 파일이다. 세션 상세와 같이 소유자나 `agent:approve`
- * 가 받고 런타임 능력 `session_files` 에 기댄다. 경로는 조각마다 인코딩해 `%2F` 를 막는 프록시를 피한다.
+ * 세션 파일(P36 10절)은 그 대화에 업로드한 파일과 에이전트가 파일 도구로 쓴 파일이다. 세션 상세와 같이 그 대화를 읽을 수 있는
+ * 사람이 받고 런타임 능력 `session_files` 에 기댄다. 경로는 조각마다 인코딩해 `%2F` 를 막는 프록시를 피한다.
  *
  * 다시 생성, 인용 원문, 첨부, 세션 파일은 채팅 패널이 부르므로 Agent id 대신 채팅 라우트의 바탕(`ChatBase`)을 받는다. 미리 보기도
  * 같은 이름의 라우트를 갖는다(P44b 6절). 피드백과 기억은 Agent 에만 있어 id 그대로다.
@@ -28,7 +32,7 @@ import { memoryKey } from "@/lib/memories";
 import { sessionFileKey, sessionFileName } from "@/lib/sessionFiles";
 
 import { agentPath, api, chatPath, chatRoute, chatSessionPath, cleanQuery, filePath, openSse, postFile, rawFetch, rawJson, throwIfNotOk, unwrap, type ChatBase } from "./client";
-import type { AgentFeedback, AgentFeedbackBody, AgentFeedbackList, AgentMemories, AgentMemoryFile, AgentSession, AgentSessionFeedback, AgentSessionFiles, AgentUpload, FeedbackRating, FeedbackTag, Schemas } from "./types";
+import type { AgentFeedback, AgentFeedbackBody, AgentFeedbackList, AgentMemories, AgentMemoryFile, AgentSession, AgentSessionFeedback, AgentSessionFiles, AgentSessionInspection, AgentSessionShare, AgentUpload, FeedbackRating, FeedbackTag, Schemas } from "./types";
 
 export type AgentRegenerateBody = Schemas["AgentRegenerateBody"];
 
@@ -55,6 +59,40 @@ export async function deleteAgentSession(agentId: string, sessionId: string): Pr
   unwrap(
     await api.DELETE("/agents/{agent_id}/sessions/{session_id}", {
       params: { path: { agent_id: agentId, session_id: sessionId } },
+    }),
+  );
+}
+
+/**
+ * 대화한 사람이 그 세션을 Agent 를 만드는 사람들에게 7일 동안 공유한다 (P90). 이미 열려 있으면 끝을 지금부터 7일 뒤로 늦춘다.
+ * 남의 세션은 403 not_session_owner, 잠든 Agent 는 409 agent_asleep 이다. 연 공유를 돌려준다.
+ */
+export async function shareAgentSession(agentId: string, sessionId: string): Promise<AgentSessionShare> {
+  return unwrap(
+    await api.PUT("/agents/{agent_id}/sessions/{session_id}/share", {
+      params: { path: { agent_id: agentId, session_id: sessionId } },
+    }),
+  );
+}
+
+/** 자기가 연 공유를 끝낸다. 열린 공유가 없으면 404 다. 런타임을 부르지 않아 잠든 Agent 에서도 끝난다. */
+export async function endAgentSessionShare(agentId: string, sessionId: string): Promise<void> {
+  unwrap(
+    await api.DELETE("/agents/{agent_id}/sessions/{session_id}/share", {
+      params: { path: { agent_id: agentId, session_id: sessionId } },
+    }),
+  );
+}
+
+/**
+ * 사유를 입력하고 남의 세션을 자기에게 1시간 동안 연다 (P90). `agent:inspect` 가 있어야 한다. 대화한 사람은 연 사람과 사유를 본다.
+ * 사유는 앞뒤 공백을 뗀 1~500자다.
+ */
+export async function inspectAgentSession(agentId: string, sessionId: string, reason: string): Promise<AgentSessionInspection> {
+  return unwrap(
+    await api.POST("/agents/{agent_id}/sessions/{session_id}/inspect", {
+      params: { path: { agent_id: agentId, session_id: sessionId } },
+      body: { reason },
     }),
   );
 }

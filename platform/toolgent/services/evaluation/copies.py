@@ -1,7 +1,8 @@
 """대화에서 복사한 평가 사례와 그 동의 (P45 8절).
 
-- **복사** (`draft`). 평가를 받은 턴 하나의 사용자 질문과 그 답을 런타임 전사에서 읽어 저장하기 전의
-  사례로 돌려준다. 앞선 질문은 복사하지 않는다. 답은 참조 답이고 평가가 좋아요면 좋은 답의 예다.
+- **복사** (`rating_to_copy`, `draft`). 동의한 평가를 먼저 찾고, 평가를 받은 턴 하나의 사용자
+  질문과 그 답을 런타임 전사에서 읽어 저장하기 전의 사례로 돌려준다. 앞선 질문은 복사하지 않는다.
+  답은 참조 답이고 평가가 좋아요면 좋은 답의 예다.
   개인정보로 보이는 것은 자리표로 바꾼다(`pii.replace`). 평가가 없거나 동의하지 않았으면 409
   `evaluation_consent_missing`, 평가가 다시 생성으로 걷혔거나 전사에 그 턴이 없으면 404
   `turn_not_found` 다. 자리표로 바꾼 질문이나 답이 사례의 칸보다 길면 422 `invalid_value` 다. 사람은
@@ -78,13 +79,18 @@ class EvaluationCopies:
         self.store = store
         self.ratings = ratings
 
-    async def draft(
-        self, agent: Agent, session: Any, *, session_id: str, turn_id: str
-    ) -> dict[str, Any]:
-        """저장하기 전의 사례. `replaced` 는 종류마다 자리표로 바꾼 수다."""
+    async def rating_to_copy(self, agent: Agent, session_id: str, turn_id: str) -> AgentFeedback:
+        """복사할 턴의 평가다. 대화한 사람이 동의한 평가가 없으면 409 `evaluation_consent_missing`
+        이다. 세션을 읽기 전에 본다. 동의가 대화를 읽게 하는 까닭이기 때문이다."""
         rating = await self.ratings.for_turn(agent.tenant, agent.id, session_id, turn_id)
         if rating is None or not rating.evaluation_use:
             raise consent_missing()
+        return rating
+
+    def draft(self, agent: Agent, rating: AgentFeedback, session: Any) -> dict[str, Any]:
+        """동의한 평가(`rating_to_copy`)의 턴으로 만든 저장하기 전의 사례. `replaced` 는 종류마다
+        자리표로 바꾼 수다."""
+        session_id, turn_id = rating.session_id, rating.turn_id
         found = None if rating.superseded else rated_turn(transcript_items(session), turn_id)
         if found is None:
             raise EvaluationError(

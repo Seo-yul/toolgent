@@ -120,13 +120,14 @@ class MongoAgentSessionAccessStore:
         return SessionGrant.model_validate(doc)
 
     async def end_share(
-        self, tenant: str, agent_id: str, session_id: str, *, owner_sub: str
+        self, tenant: str, agent_id: str, session_id: str, *, owner_sub: str, now: datetime
     ) -> bool:
-        """그 소유자의 공유를 지운다. 지운 줄이 있었으면 True 다. 남의 공유는 건드리지 않는다."""
-        res = await self.coll.delete_one(
+        """그 소유자의 공유를 지운다. 지운 공유가 그때 열려 있었으면 True 다. 이미 끝난 줄은 TTL
+        보다 먼저 지우지만 끝낸 것으로 치지 않는다. 남의 공유는 건드리지 않는다."""
+        doc = await self.coll.find_one_and_delete(
             _agent_query(tenant, agent_id, _id=share_key(agent_id, session_id), owner_sub=owner_sub)
         )
-        return res.deleted_count == 1
+        return doc is not None and SessionGrant.model_validate(doc).is_open(now)
 
     async def add_inspection(self, grant: SessionGrant) -> None:
         """열람 한 줄을 적는다. `read_by` 와 `purge_at` 은 공유의 칸이라 싣지 않는다."""

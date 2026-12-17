@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { TestApp } from "@/App";
+import { TestApp, makeQueryClient } from "@/App";
 import { dictionary } from "@/i18n";
 import { getAuthState } from "@/lib/auth";
 import { submitConfirm } from "./confirm";
@@ -41,6 +41,22 @@ describe("local auth", () => {
     expect(await screen.findByTestId("login-page")).toBeInTheDocument();
     expect(getAuthState().token).toBeNull();
     await waitFor(() => expect(lastRequest("POST", "/auth/logout")).toBeDefined());
+  });
+
+  it("로그아웃하면 화면이 읽어 둔 데이터를 비워 같은 탭의 다음 사람이 보지 않는다 (P90)", async () => {
+    const user = userEvent.setup();
+    const client = makeQueryClient();
+    const held = () => client.getQueryCache().getAll().filter((q) => q.state.data !== undefined);
+    render(<TestApp initialPath="/clusters" client={client} />);
+    await signInLocal(user);
+    expect(await screen.findByTestId("page-title")).toHaveTextContent("Clusters");
+    await waitFor(() => expect(held().length).toBeGreaterThan(0));
+    const before = held();
+    await user.click(screen.getByTestId("account-menu"));
+    await user.click(screen.getByTestId("logout-button"));
+    expect(await screen.findByTestId("login-page")).toBeInTheDocument();
+    // 나가기 전에 읽은 것은 하나도 남지 않는다. 나간 뒤에 새로 읽은 것(로그인 없이 받는 설정)은 앞 사람의 것이 아니다
+    expect(client.getQueryCache().getAll().filter((q) => before.includes(q))).toEqual([]);
   });
 
   it("forces a password change on first sign-in and says how many characters a short new password still needs", async () => {

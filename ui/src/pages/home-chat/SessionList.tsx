@@ -7,18 +7,20 @@
  * 행 끝의 동작(`actions`)은 상대마다 다르다. 어시스턴트 행은 휴지통 단추 하나라 확인 없이 지운다. 에이전트 세션은 런타임이
  * `session_admin` 을 알리면 관리할 수 있다(P36 4절). 위에 "대화 검색" 칸이 서고 입력을 멈추고 300ms 가 지나면 서버의 제목
  * 검색으로 올린다. 행마다 더보기 메뉴에 "이름 바꾸기" 와 "삭제" 가 있고, 이름은 행 안의 입력칸에서 바꾸며 삭제는 확인 창에서
- * 한 번 더 묻는다. 이름 칸이 닫히면 포커스가 그 행으로 돌아온다.
+ * 한 번 더 묻는다. 이름 칸이 닫히면 포커스가 그 행으로 돌아온다. 위가 `sharing` 을 넘기면 같은 메뉴에 "개발자에게 공유" 와
+ * "공유 끝내기" 가 선다(P90). 공유는 확인 창에서 한 번 더 묻고, 끝내기는 바로 끝내며 실패하면 목록 아래에 까닭을 보인다.
  *
  * 시작 화면에서도 대화 화면에서도 같은 자리에 선다(D45 첫째). 자기 카드 안에 들어가므로 오른쪽
  * 경계선은 두지 않는다. 항목 아래 한 줄에는 그 대화에 붙은 provider 이름이 온다. 목록 아래에는 위가 넘긴 부품(`footer`,
  * 에이전트의 장기 기억 단추)이 선다.
  */
 import { Plus, Trash2 } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
 import { useState, type ReactNode, type Ref } from "react";
 
 import { ApiError } from "@/api/client";
-import { describeError } from "@/components/ErrorMessage";
-import { SessionSearch, SessionTitle } from "@/components/chat";
+import { ErrorMessage, describeError } from "@/components/ErrorMessage";
+import { SessionSearch, SessionTitle, ShareDialog } from "@/components/chat";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -55,6 +57,15 @@ export interface SessionManage {
   onSearch: (q: string) => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  /** 대화를 개발자에게 공유하고 끝낸다 (P90). 없으면 메뉴에 두 항목이 없다. */
+  sharing?: SessionShareActions;
+}
+
+export interface SessionShareActions {
+  /** 그 대화의 공유가 열려 있다고 아는가. 알면 메뉴가 "공유 끝내기" 를 보인다. */
+  shared: (id: string) => boolean;
+  onShare: (id: string) => Promise<void>;
+  onStop: (id: string) => Promise<void>;
 }
 
 export interface SessionListProps {
@@ -95,6 +106,9 @@ export function SessionList({ rows, selected, onSelect, onNew, actions, loading 
   };
   // 삭제 확인 창이다. 서버가 거절하면(진행 중인 턴이 있는 409 등) 창을 닫지 않고 까닭을 보인다
   const remove = useConfirmAction(async (row: SessionRow) => manage?.onDelete(row.id));
+  const sharing = manage?.sharing;
+  const share = useConfirmAction(async (row: SessionRow) => sharing?.onShare(row.id));
+  const stopShare = useMutation({ mutationFn: async (row: SessionRow) => sharing?.onStop(row.id) });
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col" data-testid="home-session-list">
       <div className="flex items-center gap-1 pb-2 pl-4 pr-2.5 pt-3">
@@ -137,13 +151,27 @@ export function SessionList({ rows, selected, onSelect, onNew, actions, loading 
                 ) : (
                   <SessionButton ref={focusRow.ref} row={row} selected={row.id === selected} onSelect={onSelect} />
                 )}
-                {manage && editing !== row.id ? <SessionMenu row={row} onRename={() => setEditing(row.id)} onDelete={() => remove.ask(row)} /> : null}
+                {manage && editing !== row.id ? (
+                  <SessionMenu
+                    row={row}
+                    onRename={() => setEditing(row.id)}
+                    onDelete={() => remove.ask(row)}
+                    shared={sharing ? sharing.shared(row.id) : undefined}
+                    onShare={() => share.ask(row)}
+                    onStopShare={() => stopShare.mutate(row)}
+                  />
+                ) : null}
                 {actions?.kind === "trash" ? <TrashButton row={row} onDelete={actions.onDelete} /> : null}
               </div>
             ))}
           </>
         )}
       </div>
+      {stopShare.error ? (
+        <div className="px-2.5 pb-2">
+          <ErrorMessage error={stopShare.error} testId="home-session-share-error" />
+        </div>
+      ) : null}
       {footer ? <div className="border-t border-line px-2 py-2">{footer}</div> : null}
       {note ? (
         <p className="border-t border-line px-4 pb-3.5 pt-3 text-xs leading-relaxed text-muted" data-testid="home-sessions-note">
@@ -160,6 +188,7 @@ export function SessionList({ rows, selected, onSelect, onNew, actions, loading 
           error={remove.error ? deleteErrorText(t, remove.error) : null}
         />
       ) : null}
+      {sharing ? <ShareDialog dialog={share.dialog} error={share.error} /> : null}
     </div>
   );
 }
@@ -220,9 +249,30 @@ function TrashButton({ row, onDelete }: { row: SessionRow; onDelete: (id: string
   );
 }
 
-function SessionMenu({ row, onRename, onDelete }: { row: SessionRow; onRename: () => void; onDelete: () => void }) {
+function SessionMenu({
+  row,
+  onRename,
+  onDelete,
+  shared,
+  onShare,
+  onStopShare,
+}: {
+  row: SessionRow;
+  onRename: () => void;
+  onDelete: () => void;
+  /** 공유를 할 수 있으면 열려 있는가, 아니면 undefined 다. */
+  shared: boolean | undefined;
+  onShare: () => void;
+  onStopShare: () => void;
+}) {
   const t = useT();
   const name = sessionLabel(row.id, row.title);
+  const shareItem =
+    shared === undefined
+      ? []
+      : shared
+        ? [{ label: t.chat.sharing.stop, onClick: onStopShare, testId: `home-session-stop-share-${row.id}` }]
+        : [{ label: t.chat.sharing.share, onClick: onShare, testId: `home-session-share-${row.id}` }];
   return (
     <ActionMenu
       label={t.ui.cardGrid.menu(name)}
@@ -233,6 +283,7 @@ function SessionMenu({ row, onRename, onDelete }: { row: SessionRow; onRename: (
       panelTestId={`home-session-menu-panel-${row.id}`}
       items={[
         { label: t.shell.sessionList.rename, onClick: onRename, testId: `home-session-rename-${row.id}` },
+        ...shareItem,
         { label: t.common.delete, danger: true, onClick: onDelete, testId: `home-session-menu-delete-${row.id}` },
       ]}
     />

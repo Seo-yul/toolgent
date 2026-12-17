@@ -541,6 +541,15 @@ export interface AgentSessionUsage {
 /** 세션 색인 한 줄 (`GET /agents/{id}/sessions`). `title` 은 첫 메시지 첫 줄이나 바꾼 이름이고 P36 앞 세션은 없다. */
 export type AgentSession = Schemas["AgentSessionRow"];
 export type AgentSessionStatus = AgentSession["status"];
+/**
+ * 부른 사람이 그 세션에서 갖는 자격이다 (P90). `own` 은 대화한 사람, `shared` 는 그 사람의 공유로, `inspect` 는 사유를 입력한
+ * 열람으로 읽는 사람, `none` 은 내용을 읽지 못하는 사람이다.
+ */
+export type SessionAccess = NonNullable<AgentSession["access"]>;
+/** 대화한 사람이 연 공유다. `read_by` 는 그 공유로 읽은 사람이다. */
+export type AgentSessionShare = Schemas["AgentSessionShareOut"];
+/** 사유를 입력하고 연 열람 한 건이다. */
+export type AgentSessionInspection = Schemas["AgentSessionInspectionOut"];
 
 // -- 자동 실행 (P41). 실행 기록, 일정, 웹훅 트리거, 나를 대신하는 소스다. 트리거의 서명 비밀은 만들 때와 새로 만들 때의 답에만 있다
 /** 실행 기록 한 줄. `usage`·`cost_usd` 는 그 세션의 원장 몫이고 세션이나 원장 행이 없으면 null 이다. */
@@ -764,8 +773,11 @@ export interface AgentSessionDetail {
   session: AgentSession;
   messages: AgentSessionMessage[];
   pending: boolean;
-  /** 화면용 전사 (D35 F1). `limit` 을 넘으면 앞에서부터 버린다. */
+  /** 화면용 전사 (D35 F1). `limit` 을 넘으면 앞에서부터 버린다. 내용을 읽지 못하는 사람에게는 없다. */
   transcript?: { items: AssistantTranscriptItem[]; limit?: number };
+  /** 대화한 사람에게만 온다. 열린 공유(없으면 null)와 이 대화를 연 열람 기록이다 (P90). */
+  share?: AgentSessionShare | null;
+  inspections?: AgentSessionInspection[];
 }
 
 /**

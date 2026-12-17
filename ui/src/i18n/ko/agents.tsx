@@ -349,6 +349,8 @@ export const agents = {
     calls: { title: "Agent 호출", task: "작업", tokens: (count: string): string => `토큰 ${count}` },
     attributes: "속성",
     body: "본문",
+    /** 부른 사람이 그 대화를 읽지 못해 서버가 본문을 뺐다 (P90). 이벤트 탭의 본문 칸도 이 줄이다. */
+    bodiesHidden: "내용은 대화한 사람만 볼 수 있습니다.",
     points: "그 밖의 이벤트",
     /** 상한에 걸린 트레이스. spans 는 단계 수 상한이고(limit 은 화면 언어로 적은 수), events 는 기록 수 상한이다. */
     truncated: {
@@ -358,7 +360,7 @@ export const agents = {
   },
   /** 이벤트 탭. 카드 제목은 agents.tabs.events 다. audit:read 가 없으면 탭이 없다. */
   events: {
-    hint: "런타임이 보낸 이벤트, 수집기가 파드 로그에서 읽은 이벤트, 플랫폼이 남긴 답변 피드백 이벤트입니다. 본문은 record_bodies 가 켜져 있을 때만 남고, 이 Agent 의 승인 권한이 있는 사람만 볼 수 있습니다.",
+    hint: "런타임이 보낸 이벤트, 수집기가 파드 로그에서 읽은 이벤트, 플랫폼이 남긴 답변 피드백 이벤트입니다. 본문은 record_bodies 가 켜져 있을 때만 남고, 대화한 사람과 그 대화를 공유받았거나 사유를 입력하고 연 사람만 볼 수 있습니다.",
     columns: { time: "시각", event: "이벤트", session: "세션", turn: "턴", status: "상태", subject: "주체", tokens: "토큰", body: "본문" },
     empty: "이벤트가 없습니다.",
     filters: { event: "이벤트", session: "세션 ID", trace: "트레이스 ID", all: "모든 이벤트", apply: "적용" },
@@ -410,6 +412,20 @@ export const agents = {
     noTurns: "이 세션의 턴 기록이 없습니다.",
     regenerated: "다시 생성됨",
     openTrace: "트레이스 보기",
+    /**
+     * 내용을 읽지 못하는 대화와 공유나 열람으로 읽는 대화의 줄 (P90). date 는 그 허락으로 읽을 수 있는 끝이다. inspect 는 사유를
+     * 입력하고 여는 단추와 그 창이고 agent:inspect 가 있을 때만 선다. 대화한 사람의 공유 단추와 줄은 chat.sharing 이다.
+     */
+    notReadable: "이 대화는 대화한 사람만 볼 수 있습니다. 대화한 사람이 공유하면 여기에서 읽을 수 있습니다.",
+    readableShared: (date: string): string => `대화한 사람이 공유했습니다. ${date}까지 읽을 수 있습니다.`,
+    readableInspect: (date: string): string => `사유를 입력하고 열었습니다. ${date}까지 읽을 수 있습니다.`,
+    inspect: {
+      action: "사유를 입력하고 열기",
+      hint: "대화한 사람에게 연 사람과 사유가 표시되며, 1시간 동안 읽을 수 있습니다.",
+      reason: "사유",
+      submit: "열기",
+      opening: "여는 중…",
+    },
   },
   /** 피드백 탭. 카드 제목은 agents.tabs.feedback, 평가와 이유의 이름은 chat.feedback, 내보내기 단추는 shared.export 다. */
   feedback: {

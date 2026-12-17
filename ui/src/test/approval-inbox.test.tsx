@@ -6,6 +6,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { TestApp } from "@/App";
+import { dictionary } from "@/i18n";
 import { HttpResponse, NOW, agentPendingFixture, agentSessionState, apiError, http, lastRequest, meViewer, received, runsState, server, sseResponse } from "./msw";
 
 /** 다른 사람에게 묶여 승인을 기다리는 자동 실행의 세션. 승인자만 runs=only 로 받는다 (P41 7절). */
@@ -23,6 +24,8 @@ function addWaitingRun(): void {
   });
   agentSessionState.pending["s-run-2"] = agentPendingFixture;
 }
+
+const ko = dictionary("ko");
 
 describe("approval inbox", () => {
   it("승인자는 모든 사람의 자동 실행 승인을 마감과 함께 보고, 이미 닫힌 실행의 결정은 그 까닭을 보인다", async () => {
@@ -99,5 +102,39 @@ describe("approval inbox", () => {
     expect(await within(answer).findByText("승인", { selector: "strong" })).toBeInTheDocument();
     expect(answer).not.toHaveTextContent("**");
     expect(await within(answer).findByTestId("approval-outcome-0-code")).toHaveTextContent("ls");
+  });
+
+  it("대화를 읽지 못하는 승인자는 호출만 보고 승인하거나 사유 없이 거절하며, 결정 뒤에는 결과와 이어지는 대화를 볼 수 없다는 말만 본다 (P90)", async () => {
+    addWaitingRun();
+    const user = userEvent.setup();
+    render(<TestApp initialPath="/agents/ag-support?tab=approvals" />);
+    await user.click(await screen.findByTestId("pending-session-s-run-2"));
+    const card = await screen.findByTestId("approval-card");
+    expect(within(card).getByTestId("approval-readers-only")).toHaveTextContent(ko.shared.approvalCard.readersOnly);
+    expect(within(card).getByTestId("decision-approve")).toBeEnabled();
+    expect(within(card).getByTestId("decision-reject")).toBeEnabled();
+    expect(within(card).queryByTestId("decision-edit")).not.toBeInTheDocument();
+    expect(within(card).queryByTestId("decision-respond")).not.toBeInTheDocument();
+    expect(within(card).queryByRole("textbox")).not.toBeInTheDocument();
+
+    await user.click(within(card).getByTestId("decision-approve"));
+    expect(await screen.findByTestId("approval-outcome-others")).toHaveTextContent(ko.shared.approvalInbox.afterDecision);
+    expect(lastRequest("POST", "/agents/ag-support/sessions/s-run-2/decisions")?.body).toEqual({ decisions: [{ type: "approve" }] });
+    // 서버가 줄인 스트림에는 Tool 결과와 답이 없다
+    expect(screen.getByTestId("approval-outcome")).not.toHaveTextContent("결과는");
+  });
+
+  it("자기 대화의 결정은 수정과 메시지를 그대로 받고 재개한 답을 본다", async () => {
+    const user = userEvent.setup();
+    render(<TestApp initialPath="/agents/ag-support?tab=approvals" />);
+    await user.click(await screen.findByTestId("pending-session-s-2"));
+    const card = await screen.findByTestId("approval-card");
+    expect(within(card).queryByTestId("approval-readers-only")).not.toBeInTheDocument();
+    expect(within(card).getByTestId("decision-edit")).toBeInTheDocument();
+    expect(within(card).getByTestId("decision-respond")).toBeInTheDocument();
+    await user.click(within(card).getByTestId("decision-approve"));
+    const outcome = await screen.findByTestId("approval-outcome");
+    await waitFor(() => expect(outcome).toHaveTextContent("결과는 4 입니다."));
+    expect(screen.queryByTestId("approval-outcome-others")).not.toBeInTheDocument();
   });
 });

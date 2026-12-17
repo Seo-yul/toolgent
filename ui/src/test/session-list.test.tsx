@@ -151,6 +151,48 @@ describe("session list", () => {
     expect(await screen.findByTestId("home-start")).toBeInTheDocument();
   });
 
+  it("메뉴에서 대화를 개발자에게 공유하고, 공유 중인 열린 대화는 같은 메뉴에서 끝낸다 (P90)", async () => {
+    const user = userEvent.setup();
+    withSessionAdmin();
+    await openHomeSession(user);
+    expect(screen.queryByTestId("chat-sharing")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("home-session-menu-s-1"));
+    expect(screen.queryByTestId("home-session-stop-share-s-1")).not.toBeInTheDocument();
+    await user.click(await screen.findByTestId("home-session-share-s-1"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(ko.chat.sharing.dialog);
+    await user.click(within(dialog).getByRole("button", { name: ko.chat.sharing.share }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(lastRequest("PUT", "/agents/ag-support/sessions/s-1/share")).toBeDefined();
+    // 채팅이 공유 줄을 보인다
+    expect(await screen.findByTestId("chat-sharing-shared")).toHaveTextContent("까지 개발자에게 공유 중입니다.");
+
+    await user.click(screen.getByTestId("home-session-menu-s-1"));
+    expect(screen.queryByTestId("home-session-share-s-1")).not.toBeInTheDocument();
+    await user.click(await screen.findByTestId("home-session-stop-share-s-1"));
+    await waitFor(() => expect(screen.queryByTestId("chat-sharing-shared")).not.toBeInTheDocument());
+    expect(lastRequest("DELETE", "/agents/ag-support/sessions/s-1/share")).toBeDefined();
+    // 열지 않은 대화는 공유 여부를 모르므로 공유만 보인다
+    await user.click(screen.getByTestId("home-session-menu-s-3"));
+    expect(await screen.findByTestId("home-session-share-s-3")).toBeInTheDocument();
+  });
+
+  it("채팅은 되살린 대화의 공유와 사유를 입력하고 연 사람을 적고 그 자리에서 공유를 끝낸다 (P90)", async () => {
+    const user = userEvent.setup();
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    agentSessionState.shares["s-1"] = { opened_at: tomorrow, expires_at: tomorrow, read_by: [{ sub: "dev@example.com", name: "개발자", at: tomorrow }] };
+    agentSessionState.inspections["s-1"] = [{ reader_sub: "admin", reader_name: "관리자", reason: "장애 조사", opened_at: tomorrow, expires_at: tomorrow }];
+    await openHomeSession(user);
+    expect(await screen.findByTestId("chat-sharing-shared")).toBeInTheDocument();
+    expect(screen.getByTestId("chat-sharing-readers")).toHaveTextContent("읽은 사람: 개발자");
+    expect(screen.getByTestId("chat-sharing-inspection-0")).toHaveTextContent("사유: 장애 조사");
+    await user.click(screen.getByTestId("chat-sharing-stop"));
+    await waitFor(() => expect(screen.queryByTestId("chat-sharing-shared")).not.toBeInTheDocument());
+    expect(lastRequest("DELETE", "/agents/ag-support/sessions/s-1/share")).toBeDefined();
+    expect(screen.getByTestId("chat-sharing-inspection-0")).toBeInTheDocument();
+  });
+
   /** 삭제 확인 창에서 삭제를 눌렀는데 서버가 이 오류로 거절하게 하고, 그 창을 돌려준다. */
   async function rejectedDelete(user: ReturnType<typeof userEvent.setup>, status: number, code: string, detail: string) {
     server.use(

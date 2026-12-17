@@ -183,7 +183,7 @@ def fake_runtime(token: str, *, warnings: list[str] | None = None) -> FastAPI:
             return denied
         return {
             "session_id": sid,
-            "user_sub": "header",
+            "user_sub": "someone-else" if sid == "other" else "header",
             "action_requests": [{"name": "Divide", "args": {"a": 1, "b": 0}, "reason": "rule"}],
             "review_configs": [{"action_name": "Divide", "allowed_decisions": ["approve"]}],
         }

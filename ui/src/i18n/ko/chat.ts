@@ -170,6 +170,21 @@ export const chat = {
     evaluationConsentHint: (days: number): string =>
       `동의하면 이 테넌트에서 developer 이상의 role 을 가진 사람과 플랫폼 관리자가 이 질문과 답변을 평가 사례로 복사해 볼 수 있습니다. 앞선 질문은 복사하지 않습니다. 동의를 철회하거나 좋아요나 아쉬워요를 취소하면 복사한 사례와 그 평가 결과도 지워집니다. 그대로 두어도 좋아요나 아쉬워요를 마지막으로 바꾼 날부터 ${days}일이 지나면 지워집니다. 채점하는 동안 채점 모델의 provider 에 이미 보낸 내용은 지울 수 없습니다. 동의하지 않아도 채팅과 의견에는 아무 영향이 없습니다.`,
   },
+  /**
+   * 대화한 사람의 공유와 열람 (P90). 세션 메뉴의 두 항목, 공유 확인 창, 채팅의 공유·읽은 사람·열람 줄, 아쉬워요 창의 체크다.
+   * 공유는 7일 동안 그 Agent 를 만드는 개발자들이 대화를 읽게 하고, 열람은 사유를 입력한 사람이 1시간 동안 읽는다.
+   */
+  sharing: {
+    share: "개발자에게 공유",
+    stop: "공유 끝내기",
+    dialog: "이 Agent 를 만드는 개발자들이 이 대화를 읽을 수 있습니다. 7일 뒤에 자동으로 끝나며, 그 전에 언제든지 끝낼 수 있습니다.",
+    sharing: "공유 중…",
+    stopping: "끝내는 중…",
+    sharedUntil: (date: string): string => `${date}까지 개발자에게 공유 중입니다.`,
+    readBy: (names: string): string => `읽은 사람: ${names}`,
+    inspected: (name: string, date: string, reason: string): string => `${name} 님이 ${date}에 이 대화를 열었습니다. 사유: ${reason}`,
+    tick: "개발자가 이 대화 전체를 7일 동안 읽을 수 있게 합니다.",
+  },
   /** 기억·세션 파일 서랍의 미리 보기 칸(FileText). 목록을 읽는 동안의 줄은 shell.sessionList.loading 이다. */
   files: {
     notText: "텍스트 파일이 아니어서 내용을 표시할 수 없습니다.",

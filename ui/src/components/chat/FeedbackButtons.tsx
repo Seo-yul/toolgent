@@ -6,13 +6,16 @@
  * 저장하고, 창을 닫으면 아무것도 남기지 않는다. 눌린 엄지를 다시 누르면 평가를 거둔다. 의견은 이 에이전트의 승인 권한이
  * 있는 사람이 읽으므로 칸 아래에 개인정보를 적지 말라고 안내한다.
  *
+ * 아쉬워요 창에는 개발자가 이 대화 전체를 7일 동안 읽게 하는 체크가 있다(P90). 켜고 보내면 평가를 저장한 뒤 그 대화를 공유한다.
+ * 한 턴을 평가 사례로 오래 남기는 아래 동의 스위치와는 다른 것이다.
+ *
  * 의견 창에는 이 질문과 답변을 평가 사례로 쓰는 동의 스위치가 있다(P45 8절). 처음에는 꺼져 있고, 안내가 복사하는 것, 읽는 사람,
  * 남는 기간, 거부해도 아무 일이 없다는 것을 말한다. 남는 기간은 서버가 세션 평가와 함께 보낸 설치의 값이라(`retentionDays`)
  * 세션의 첫 평가에도 맞다. 그 값이 없으면 플랫폼 기본값을 적는다(lib/feedback.ts). 엄지만 누른 저장은 남긴 동의를 그대로 싣고,
  * 창의 저장은 스위치의 값을 싣는다. 끄고 저장하면 서버가 복사한 사례를 지운다.
  *
  * data-testid: 엄지 줄 `{testId}-feedback`, 좋아요 `{testId}-up`, 아쉬워요 `{testId}-down`, 의견 단추 `{testId}-comment`, 창
- * `feedback-dialog`, 이유 칩 `feedback-tag-{이름}`, 의견 칸 `feedback-comment`, 동의 스위치 `feedback-evaluation-use`, 보내기
+ * `feedback-dialog`, 이유 칩 `feedback-tag-{이름}`, 의견 칸 `feedback-comment`, 공유 체크 `feedback-share`, 동의 스위치 `feedback-evaluation-use`, 보내기
  * `feedback-submit`, 엄지 저장 실패 `{testId}-error`.
  */
 import { useMutation } from "@tanstack/react-query";
@@ -77,6 +80,7 @@ export function FeedbackButtons({ turnId, feedback, testId }: { turnId: string; 
           initial={mine}
           days={feedback.retentionDays ?? FEEDBACK_RETENTION_DEFAULT_DAYS}
           onSubmit={(value) => feedback.save(turnId, value)}
+          onShare={feedback.share}
           onClose={() => setAsking(null)}
         />
       ) : null}
@@ -90,6 +94,7 @@ function FeedbackDialog({
   initial,
   days,
   onSubmit,
+  onShare,
   onClose,
 }: {
   rating: FeedbackRating;
@@ -97,6 +102,8 @@ function FeedbackDialog({
   /** 동의 안내가 적는 보존 기간(일). */
   days: number;
   onSubmit: (value: FeedbackValue) => Promise<void>;
+  /** 이 대화를 개발자에게 공유한다. 아쉬워요 창의 체크가 켜져 있으면 저장한 뒤 부른다. */
+  onShare: () => Promise<void>;
   onClose: () => void;
 }) {
   const t = useT();
@@ -108,7 +115,14 @@ function FeedbackDialog({
   // 동의는 평가의 것이라 좋아요와 아쉬워요를 바꿔도 남긴 값에서 시작한다. 처음에는 꺼져 있다
   const [consent, setConsent] = useState(Boolean(initial?.evaluation_use));
   const consentHintId = useId();
-  const send = useMutation({ mutationFn: onSubmit, onSuccess: onClose });
+  const [share, setShare] = useState(false);
+  const send = useMutation({
+    mutationFn: async (value: FeedbackValue) => {
+      await onSubmit(value);
+      if (rating === "down" && share) await onShare();
+    },
+    onSuccess: onClose,
+  });
   const pending = send.isPending;
   const toggle = (tag: FeedbackTag) => setTags((prev) => (prev.includes(tag) ? prev.filter((other) => other !== tag) : [...prev, tag]));
 
@@ -136,6 +150,12 @@ function FeedbackDialog({
         <Field label={text.commentLabel} htmlFor="feedback-comment" hint={text.commentHint}>
           <Textarea id="feedback-comment" data-testid="feedback-comment" className="font-sans text-sm" maxLength={FEEDBACK_COMMENT_MAX_CHARS} value={comment} onChange={(e) => setComment(e.target.value)} />
         </Field>
+        {rating === "down" ? (
+          <label className="flex items-start gap-2 text-sm font-medium text-fg-soft">
+            <input type="checkbox" className="mt-0.5" data-testid="feedback-share" checked={share} onChange={(e) => setShare(e.target.checked)} />
+            {t.chat.sharing.tick}
+          </label>
+        ) : null}
         <div className="flex flex-col gap-1">
           <label className="flex items-start gap-2 text-sm font-medium text-fg-soft">
             <input

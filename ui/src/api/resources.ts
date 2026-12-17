@@ -1420,6 +1420,8 @@ export async function getAgentSession(chat: ChatBase, sessionId: string): Promis
     messages: sessionMessages(body.messages),
     pending: body.pending,
     transcript: agentTranscript(body.transcript),
+    share: body.share ?? null,
+    inspections: body.inspections ?? [],
   };
 }
 

@@ -233,8 +233,7 @@ listed_sessions() {
 }
 # audited ACTION PATH -> 그 동작으로 PATH 를 부른 성공 감사 행이 있으면 True
 audited() {
-  api GET "/audit?tenant=$TENANT&action=$1&limit=50" >/dev/null
-  jq_ "any(e.get('path') == '$2' and e.get('status') == 200 for e in d)"
+  if [ "$(audit_seen "$1" "$2")" -ge 1 ]; then echo True; else echo False; fi
 }
 # stored_rows SID -> 저장소에 남은 그 세션의 것(Postgres 는 체크포인트 세 표·전사·색인·첨부 행, Redis 는 체크포인트·쓰기
 # 레지스트리·전사·색인 키와 첨부 해시)의 수

@@ -288,6 +288,7 @@ export const agents: Messages["agents"] = {
     calls: { title: "Agent calls", task: "Task", tokens: (count: string): string => `${count} tokens` },
     attributes: "Attributes",
     body: "Body",
+    bodiesHidden: "Only the person who had the conversation can read the content.",
     points: "Other events",
     truncated: {
       spans: (limit: string): string => `The run has more than ${limit} steps; only the first ${limit} are shown.`,
@@ -295,7 +296,7 @@ export const agents: Messages["agents"] = {
     },
   },
   events: {
-    hint: "Events the runtime sends or the collector reads from pod logs, plus the answer feedback events the platform records. Bodies are kept only when record_bodies is on, and only people with approval permission see them.",
+    hint: "Events the runtime sends or the collector reads from pod logs, plus the answer feedback events the platform records. Bodies are kept only when record_bodies is on, and only the person who had the conversation, or someone it was shared with or who opened it with a reason, sees them.",
     columns: { time: "Time", event: "Event", session: "Session", turn: "Turn", status: "Status", subject: "Subject", tokens: "Tokens", body: "Body" },
     empty: "No events.",
     filters: { event: "Event", session: "Session id", trace: "Trace id", all: "All events", apply: "Apply" },
@@ -344,6 +345,16 @@ export const agents: Messages["agents"] = {
     noTurns: "This session has no turn history.",
     regenerated: "Regenerated",
     openTrace: "Trace",
+    notReadable: "Only the person who had this conversation can read it. You can read it here once they share it.",
+    readableShared: (date: string): string => `Shared by its owner. Readable until ${date}.`,
+    readableInspect: (date: string): string => `Opened with a reason. Readable until ${date}.`,
+    inspect: {
+      action: "Open with a reason",
+      hint: "The person who had the conversation sees who opened it and why. You can read it for 1 hour.",
+      reason: "Reason",
+      submit: "Open",
+      opening: "Opening…",
+    },
   },
   feedback: {
     forbidden: "Only people with approval permission on this Agent can see its feedback.",

@@ -212,8 +212,8 @@ def test_viewer_cannot_write(oidc, token):
     note = {"file": ("a.txt", b"a", "text/plain")}
     assert oidc.post("/agents/nope/uploads", headers=v, files=note).status_code == 404
     assert oidc.delete("/agents/nope/uploads/x", headers=v).status_code == 404
-    # 세션 파일의 목록과 내려받기(P36)는 세션 상세와 같은 agent:read 이고 소유자 판정은 런타임이
-    # 한다
+    # 세션 파일의 목록과 내려받기(P36)는 세션 상세와 같은 agent:read 이고, 남의 세션은 그 대화를
+    # 읽는 사람만 받는다(P90)
     assert oidc.get("/agents/nope/sessions/s1/files", headers=v).status_code == 404
     assert oidc.get("/agents/nope/sessions/s1/files/a.md", headers=v).status_code == 404
 

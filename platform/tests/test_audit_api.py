@@ -127,13 +127,17 @@ def test_query_filters(client, mongo):
 # -- P9 F3: 허브 게시·해제·정책 변경 ---------------------------------------------------------
 
 
-def test_an_approver_downloading_session_files_is_audited(client, fake_clusters, mongo):
-    """P36 10절: 승인자로 부른 세션 파일 다운로드는 남이 업로드한 파일을 밖으로 낼 수 있어 GET
-    인데도 남는다. 같은 화면의 목록과, 승인자가 아닌 사람의 자기 파일 다운로드는 남지 않는다."""
+def test_reading_session_files_under_a_share_is_audited(client, fake_clusters, mongo):
+    """세션 파일을 공유로 읽으면 GET 인데도 목록과 다운로드가 남는다. 남이 업로드한 파일을 밖으로
+    낼 수 있기 때문이다. 공유가 없는 승인자는 읽지 못해 남을 읽기가 없고, 소유자의 자기 파일 읽기는
+    남지 않는다."""
     agent = deployed_agent(client, fake_clusters, mongo, features=FILES_FEATURES)
     add_session_files(agent.runtime)
-    mongo["audit_events"].delete_many({})
     files = f"/agents/{agent.id}/sessions/other/files"
+    assert detail_code(client.get(f"{files}/reports/a.md")) == (403, "not_session_owner")
+    with as_principal(client, "someone-else", rbac.VIEWER):
+        assert client.put(f"/agents/{agent.id}/sessions/other/share").status_code == 200
+    mongo["audit_events"].delete_many({})
     assert client.get(f"{files}/reports/a.md").status_code == 200
     assert client.get(files).status_code == 200
     with as_principal(client, "viewer-1", rbac.VIEWER):
@@ -141,7 +145,8 @@ def test_an_approver_downloading_session_files_is_audited(client, fake_clusters,
 
     rows = events(mongo)
     assert [(r["action"], r["method"], r["status"]) for r in rows] == [
-        ("download_session_file", "GET", 200)
+        ("download_session_file", "GET", 200),
+        ("list_session_files", "GET", 200),
     ]
     assert rows[0]["resource_id"] == agent.id and rows[0]["path_params"]["session_id"] == "other"
     assert rows[0]["path_params"]["path"] == "reports/a.md"

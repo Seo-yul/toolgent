@@ -3,6 +3,8 @@
  * 그 캐시를 고친 뒤 피드백 탭의 목록을 무효화한다. 같은 읽기가 설치의 평가 보존 기간도 가져와 의견 창의 동의 안내가 적는다
  * (P45 8절). 세션이 아직 없으면(첫 턴 전) 엄지를 세울 턴도 없으므로 undefined 다.
  *
+ * 아쉬워요 창에서 개발자에게 이 대화를 7일 동안 읽게 하면 평가를 저장한 뒤 그 대화를 공유한다(P90, `share`).
+ *
  * 평가는 세션 소유자만 매긴다. 남의 세션을 읽기 전용으로 그리는 세션 탭은 이 훅을 쓰지 않아 엄지가 없다. 미리 보기에는 피드백
  * 라우트가 없으므로(P44b 6절) 패널이 Agent 를 주지 않고 엄지도 없다.
  */
@@ -13,6 +15,8 @@ import { deleteTurnFeedback, listSessionFeedback, putTurnFeedback } from "@/api/
 import type { AgentFeedback, AgentFeedbackBody, AgentSessionFeedback } from "@/api/types";
 import { agentFeedbackListKey, sessionFeedbackKey } from "@/lib/queryKeys";
 import { useTenant } from "@/lib/tenant";
+
+import { openShare } from "./useSessionSharing";
 
 /**
  * 사람이 매긴 평가다. `ephemeral` 은 패널이 붙인다. `evaluation_use` 는 평가 사례로 쓰는 동의이고(P45 8절) 켜져 있을 때만
@@ -41,6 +45,8 @@ export interface TurnFeedback {
   retentionDays?: number;
   save: (turnId: string, value: FeedbackValue) => Promise<void>;
   withdraw: (turnId: string) => Promise<void>;
+  /** 이 대화를 Agent 를 만드는 개발자들에게 7일 동안 공유한다 (P90). */
+  share: () => Promise<void>;
 }
 
 export function useTurnFeedback(agentId: string | null, sessionId: string | null, ephemeral: boolean): TurnFeedback | undefined {
@@ -73,6 +79,7 @@ export function useTurnFeedback(agentId: string | null, sessionId: string | null
         await deleteTurnFeedback(agentId, sessionId, turnId);
         await settle(turnId, null);
       },
+      share: () => openShare(queryClient, tenant, agentId, sessionId),
     };
   }, [agentId, data, ephemeral, queryClient, sessionId, tenant]);
 }

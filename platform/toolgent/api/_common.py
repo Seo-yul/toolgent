@@ -133,10 +133,13 @@ def audit_target(request: Request, resource_id: str, tenant: str) -> None:
     request.state.tenant = tenant
 
 
-def audit_read(request: Request) -> None:
+def audit_read(request: Request, *, resource_id: str | None = None) -> None:
     """성공한 읽기도 감사에 남긴다. 경로만으로는 가를 수 없고 호출자에 따라 남길지가 갈리는
-    읽기가 쓴다(승인자가 남의 세션 파일을 다운로드하는 자리, P36 10절)."""
+    읽기가 쓴다(허락으로 남의 세션을 읽는 자리, P90 5.7절). resource_id 를 주면 감사 행이 경로의
+    id 대신 그것을 이름으로 단다(경로에 세션이 없는 트레이스)."""
     request.state.audit_read = True
+    if resource_id is not None:
+        request.state.audit_resource_id = resource_id
 
 
 def one_line(value: str) -> str | None:

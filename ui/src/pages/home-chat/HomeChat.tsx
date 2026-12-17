@@ -12,7 +12,7 @@
  *
  * 두 채팅을 한 부품으로 합치지 않는다(D35). 전사 복원·폴링·세션 목록·삭제·결정 종류가 전부 다르다. 에이전트 세션 목록은
  * `useAgentSessionList` 가 쥔다. 런타임이 `session_admin` 을 알리면 제목으로 검색하고 이름을 바꾸며 지운다(P36 4절). 지운
- * 대화가 열려 있었으면 시작 화면으로 돌아간다. 도는 리비전이 장기 기억을 쓰고 런타임이 `memory_files` 를 알리면 목록 아래에
+ * 대화가 열려 있었으면 시작 화면으로 돌아간다. 같은 메뉴에서 대화를 개발자에게 공유하고 끝낸다(P90). 도는 리비전이 장기 기억을 쓰고 런타임이 `memory_files` 를 알리면 목록 아래에
  * "이 에이전트가 기억하는 것" 단추가 서고 내 기억 서랍을 연다(P36 8절).
  * 대화 화면의 안쪽은 `AssistantPanel(variant="home")` 과 `ChatPanel` 로 갈라 두고, 입력칸(`Composer`)만
  * 같은 부품을 각자 꽂는다. 세션은 첫 메시지에서 만든다. 화면을 여는 것만으로 세션이 생기면 폭증한다.
@@ -150,6 +150,7 @@ export function HomeChatPage() {
     agentId: instance?.id ?? null,
     features,
     talking: Boolean(agentSessionId),
+    selected: agentSessionId,
     paused,
     onDeleted: (id) => {
       if (id === agentSessionId) newSession();

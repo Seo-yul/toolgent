@@ -12,6 +12,7 @@ import { SESSION_TITLE_MAX_CHARS } from "@/lib/sessionTitle";
 
 import { CITATIONS_FIXTURE } from "../runtimeFixtures";
 import {
+  accessOf,
   agentSessionState,
   agentSessionStore,
   cancelRunningTurn,
@@ -21,8 +22,11 @@ import {
   detachedTurnResponse,
   inputGuardrailBlock,
   makeTurnId,
+  reducedStream,
   regenerateScript,
+  SESSION_CALLER,
   sessionDetailOf,
+  sessionRowFor,
   SLOW_TURN_PREFIX,
   slowTurnResponse,
   touchSession,
@@ -104,6 +108,7 @@ export function traceFixture(traceId: string): AgentTrace {
     truncated: false,
     truncated_by: null,
     limit: 1000,
+    bodies_hidden: false,
   };
 }
 
@@ -114,15 +119,17 @@ export function traceFixture(traceId: string): AgentTrace {
  */
 /** 이벤트 한 줄. 서버는 모든 칸을 싣고 없는 값은 null 이다. */
 function eventRow(row: Pick<AgentEvent, "id" | "event" | "ts" | "data"> & Partial<AgentEvent>): AgentEvent {
-  const empty = { source: null, tenant: null, instance_id: null, preview_id: null, cluster_id: null, namespace: null, pod: null, session_id: null, user_sub: null, turn: null, turn_id: null, trace_id: null, span_id: null, parent_span_id: null, start: null, duration_ms: null, tool: null, status: null, decided_by: null, rejected_code: null, profile: null, instance: null, body: null, collected_at: null };
+  const empty = { source: null, tenant: null, instance_id: null, preview_id: null, cluster_id: null, namespace: null, pod: null, session_id: null, user_sub: null, turn: null, turn_id: null, trace_id: null, span_id: null, parent_span_id: null, start: null, duration_ms: null, tool: null, status: null, decided_by: null, rejected_code: null, profile: null, instance: null, body: null, body_hidden: null, collected_at: null };
   return { ...empty, ...row };
 }
 
 export const agentEventsFixture: AgentEvent[] = [
   eventRow({ id: "ev-1", event: "turn_end", ts: NOW, session_id: "s-1", turn: 3, status: "done", user_sub: "header-admin", data: { usage: { input_tokens: 400, output_tokens: 100, total_tokens: 500 }, latency_ms: 820, tool_calls: 1 } }),
   eventRow({ id: "ev-2", event: "interrupt", ts: NOW, session_id: "s-2", turn: 1, tool: "Divide", user_sub: "dev@example.com", data: {} }),
-  eventRow({ id: "ev-3", event: "tool_exec", ts: NOW, session_id: "s-1", turn: 3, tool: "Add", status: "success", data: {}, body: { content: "7" } }),
+  eventRow({ id: "ev-3", event: "tool_exec", ts: NOW, session_id: "s-1", turn: 3, tool: "Add", status: "success", user_sub: "header-admin", data: {}, body: { content: "7" } }),
   eventRow({ id: "ev-4", event: "runtime_start", ts: NOW, data: {} }),
+  // 다른 사람의 대화라 서버가 본문을 뺐다 (P90)
+  eventRow({ id: "ev-5", event: "tool_exec", ts: NOW, session_id: "s-4", turn: 1, tool: "SendMail", status: "success", user_sub: "dev@example.com", data: {}, body_hidden: true }),
 ];
 
 /** 핸들러가 답하는 몸. 미리 보기 아래의 같은 이름 라우트(agent-previews.ts)가 열린 미리 보기를 확인한 뒤 같은 몸을 쓴다. */
@@ -170,7 +177,15 @@ export const sessionPending: ChatResolver = async ({ request, params }) => {
   return p ? HttpResponse.json(p) : apiError(404, "not_pending", `session ${String(params.sid)} has no pending approval`);
 };
 
-/** 보류 결정과 그 재개 스트림 (SSE). */
+/** 글을 싣는 결정인가. 대화를 읽지 못하는 승인자는 보낼 수 없다 (P90). */
+function carriesText(d: AgentDecision): boolean {
+  return d.type === "edit" || d.type === "respond" || (d.type === "reject" && Boolean(d.message));
+}
+
+/**
+ * 보류 결정과 그 재개 스트림 (SSE). 서버처럼 대화한 사람에게만 스트림 전체를 주고, 다른 사람에게는 결과 상태로 줄인다. 대화를
+ * 읽지 못하는 사람이 글을 실은 결정을 보내면 403 not_session_owner 다 (P90).
+ */
 export const sessionDecisions: ChatResolver = async ({ request, params }) => {
   const r = await record(request);
   const sid = String(params.sid);
@@ -180,10 +195,17 @@ export const sessionDecisions: ChatResolver = async ({ request, params }) => {
   if (!Array.isArray(body.decisions) || body.decisions.length !== pending.action_requests.length) {
     return apiError(422, "decision_count", `expected ${pending.action_requests.length} decision(s), got ${body.decisions?.length ?? 0}`);
   }
+  const owner = agentSessionStore.find(sid);
+  const access = owner ? accessOf(owner).access : "own";
+  if (access === "none" && body.decisions.some(carriesText)) return apiError(403, "not_session_owner", "only a reader of the session sends text with a decision");
   delete agentSessionState.pending[sid];
-  const s = touchSession(sid, "active", "header-admin");
-  return sseResponse(decisionScript(sid, body.decisions, s.turns));
+  const s = touchSession(sid, "active", SESSION_CALLER);
+  const script = decisionScript(sid, body.decisions, s.turns);
+  return sseResponse(access === "own" ? script : reducedStream(script));
 };
+
+/** 공유 (P90). 대화한 사람만 7일 동안 연다. */
+const SHARE_DAYS_MS = 7 * 24 * 3600 * 1000;
 
 export const agentChatHandlers: HttpHandler[] = [
   // -- 채팅 (SSE). 오류 코드는 런타임 README 의 /chat 검사 항목이다
@@ -229,12 +251,16 @@ export const agentChatHandlers: HttpHandler[] = [
     if (missing) return missing;
     // 자동 실행의 세션(run 표시가 있는 줄)은 runs=include·only 일 때만 온다 (P41 7절). only 는 그것만이다
     const runs = query.get("runs");
-    const items = agentSessionState.items.filter(
-      (s) =>
-        (!status || s.status === status) &&
-        (!q || (s.title ?? "").toLowerCase().includes(q.toLowerCase())) &&
-        (runs === "only" ? Boolean(s.run) : runs === "include" || !s.run),
-    );
+    // 제목 검색은 자기 대화만이다. 남의 제목을 찾지 않는다 (P90)
+    if (q && query.get("all_users")) return apiError(422, "invalid_value", "a title search runs over your own sessions only");
+    const items = agentSessionState.items
+      .filter(
+        (s) =>
+          (!status || s.status === status) &&
+          (!q || (s.title ?? "").toLowerCase().includes(q.toLowerCase())) &&
+          (runs === "only" ? Boolean(s.run) : runs === "include" || !s.run),
+      )
+      .map(sessionRowFor);
     // 서버처럼 찾은 글을 돌려준다
     return HttpResponse.json({ sessions: items, ...(q ? { q } : {}) });
   }),
@@ -274,6 +300,34 @@ export const agentChatHandlers: HttpHandler[] = [
   }),
   http.get("/agents/:id/sessions/:sid/pending", sessionPending),
   http.post("/agents/:id/sessions/:sid/decisions", sessionDecisions),
+  // 공유와 열람 (P90). 공유는 대화한 사람이 열고 끝내고, 열람은 사유를 입력하고 남의 대화를 1시간 동안 연다
+  http.put("/agents/:id/sessions/:sid/share", async ({ request, params }) => {
+    await record(request);
+    const s = agentSessionStore.findOr404(params.sid);
+    if (s instanceof Response) return s;
+    if (s.user_sub !== SESSION_CALLER) return apiError(403, "not_session_owner", "only the owner of a session shares it");
+    const prev = agentSessionState.shares[s.session_id];
+    const share = { opened_at: prev?.opened_at ?? NOW, expires_at: new Date(Date.now() + SHARE_DAYS_MS).toISOString(), read_by: prev?.read_by ?? [] };
+    agentSessionState.shares[s.session_id] = share;
+    return HttpResponse.json(share);
+  }),
+  http.delete("/agents/:id/sessions/:sid/share", async ({ request, params }) => {
+    await record(request);
+    const sid = String(params.sid);
+    if (!agentSessionState.shares[sid]) return apiError(404, "not_found", `no open share of yours on session ${sid}`);
+    delete agentSessionState.shares[sid];
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post("/agents/:id/sessions/:sid/inspect", async ({ request, params }) => {
+    const r = await record(request);
+    const s = agentSessionStore.findOr404(params.sid);
+    if (s instanceof Response) return s;
+    if (s.user_sub === SESSION_CALLER) return apiError(422, "invalid_value", "this is your own session");
+    const reason = String((r.body as { reason?: string }).reason ?? "").trim();
+    const grant = { reader_sub: SESSION_CALLER, reader_name: "관리자", reason, opened_at: NOW, expires_at: new Date(Date.now() + 3600 * 1000).toISOString() };
+    agentSessionState.inspections[s.session_id] = [...(agentSessionState.inspections[s.session_id] ?? []), grant];
+    return HttpResponse.json(grant, { status: 201 });
+  }),
   http.get("/agents/:id/metrics", async ({ request }) => {
     await record(request);
     return HttpResponse.json(agentMetricsFixture);

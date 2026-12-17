@@ -30,6 +30,8 @@
  * 잠든 Agent 에 보낸 턴(메시지, 다시 생성, 결정)은 플랫폼이 깨우는 동안 503 agent_waking 으로 답한다(P44 8절). 패널은 보낼 것을 쥔 채
  * 기다림 줄을 세우고 Retry-After 마다 다시 보내며(lib/agentSleep.ts untilAwake), 5분을 넘기면 마지막 오류를 보인다. 기다리는 동안의
  * 중단 단추는 기다림만 멈추고 보낼 것을 되돌린다. 메시지는 입력칸으로, 첨부는 칩으로, 결정은 다시 고를 수 있는 카드로 돌아간다.
+ * 대화한 사람의 대화를 되살리면 그 상세에 실린 공유와 열람 기록을 캐시에 적고, 전사 위에 공유가 끝나는 때와 읽은 사람, 사유를
+ * 입력하고 연 사람을 적는다(P90, chat/SessionSharingLines.tsx). 그 줄에서 공유를 끝낸다.
  * 끝난 답변마다 턴 마감 줄에 엄지 둘이 선다(P36 6절, chat/FeedbackButtons.tsx). 되살린 세션은 내 평가로 눌린 상태를 되살린다.
  * 답의 인용 번호 `[n]` 은 전사 전체의 출처로 만든 표에 있으면 번호 칩이 되고, 칩의 작은 창에서 원문을 열거나 다운로드한다
  * (P36 7절, chat/Citations.tsx).
@@ -55,6 +57,7 @@ import {
   Bubble,
   CANCEL_FAILED,
   ChatItemView,
+  ChatSharing,
   CitationScope,
   Composer,
   ComposerChips,
@@ -84,6 +87,7 @@ import {
   useFileDrop,
   useFollowTurn,
   useLastTurnActions,
+  useRememberSharing,
   useSendOnce,
   useStickToBottom,
   useTurnFeedback,
@@ -194,6 +198,8 @@ export function ChatPanel({ instanceId, preview = false, greeting, sessionId: in
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // 채팅 라우트의 바탕. 아래 콜백과 효과가 이것에 기대므로 Agent 와 미리 보기 여부가 바뀔 때만 새로 만든다
   const chat = useMemo(() => chatBase(instanceId, preview), [instanceId, preview]);
+  // 미리 보기의 대화는 공유하지 않는다 (P90)
+  const rememberSharing = useRememberSharing(preview ? null : instanceId);
   const attach = useAttachments(chat, features);
 
   const [restoring, setRestoring] = useState(false);
@@ -308,6 +314,7 @@ export function ChatPanel({ instanceId, preview = false, greeting, sessionId: in
     async (sid: string, unended: boolean): Promise<boolean> => {
       const detail = await getAgentSession(chat, sid);
       if (shownSessionRef.current !== sid) return false;
+      rememberSharing(sid, detail);
       setClosed(detail.session?.status === "closed");
       setTitle(detail.session?.title ?? null);
       const restored = itemsFromTranscript(detail.transcript?.items);
@@ -327,7 +334,7 @@ export function ChatPanel({ instanceId, preview = false, greeting, sessionId: in
       turnOver();
       return false;
     },
-    [chat, follow, turnOver],
+    [chat, follow, rememberSharing, turnOver],
   );
 
   // 바깥이 준 대화로 옮기면 저장된 전사로 다시 그린다. 이 패널이 연 대화를 위가 돌려준 것이면 그대로 둔다. 다시 그리면 흐르던
@@ -649,6 +656,7 @@ export function ChatPanel({ instanceId, preview = false, greeting, sessionId: in
         {...drop.props}
       >
       <SessionFilesBar />
+      {!preview && sessionId ? <ChatSharing agentId={instanceId} sessionId={sessionId} /> : null}
       <div ref={scrollerRef} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-5" data-testid="chat-transcript">
         {restoring ? (
           <p className="text-xs text-muted" data-testid="chat-restoring">

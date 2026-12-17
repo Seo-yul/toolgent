@@ -45,6 +45,7 @@ from toolgent.api.agents import (
     SSE_RESPONSES,
     Agents,
     Choices,
+    Readers,
     Service,
     Turns,
     Uploads,
@@ -271,6 +272,7 @@ async def get_agent_preview_session(
 
 @router.get(f"{PREVIEW_SESSION_PATH}/pending", response_model=AgentPendingOut)
 async def get_agent_preview_pending(
+    request: Request,
     tenant: Tenant,
     user: User,
     store: Agents,
@@ -282,7 +284,7 @@ async def get_agent_preview_pending(
 ) -> dict[str, Any]:
     """미리 보기 세션의 보류 승인 요청. `GET /{agent_id}/sessions/{session_id}/pending` 과 같다."""
     doc = await _mine(store, previews, tenant, user, agent_id)
-    return await pending_of(doc, tenant, user, service, choices, session_id)
+    return await pending_of(request, doc, tenant, user, service, choices, session_id)
 
 
 @router.post(f"{PREVIEW_SESSION_PATH}/decisions", responses=TURN_RESPONSES)
@@ -294,6 +296,7 @@ async def decide_in_agent_preview(
     service: Service,
     turns: Turns,
     choices: Choices,
+    readers: Readers,
     agent_id: str,
     session_id: str,
     body: AgentDecisionsBody,
@@ -302,7 +305,9 @@ async def decide_in_agent_preview(
     같고 실행은 없다."""
     doc = await _mine(store, previews, tenant, user, agent_id)
     await previews.check_budget(doc)
-    return await decide_with(doc, tenant, user, service, turns, choices, None, session_id, body)
+    return await decide_with(
+        doc, tenant, user, service, turns, choices, readers, None, session_id, body
+    )
 
 
 @router.post(
@@ -347,17 +352,19 @@ async def regenerate_in_agent_preview(
 
 @router.get(f"{PREVIEW_SESSION_PATH}/files", response_model=AgentSessionFilesOut)
 async def list_agent_preview_session_files(
+    request: Request,
     tenant: Tenant,
     user: User,
     store: Agents,
     previews: Previews,
     service: Service,
+    readers: Readers,
     agent_id: str,
     session_id: str,
 ) -> dict[str, Any]:
     """미리 보기 세션의 파일 목록. `GET /{agent_id}/sessions/{session_id}/files` 와 같다."""
     doc = await _mine(store, previews, tenant, user, agent_id)
-    return await session_files_of(doc, tenant, user, service, session_id)
+    return await session_files_of(request, doc, user, service, readers, session_id)
 
 
 @router.get(
@@ -372,13 +379,14 @@ async def download_agent_preview_session_file(
     store: Agents,
     previews: Previews,
     service: Service,
+    readers: Readers,
     agent_id: str,
     session_id: str,
     path: str,
 ) -> Response:
     """미리 보기 세션의 파일 하나. `GET /{agent_id}/sessions/{session_id}/files/{path}` 와 같다."""
     doc = await _mine(store, previews, tenant, user, agent_id)
-    return await session_file_of(request, doc, tenant, user, service, session_id, path)
+    return await session_file_of(request, doc, user, service, readers, session_id, path)
 
 
 @router.get(
@@ -388,11 +396,13 @@ async def download_agent_preview_session_file(
     dependencies=[KNOWLEDGE_READ],
 )
 async def download_agent_preview_citation_source(
+    request: Request,
     tenant: Tenant,
     user: User,
     store: Agents,
     previews: Previews,
     service: Service,
+    readers: Readers,
     sources: Sources,
     agent_id: str,
     session_id: str,
@@ -401,4 +411,4 @@ async def download_agent_preview_citation_source(
     """미리 보기 세션의 답이 인용한 원문.
     `GET /{agent_id}/sessions/{session_id}/citations/{n}/source` 와 같다."""
     doc = await _mine(store, previews, tenant, user, agent_id)
-    return await citation_source_of(doc, tenant, user, service, sources, session_id, n)
+    return await citation_source_of(request, doc, user, service, readers, sources, session_id, n)

@@ -36,13 +36,17 @@ class RunApprovals:
 
     # -- 결정 ---------------------------------------------------------------------------
 
+    async def run_of(self, tenant: str, agent_id: str, session_id: str) -> AgentRun | None:
+        """그 세션의 실행이다. 실행 세션이 아니면 None 이다."""
+        return await self.runs.for_session(tenant, agent_id, session_id)
+
     async def begin(
         self, tenant: str, agent_id: str, session_id: str, *, sub: str, approver: bool
     ) -> AgentRun | None:
         """결정을 런타임에 보내기 전에 부른다. 실행 세션이 아니면 None 이다. 묶인 사람도 승인자도
         아니면 아무것도 쓰기 전에 403 이다. 실행이 승인을 기다리고 마감 전이고 중지 표시가 없으면
         `running` 으로 옮기고 그 실행을 돌려준다. 아니면 409 `run_closed` 다."""
-        run = await self.runs.for_session(tenant, agent_id, session_id)
+        run = await self.run_of(tenant, agent_id, session_id)
         if run is None:
             return None
         if not approver and run.acts_as.sub != sub:

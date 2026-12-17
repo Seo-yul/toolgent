@@ -9,7 +9,7 @@ import { dictionary } from "@/i18n";
 import { firstTurn, openHomeSession, transcriptRows } from "./chat";
 import { stubDownloads } from "./downloads";
 import { selectValue } from "./select";
-import { HttpResponse, agentFeedbackState, feedbackFixture, http, lastRequest, meViewer, received, record, resetAgentFeedbackState, server } from "./msw";
+import { HttpResponse, agentFeedbackState, agentSessionState, feedbackFixture, http, lastRequest, meViewer, othersSession, received, record, resetAgentFeedbackState, server } from "./msw";
 import { renderWithProviders } from "./render";
 import { TURN_FIXTURE } from "./runtimeFixtures";
 
@@ -186,8 +186,41 @@ describe("답변의 엄지 (P36 6절)", () => {
     expect(within(dialog).getByTestId("feedback-evaluation-use-hint")).toHaveTextContent(ko.chat.feedback.evaluationConsentHint(180));
   });
 
+  it("아쉬워요 창의 체크를 켜고 보내면 평가를 저장한 뒤 그 대화를 개발자에게 공유한다 (P90)", async () => {
+    const user = userEvent.setup();
+    await firstTurn(user, "3 더하기 4");
+    await user.click(thumb("아쉬워요"));
+    const dialog = await screen.findByTestId("feedback-dialog");
+    const tick = within(dialog).getByRole("checkbox", { name: ko.chat.sharing.tick });
+    expect(tick).not.toBeChecked();
+    await user.click(tick);
+    await user.click(within(dialog).getByTestId("feedback-submit"));
+    await waitFor(() => expect(screen.queryByTestId("feedback-dialog")).not.toBeInTheDocument());
+    // 평가를 먼저 저장하고 그 뒤에 공유한다
+    const puts = received.filter((r) => r.method === "PUT").map((r) => r.path);
+    const rated = puts.findIndex((p) => p.endsWith(TURN_PATH));
+    expect(rated).toBeGreaterThanOrEqual(0);
+    expect(puts.findIndex((p) => p.endsWith("/agents/ag-support/sessions/s-new/share"))).toBeGreaterThan(rated);
+    expect(await screen.findByTestId("chat-sharing-shared")).toHaveTextContent("까지 개발자에게 공유 중입니다.");
+  });
+
+  it("체크를 켜지 않으면 공유하지 않고, 좋아요의 의견 창에는 체크가 없다", async () => {
+    const user = userEvent.setup();
+    await firstTurn(user, "3 더하기 4");
+    await user.click(thumb("아쉬워요"));
+    let dialog = await screen.findByTestId("feedback-dialog");
+    await user.click(within(dialog).getByTestId("feedback-submit"));
+    await waitFor(() => expect(screen.queryByTestId("feedback-dialog")).not.toBeInTheDocument());
+    expect(lastRequest("PUT", "/agents/ag-support/sessions/s-new/share")).toBeUndefined();
+
+    await user.click(thumb("좋아요"));
+    await user.click(await within(doneRow()).findByRole("button", { name: "의견 남기기" }));
+    dialog = await screen.findByTestId("feedback-dialog");
+    expect(within(dialog).queryByTestId("feedback-share")).not.toBeInTheDocument();
+  });
+
   it("엄지는 부르는 쪽이 피드백을 넘기고 턴에 turn_id 가 있을 때만 선다", () => {
-    const feedback: TurnFeedback = { of: () => undefined, save: vi.fn(), withdraw: vi.fn() };
+    const feedback: TurnFeedback = { of: () => undefined, save: vi.fn(), withdraw: vi.fn(), share: vi.fn() };
     const done = TURN_FIXTURE.events.done;
     const item = { kind: "done" as const, usage: done.usage, turn: done.turn, tool_calls: done.tool_calls };
     const { rerender } = renderWithProviders(<ChatItemView index={0} item={{ ...item, turn_id: done.turn_id }} feedback={feedback} />);
@@ -243,7 +276,7 @@ describe("피드백 탭", () => {
     expect(detail).toHaveTextContent("s-1");
     const focused = await within(detail).findByTestId("session-focused-turn");
     expect(within(focused).getByTestId(/^chat-message-\d+$/)).toHaveAttribute("data-turn-id", "turn-s-1-1");
-    // 세션 탭은 남의 대화도 보이는 읽기 전용이라 엄지가 없다
+    // 세션 탭은 읽기 전용이라 엄지가 없다
     expect(within(detail).queryByRole("button", { name: "좋아요" })).not.toBeInTheDocument();
 
     // 넘겨받은 세션과 답변은 한 번만 쓴다. 다른 탭에 다녀오면 아무 세션도 고르지 않은 탭이다
@@ -251,6 +284,19 @@ describe("피드백 탭", () => {
     await user.click(screen.getByTestId("tab-sessions"));
     expect(await screen.findByTestId("session-detail")).toHaveTextContent("세션을 선택하면");
     expect(screen.queryByTestId("session-focused-turn")).not.toBeInTheDocument();
+  });
+
+  it("다른 사람의 대화에 남은 평가를 누르면 세션 탭은 내용 없이 턴 기록과 그 까닭을 보인다 (P90)", async () => {
+    const user = userEvent.setup();
+    agentSessionState.items.push(othersSession());
+    resetAgentFeedbackState([feedbackFixture({ id: "fb-9", session_id: "s-4", turn_id: "turn-s-4-1" })]);
+    render(<TestApp initialPath="/agents/ag-support?tab=feedback" />);
+    await user.click(await screen.findByTestId("feedback-row-fb-9"));
+    const detail = await screen.findByTestId("session-detail");
+    expect(await within(detail).findByTestId("session-not-readable")).toHaveTextContent(ko.agents.sessions.notReadable);
+    expect(await within(detail).findByTestId("session-turns")).toBeInTheDocument();
+    expect(within(detail).queryByTestId("session-messages")).not.toBeInTheDocument();
+    expect(within(detail).queryByTestId("session-focused-turn")).not.toBeInTheDocument();
   });
 
   it("승인 권한이 없으면 목록을 부르지 않고 그 사실을 말한다", async () => {

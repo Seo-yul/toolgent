@@ -109,13 +109,22 @@ def test_chat_proxy_streams_sse_and_passes_runtime_status_through(client, fake_c
     assert agent.runtime.state.calls[-1]["headers"][APPROVER_HEADER.lower()] == "1"
     r = client.get(f"{url}/sessions", params={"all_users": "true", "status": "pending"})
     assert r.status_code == 200 and r.json()["sessions"][0]["user_sub"] == "anyone"
+    # 읽지 못하는 남의 세션 줄은 제목 없이 온다
+    assert (r.json()["sessions"][0]["access"], r.json()["sessions"][0]["title"]) == ("none", None)
     assert agent.runtime.state.calls[-1]["params"] == {"status": "pending", "limit": "100"}
     assert client.get(f"{url}/sessions", params={"status": "nope"}).status_code == 422
     r = client.get(f"{url}/sessions/s1")
     assert r.status_code == 200 and r.json()["pending"] is True
     assert agent.runtime.state.calls[-1]["params"] == {"user_sub": "header"}
-    # 다른 사람 세션도 approver 라 볼 수 있다. 없는 세션은 런타임 404 가 플랫폼 형식으로 온다
-    assert client.get(f"{url}/sessions/other").status_code == 200
+    # 다른 사람 세션은 approver 라도 내용 없이 메타데이터만 본다. 없는 세션은 런타임 404 가 플랫폼
+    # 형식으로 온다
+    r = client.get(f"{url}/sessions/other")
+    assert r.status_code == 200 and r.json()["session"]["access"] == "none"
+    assert (r.json()["session"]["title"], r.json()["messages"], r.json()["transcript"]) == (
+        None,
+        [],
+        None,
+    )
     r = client.get(f"{url}/sessions/missing")
     assert detail_code(r) == (404, "session_not_found")
     r = client.get(f"{url}/sessions/s1/pending")

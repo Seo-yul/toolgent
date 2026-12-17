@@ -1,17 +1,24 @@
 /**
  * Agent 상세의 세션 탭 (D26·D35). 세션 색인 목록과 고른 세션의 상세다.
  *
- * 상세는 런타임의 원문 전사(`transcript.items`)를 채팅 복원과 같은 부품(itemsFromTranscript·ChatItemView)으로 그린다.
- * 승인자는 남의 세션도 보므로 읽기 전용이다. 결정 콜백을 넘기지 않아 카드가 비활성이고, 보류 중이면 채팅 복원처럼
- * 살아 있는 보류로 카드를 다시 세운 뒤 결정은 승인함 탭에서 한다고 적는다.
+ * 목록은 부른 사람 자신의 세션이다. 상세는 런타임의 원문 전사(`transcript.items`)를 채팅 복원과 같은 부품
+ * (itemsFromTranscript·ChatItemView)으로 읽기 전용으로 그린다. 결정 콜백을 넘기지 않아 카드가 비활성이고, 보류 중이면 채팅
+ * 복원처럼 살아 있는 보류로 카드를 다시 세운 뒤 결정은 승인함 탭에서 한다고 적는다.
  *
- * 목록에는 세션 제목 칸이 있고, 런타임이 `session_admin` 을 알리면 홈 챗과 같은 제목 검색칸이 선다(P36 4절). 남의
- * 세션이 보이는 탭이라 이름 바꾸기와 삭제는 두지 않고, 같은 까닭으로 답변 피드백의 엄지와 다시 생성 단추도 넘기지 않는다.
- * 답의 인용 번호 칩은 채팅과 같다(P36 7절). 원문 다운로드는 세션 상세처럼 승인자도 받으므로 런타임이 `citations` 를 알리면
- * 칩의 작은 창에 선다.
+ * 피드백 탭이나 실행 기록에서 다른 사람의 대화를 열 수 있다. 대화의 내용은 대화한 사람만 읽고(P90), 다른 사람은 대화한 사람의
+ * 공유나 사유를 입력한 열람이 열려 있는 동안 읽는다. 서버가 상세에 부른 사람의 자격(`access`)을 싣는다. 읽지 못하면 내용 없이
+ * 턴 수, 토큰, 상태와 턴 기록만 오고, 상세는 그 까닭과 `agent:inspect` 가 있는 사람에게 사유를 입력하고 여는 단추를 세운다.
+ * 공유나 열람으로 읽으면 언제까지 읽을 수 있는지 적는다. 자기 대화면 공유를 열고 끝내며 읽은 사람과 연 사람을 본다. 다시 읽은
+ * 답이 내용을 주지 않으면 그 세션의 내용을 든 다른 캐시를 걷고(lib/sessionAccess.ts), 읽기가 실패하면 앞서 읽은 내용을 그리지
+ * 않는다.
+ *
+ * 목록에는 세션 제목 칸이 있고, 런타임이 `session_admin` 을 알리면 홈 챗과 같은 제목 검색칸이 선다(P36 4절). 이름 바꾸기와
+ * 삭제는 채팅의 대화 목록에서 하고, 답변 피드백의 엄지와 다시 생성 단추도 넘기지 않는다. 답의 인용 번호 칩은 채팅과
+ * 같다(P36 7절). 런타임이 `citations` 를 알리면 원문 다운로드가 칩의 작은 창에 선다.
  *
  * 상세 아래에는 그 세션의 턴 기록(턴 시도마다 실행, 결과, 토큰, 비용)이 서고, 줄마다 그 턴의 트레이스 창을 연다(P37 12절).
- * 소유자가 아니고 승인 권한도 없으면 서버가 403 이라 표 자리에 그 까닭이 선다.
+ * 소유자가 아니고 승인 권한도 없으면 서버가 403 이라 표 자리에 그 까닭이 선다. 턴 기록은 내용이 없어 대화를 읽지 못하는 승인자도
+ * 본다.
  *
  * 피드백 탭의 행은 주소의 `session`·`turn`(`sessionTurnSearch`)으로 이 탭을 연다(P36 6절). 그 세션을 먼저 고르고 상세에서
  * 그 답변의 턴 마감 줄을 강조해 보이는 자리로 내린다. 두 쿼리는 처음 한 번 읽고 주소에서 지운다.
@@ -22,31 +29,35 @@
  * 상태가 Sleeping·Waking 인 동안에는 목록과 세션 상세를 읽지 않는다(P44 8절). 목록 자리에 휴면 줄과 깨우기 단추가 서고, 상태가 그
  * 둘을 떠나면 다시 읽는다.
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 
+import { inspectAgentSession } from "@/api/agentChat";
 import { ApiError, chatBase } from "@/api/client";
 import { getAgentPending, getAgentSession, listAgentSessions, listAgentTurns } from "@/api/resources";
-import type { AgentPending, AgentSessionDetail, AgentSessionStatus, AgentTurn } from "@/api/types";
+import type { AgentPending, AgentSession, AgentSessionDetail, AgentSessionStatus, AgentTurn } from "@/api/types";
 import { SleepingNotice } from "@/components/agents/AgentSleep";
-import { ChatItemView, CitationScope, SessionSearch, type ChatItem } from "@/components/chat";
+import { ChatItemView, CitationScope, SessionSearch, SessionSharingLines, ShareDialog, shareOpen, useShareActions, type ChatItem } from "@/components/chat";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { queryGate } from "@/components/QueryGate";
 import { TraceDrawer, type TraceTarget } from "@/components/trace/TraceDrawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select } from "@/components/ui/input";
+import { Field, Select, Textarea } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { EmptyRow, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { useConfirmAction } from "@/components/ui/useConfirmAction";
 import { useT } from "@/i18n";
 import { itemsFromTranscript, reopenPending } from "@/lib/assistant";
 import { runStatusName } from "@/lib/agentEvents";
 import { pausesRuntimeReads } from "@/lib/agentSleep";
 import { hasScope, useAuthState } from "@/lib/auth";
 import { copyableRating } from "@/lib/evaluation";
-import { agentSessionsKey, agentTurnsKey } from "@/lib/queryKeys";
+import { agentPendingKey, agentSessionKey, agentSessionsKey, agentTurnsKey } from "@/lib/queryKeys";
 import { RUNTIME_SESSION_ADMIN, type ChatFeatures } from "@/lib/runtimeFeatures";
+import { INSPECT_REASON_MAX_CHARS, forgetSessionContent, readsConversation } from "@/lib/sessionAccess";
 import { useTenant } from "@/lib/tenant";
 import { formatUsd, tokensOf } from "@/lib/usage";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
@@ -175,12 +186,25 @@ function SessionDetailCard({ agentId, sessionId, focusTurn, features, paused }: 
   const t = useT();
   const text = t.agents.sessions;
   const tenant = useTenant();
-  const detail = useQuery({ queryKey: ["agents", tenant, agentId, "session", sessionId], queryFn: () => getAgentSession(chatBase(agentId), sessionId as string), enabled: Boolean(sessionId) && !paused });
-  // 상세의 pending 은 참·거짓뿐이라 승인 카드에 보일 요청 내용은 따로 받는다.
+  const queryClient = useQueryClient();
+  const detail = useQuery({
+    queryKey: agentSessionKey(tenant, agentId, sessionId),
+    queryFn: async () => {
+      const read = await getAgentSession(chatBase(agentId), sessionId as string);
+      // 공유나 열람이 끝나 내용을 읽지 못하게 됐다. 앞서 읽어 둔 내용을 걷는다
+      if (!readsConversation(read.session.access)) forgetSessionContent(queryClient, tenant, agentId, sessionId as string);
+      return read;
+    },
+    enabled: Boolean(sessionId) && !paused,
+  });
+  // 읽기가 실패하면 앞서 읽은 답을 그리지 않는다. 공유가 끝난 뒤의 거절에 옛 내용이 남지 않게 한다
+  const read = detail.isError ? undefined : detail.data;
+  const readable = read ? readsConversation(read.session.access) : false;
+  // 상세의 pending 은 참·거짓뿐이라 승인 카드에 보일 요청 내용은 따로 받는다. 대화를 읽지 못하면 묻지 않는다
   const pending = useQuery({
-    queryKey: ["agents", tenant, agentId, "pending", sessionId],
+    queryKey: agentPendingKey(tenant, agentId, sessionId),
     queryFn: () => getAgentPending(chatBase(agentId), sessionId as string),
-    enabled: Boolean(sessionId) && Boolean(detail.data?.pending) && !paused,
+    enabled: Boolean(sessionId) && readable && Boolean(read?.pending) && !paused,
   });
   return (
     <Card data-testid="session-detail">
@@ -192,8 +216,17 @@ function SessionDetailCard({ agentId, sessionId, focusTurn, features, paused }: 
         {!sessionId ? <p className="text-sm text-muted">{text.pick}</p> : null}
         {detail.isLoading ? <p className="text-sm text-muted">{t.common.loading}</p> : null}
         <ErrorMessage error={detail.error} />
-        {detail.data ? <SessionConversation agentId={agentId} detail={detail.data} pending={pending.data} focusTurn={focusTurn} features={features} /> : null}
-        {detail.data && sessionId ? <TurnTable agentId={agentId} sessionId={sessionId} /> : null}
+        {read && sessionId ? (
+          readable ? (
+            <>
+              <SessionReading agentId={agentId} sessionId={sessionId} detail={read} />
+              <SessionConversation agentId={agentId} detail={read} pending={pending.data} focusTurn={focusTurn} features={features} />
+            </>
+          ) : (
+            <SessionUnreadable agentId={agentId} sessionId={sessionId} session={read.session} />
+          )
+        ) : null}
+        {read && sessionId ? <TurnTable agentId={agentId} sessionId={sessionId} /> : null}
       </CardContent>
     </Card>
   );
@@ -338,12 +371,7 @@ function SessionConversation({
   }, [focusAt]);
   return (
     <>
-      <div className="flex flex-wrap gap-2 text-xs text-muted">
-        <Badge variant="muted">{text.turns(session.turns)}</Badge>
-        <Badge variant="muted">{text.input(session.usage.input_tokens)}</Badge>
-        <Badge variant="muted">{text.output(session.usage.output_tokens)}</Badge>
-        <Badge variant={session.status === "pending" ? "warn" : "muted"}>{session.status}</Badge>
-      </div>
+      <SessionBadges session={session} />
       <div className="flex flex-col gap-2" data-testid="session-messages">
         <CitationScope items={items} chat={chat} sessionId={session.session_id} features={features}>
           {items.length ? (
@@ -367,6 +395,119 @@ function SessionConversation({
         </p>
       ) : null}
     </>
+  );
+}
+
+/** 세션 상세 머리의 배지다. 턴 수, 토큰, 상태는 내용이 아니라 대화를 읽지 못해도 보인다. */
+function SessionBadges({ session }: { session: AgentSession }) {
+  const t = useT();
+  const text = t.agents.sessions;
+  return (
+    <div className="flex flex-wrap gap-2 text-xs text-muted" data-testid="session-badges">
+      <Badge variant="muted">{text.turns(session.turns)}</Badge>
+      <Badge variant="muted">{text.input(session.usage.input_tokens)}</Badge>
+      <Badge variant="muted">{text.output(session.usage.output_tokens)}</Badge>
+      <Badge variant={session.status === "pending" ? "warn" : "muted"}>{session.status}</Badge>
+    </div>
+  );
+}
+
+/**
+ * 읽는 대화의 머리 줄. 자기 대화면 공유를 열고 끝내며 읽은 사람과 연 사람을 보고, 공유나 열람으로 읽으면 언제까지 읽을 수 있는지
+ * 적는다.
+ */
+function SessionReading({ agentId, sessionId, detail }: { agentId: string; sessionId: string; detail: AgentSessionDetail }) {
+  const t = useT();
+  const text = t.agents.sessions;
+  const actions = useShareActions(agentId);
+  const share = useConfirmAction(async (sid: string) => actions?.share(sid));
+  const { access, access_until: until } = detail.session;
+  if (access === "shared" || access === "inspect") {
+    return (
+      <p className="text-xs text-muted" data-testid="session-readable">
+        {access === "shared" ? text.readableShared(formatDate(t, until)) : text.readableInspect(formatDate(t, until))}
+      </p>
+    );
+  }
+  if (access !== "own") return null;
+  const sharing = { share: detail.share ?? null, inspections: detail.inspections ?? [] };
+  return (
+    <div className="flex flex-col gap-1">
+      {!shareOpen(sharing) ? (
+        <div>
+          <Button size="sm" variant="outline" data-testid="session-share" onClick={() => share.ask(sessionId)}>
+            {t.chat.sharing.share}
+          </Button>
+        </div>
+      ) : null}
+      <SessionSharingLines sharing={sharing} onStop={actions ? () => actions.stop(sessionId) : undefined} />
+      <ShareDialog dialog={share.dialog} error={share.error} />
+    </div>
+  );
+}
+
+/** 읽지 못하는 대화. 내용 없이 배지와 그 까닭이 서고, `agent:inspect` 가 있으면 사유를 입력하고 연다. */
+function SessionUnreadable({ agentId, sessionId, session }: { agentId: string; sessionId: string; session: AgentSession }) {
+  const t = useT();
+  const text = t.agents.sessions;
+  const tenant = useTenant();
+  const { me } = useAuthState();
+  const [inspecting, setInspecting] = useState(false);
+  return (
+    <>
+      <SessionBadges session={session} />
+      <p className="text-sm text-muted" data-testid="session-not-readable">
+        {text.notReadable}
+      </p>
+      {hasScope(me, tenant, "agent:inspect") ? (
+        <div>
+          <Button size="sm" variant="outline" data-testid="session-inspect" onClick={() => setInspecting(true)}>
+            {text.inspect.action}
+          </Button>
+        </div>
+      ) : null}
+      {inspecting ? <InspectDialog agentId={agentId} sessionId={sessionId} onClose={() => setInspecting(false)} /> : null}
+    </>
+  );
+}
+
+/** 사유를 입력하고 남의 대화를 1시간 동안 여는 창이다. 열리면 상세를 다시 읽어 내용을 그린다. */
+function InspectDialog({ agentId, sessionId, onClose }: { agentId: string; sessionId: string; onClose: () => void }) {
+  const t = useT();
+  const text = t.agents.sessions.inspect;
+  const tenant = useTenant();
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState("");
+  const open = useMutation({
+    mutationFn: () => inspectAgentSession(agentId, sessionId, reason.trim()),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: agentSessionKey(tenant, agentId, sessionId) });
+      onClose();
+    },
+  });
+  return (
+    <Modal open title={text.action} testId="inspect-dialog" closeTestId="inspect-dialog-close" onClose={() => (open.isPending ? undefined : onClose())}>
+      <form
+        className="flex flex-col gap-3 px-5 py-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          open.mutate();
+        }}
+      >
+        <Field label={text.reason} htmlFor="inspect-reason" hint={text.hint}>
+          <Textarea id="inspect-reason" data-testid="inspect-reason" className="font-sans text-sm" maxLength={INSPECT_REASON_MAX_CHARS} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        <ErrorMessage error={open.error} testId="inspect-error" />
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" disabled={open.isPending} onClick={onClose}>
+            {t.common.cancel}
+          </Button>
+          <Button type="submit" data-testid="inspect-submit" disabled={open.isPending || !reason.trim()}>
+            {open.isPending ? text.opening : text.submit}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

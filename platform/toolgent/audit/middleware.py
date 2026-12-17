@@ -75,8 +75,8 @@ UNAUDITED_PATHS = (
 # 아니라 경로 전체 모양을 본다. 접미사만 보면 이름이 `tools` 인 다른 리소스의 조회까지 걸린다.
 #
 # 호출자에 따라 남길지가 갈리는 읽기는 핸들러가 state 의 `audit_read` 로 알린다(`api/_common.py` 의
-# `audit_read`). 세션 파일 다운로드가 그렇다. 자기 세션 파일은 남기지 않고, 승인자로 부른 다운로드는
-# 남의 파일을 밖으로 낼 수 있어 남긴다.
+# `audit_read`). 세션 파일 다운로드가 그렇다. 자기 세션 파일은 남기지 않고, 허락으로 읽은 목록과
+# 다운로드는 남의 파일을 밖으로 낼 수 있어 남긴다.
 AUDITED_READ_PATHS = (
     re.compile(rf"^{re.escape(API_PREFIX)}/hub/[^/]+/tools$"),
     re.compile(rf"^{re.escape(API_PREFIX)}/agents/[^/]+/feedback/export$"),

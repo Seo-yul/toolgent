@@ -12,12 +12,14 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from fastapi import Request
 
 from tests.helpers.agent_runtime import deployed_agent
 from tests.helpers.agents import agent_env, create_agent, deploy_spec, template_for
 from tests.helpers.consts import AG, TENANT_HEADER
 from tests.helpers.http import api_client, detail_code, make_app
 from tests.helpers.runs import schedule_of, waiting_run_of
+from tests.helpers.runtime import drop_route, record_call, runtime_refusal
 from tests.helpers.telemetry import RUN, model_call, push_events, run_event
 from toolgent.services.runs.service import MAX_RUNNING
 from toolgent.store.agent_runs import ActsAs, AgentRun, RunCaller, new_run
@@ -339,6 +341,65 @@ def test_a_decision_the_runtime_refuses_moves_the_run_back(runs_client, fake_clu
     assert mongo["agent_runs"].find_one({"_id": run_id})["status"] == "waiting_approval"
 
 
+def test_input_from_an_approver_who_cannot_read_moves_no_run(runs_client, fake_clusters, mongo):
+    """남의 실행 세션에 글이 있는 거절을 보내면 실행을 옮기기 전에 403 이다. 대기 요청만 읽는다."""
+    agent = deployed_agent(runs_client, fake_clusters, mongo)
+    run = waiting_run_of(agent_id=agent.id, session_id="other", acts_as=ActsAs(sub="someone-else"))
+    mongo["agent_runs"].insert_one(run.to_doc())
+    reject = {"decisions": [{"type": "reject", "message": "다른 주소로 보내"}]}
+    r = runs_client.post(f"{agent.url}/sessions/other/decisions", json=reject)
+    assert detail_code(r) == (403, "not_session_owner")
+    assert not [c for c in agent.runtime.state.calls if c["path"].endswith("/decisions")]
+    assert mongo["agent_runs"].find_one({"_id": run.id})["status"] == "waiting_approval"
+
+
+def _nothing_waits(runtime) -> None:
+    """런타임이 세션에 기다리는 승인이 없다고 답하게 바꾼다. 세션이 닫힌 런타임처럼 대기 요청은
+    404 not_pending, 결정은 410 session_closed 다."""
+
+    async def pending(sid: str, request: Request):
+        record_call(runtime, request)
+        return runtime_refusal(404, "not_pending", "승인 대기 중인 세션이 아니다")
+
+    async def decisions(sid: str, request: Request):
+        record_call(runtime, request, body=await request.json())
+        return runtime_refusal(410, "session_closed", "세션이 닫혔다")
+
+    drop_route(runtime, "/sessions/{sid}/pending")
+    drop_route(runtime, "/sessions/{sid}/decisions")
+    runtime.get("/sessions/{sid}/pending")(pending)
+    runtime.post("/sessions/{sid}/decisions")(decisions)
+
+
+def test_a_closed_run_answers_run_closed_when_nothing_waits(runs_client, fake_clusters, mongo):
+    """마감에 거절된 실행의 세션은 런타임에서도 기다리지 않는다. 그래도 결정은 실행의 검사가 답하는
+    409 run_closed 다. 남의 실행이라도 입력 없는 결정이면 그 검사까지 간다."""
+    agent = deployed_agent(runs_client, fake_clusters, mongo)
+    _nothing_waits(agent.runtime)
+    run = waiting_run_of(agent_id=agent.id, acts_as=ActsAs(sub="someone-else"), status="refused")
+    mongo["agent_runs"].insert_one(run.to_doc())
+    approve = {"decisions": [{"type": "approve"}]}
+    r = runs_client.post(f"{agent.url}/sessions/s1/decisions", json=approve)
+    assert detail_code(r) == (409, "run_closed")
+    assert not [c for c in agent.runtime.state.calls if c["path"].endswith("/decisions")]
+    # 실행 세션이 아니면 기다리는 것이 없다는 런타임의 답이다
+    r = runs_client.post(f"{agent.url}/sessions/s2/decisions", json=approve)
+    assert detail_code(r) == (409, "not_pending")
+
+
+def test_a_waiting_run_whose_session_closed_is_refused(runs_client, fake_clusters, mongo):
+    """실행은 아직 기다리는데 런타임 세션이 닫혔으면 결정이 런타임까지 가고, 410 session_closed 로
+    실행이 refused(session_closed) 로 끝난다."""
+    agent = deployed_agent(runs_client, fake_clusters, mongo)
+    _nothing_waits(agent.runtime)
+    run_id = _waiting_run(mongo, agent.id)
+    approve = {"decisions": [{"type": "approve"}]}
+    r = runs_client.post(f"{agent.url}/sessions/s1/decisions", json=approve)
+    assert detail_code(r) == (410, "session_closed")
+    stored_run = mongo["agent_runs"].find_one({"_id": run_id})
+    assert (stored_run["status"], stored_run["reason"]) == ("refused", "session_closed")
+
+
 def test_a_decision_past_the_deadline_answers_run_closed_without_the_runtime(
     runs_client, fake_clusters, mongo
 ):
@@ -367,6 +428,8 @@ def test_the_approvers_inbox_lists_run_sessions_that_wait_with_their_deadline(
         "waiting_approval",
     )
     assert row["run"]["deadline"].endswith("Z") or "+00:00" in row["run"]["deadline"]
+    # 남의 세션이라 줄에 제목이 없다. 결정함은 실행과 마감만으로 보인다
+    assert (row["access"], row["title"]) == ("none", None)
     (call,) = [c for c in agent.runtime.state.calls if c["path"] == "/sessions"]
     assert call["params"]["runs"] == "only"
     # 더 기다리지 않는 실행의 세션은 받은 결정함에서 빠진다

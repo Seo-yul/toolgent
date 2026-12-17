@@ -164,6 +164,8 @@ export const shared = {
     rejectPlaceholder: "거부 사유 (선택)",
     submit: "결정 보내기",
     sent: "결정을 보냈습니다.",
+    /** 대화를 읽지 못하는 승인자의 카드 (P90). 승인과 거부만 보내고 사유나 고친 인자는 보내지 못한다. */
+    readersOnly: "대화를 읽을 수 있는 사람만 거부 사유를 입력하거나 인자를 수정할 수 있습니다.",
     /** 요청의 이유가 `outside` 일 때 (P43 4절). 아래 줄은 그 표시가 이 대화의 것임을 알린다. */
     outsideReason: "이 대화에 외부 내용이 들어와 승인이 필요합니다.",
     newChatHint: "새 대화는 외부 내용 없이 시작합니다.",
@@ -217,6 +219,8 @@ export const shared = {
     running: "실행 중",
     turnDone: (turn: number, tokens: number): string => `턴 ${turn} 완료 · 토큰 ${tokens}`,
     interrupted: "다시 승인이 필요합니다. 목록에서 세션을 다시 선택해 주세요.",
+    /** 다른 사람의 대화에 결정을 보낸 뒤 (P90). 재개 스트림은 결과 상태만 싣는다. */
+    afterDecision: "결정을 보냈습니다. 이어지는 대화는 대화한 사람만 볼 수 있습니다.",
     pending: "pending",
     tool: "Tool",
     /** 자동 실행이 기다리는 승인의 마감 (P41 7절). 승인자에게만 보이는 실행 줄이다. */

@@ -117,7 +117,7 @@ export function AgentDetailPage() {
   const canDeploy = hasScope(me, tenant, "agent:deploy");
   // 이벤트 목록은 다른 사람의 user_sub 를 보이므로 감사 읽기 권한이 있어야 탭이 선다 (P37 12절)
   const canAudit = hasScope(me, tenant, "audit:read");
-  // 평가 탭은 남의 대화를 읽는 승인자(agent:approve)의 것이다 (P45 7절). 되돌리기는 저장과 배포를 함께 하므로 agent:write 도 있어야 한다
+  // 평가 탭은 Agent 를 만드는 사람의 scope 인 agent:approve 가 있어야 선다 (P45 7절). 되돌리기는 저장과 배포를 함께 하므로 agent:write 도 있어야 한다
   const canApprove = hasScope(me, tenant, "agent:approve");
   const canWrite = hasScope(me, tenant, "agent:write");
   const navigate = useNavigate();

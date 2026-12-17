@@ -1,6 +1,6 @@
 """Agent 답변의 피드백 (P36 6절, D61).
 
-세션 소유자가 끝난 턴마다 좋아요·아쉬워요와 이유, 의견을 남기면 남의 전사를 읽을 수 있는 사람
+세션 소유자가 끝난 턴마다 좋아요·아쉬워요와 이유, 의견을 남기면 Agent 를 만드는 사람
 (`agent:approve`)이 그것을 모아 보고 평가 단계(P45)가 읽을 NDJSON 으로 내보낸다. 현재 상태는
 `store/agent_feedback.py` 에 턴마다 한 건이고, 만들기·고치기·거두기마다 `agent_events` 에
 `feedback` 이벤트 하나를 남긴다. 이벤트에는 사람과 의견을 싣지 않는다. 그래도 같은 목록의
@@ -43,6 +43,7 @@ from toolgent.services.telemetry.normalize import (
     SOURCE_PLATFORM,
     TURN_END,
     agent_event_fields,
+    event_session,
 )
 from toolgent.store.agent_events import MongoAgentEventStore
 from toolgent.store.agent_feedback import (
@@ -328,11 +329,9 @@ class AgentFeedbackService:
                 logger.warning("feedback hook skipped a %s event: %s", d.get("event"), e)
 
     async def _apply_runtime_event(self, doc: dict[str, Any]) -> None:
-        tenant, agent_id, session_id = (
-            _text(doc.get(key)) for key in ("tenant", "instance_id", "session_id")
-        )
-        if not (tenant and agent_id and session_id):
+        if (place := event_session(doc)) is None:
             return
+        tenant, agent_id, session_id = place
         if doc.get("event") == SESSION_DELETED:
             await self.store.delete_session(tenant, agent_id, session_id)
         elif doc.get("event") == TURN_END and (replaced := _replaced_turn(doc)):

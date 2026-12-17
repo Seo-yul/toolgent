@@ -2,8 +2,10 @@
 
 세션은 그 세션을 연 호출자의 `sub` 가 소유하고 `agent:approve` scope 가 있으면 승인자다. 소유자는
 런타임의 세션 한 줄(`user_sub`)에서 읽고(`owner_of`), 부른 사람의 읽기 자격은
-`services/session_readers.py` 가 그 소유자로 정한다(P90 5.1절). 런타임 오류 본문
-`{code, message, ...}` 는 플랫폼 형식 `{code, detail, ...}` 로 올린다.
+`services/session_readers.py` 가 그 소유자로 정한다(P90 5.1절). 내용은 소유자와 허락으로 읽는
+사람(`readable_session`)에게 가고, 허락으로 읽은 읽기는 감사에 남는다(`read_by_grant`). 승인자는
+그 밖에 메타데이터만 받는다. 소유자가 아닌 결정자의 결정 응답은 줄인 스트림이다(`reduced_sse`,
+P90 5.5절). 런타임 오류 본문 `{code, message, ...}` 는 플랫폼 형식 `{code, detail, ...}` 로 올린다.
 
 런타임 능력에 기대는 라우트는 두 겹으로 가른다. 먼저 이 에이전트의 기록
 (`status.runtime.features`, 스냅숏 이미지의 init 이 알린 이름)에 그 이름이 없으면 런타임을
@@ -21,29 +23,57 @@ Rolling 이어도 보낸다. 깨운 Agent 가 레플리카를 모두 띄우기 �
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import HTTPException, Request
 from starlette.responses import Response
 
-from toolgent.api._common import error, or_404
+from toolgent.api._common import audit_read, error, or_404
 from toolgent.api._download import download_response
 from toolgent.api._sse import ClosingStreamingResponse
+from toolgent.api.auth import display_name
 from toolgent.auth.principal import Principal
-from toolgent.errors import ForwardedError
+from toolgent.errors import ForwardedError, detail_of
 from toolgent.services.agent_features import ATTACHMENTS, RUNTIME_FEATURE_MISSING, RUNTIME_ROLLING
-from toolgent.services.agent_runtime import ProxyResponse, read_json
+from toolgent.services.agent_runtime import (
+    ProxyResponse,
+    read_json,
+    sse_block,
+    sse_blocks,
+    sse_message,
+)
 from toolgent.services.agent_status import READY_PHASE
 from toolgent.services.agents import AgentService
 from toolgent.services.approval_choices import ApprovalChoiceService
 from toolgent.services.chat_uploads import ChatUploadService
 from toolgent.services.runs.service import RunService
-from toolgent.services.session_readers import APPROVE_SCOPE, SessionReaders
+from toolgent.services.session_readers import (
+    APPROVE_SCOPE,
+    BY_SHARE,
+    SessionReaders,
+    SessionStanding,
+)
 from toolgent.services.turn_person import TurnDelegation
 from toolgent.store.agents import Agent, MongoAgentStore
 
 # FastAPI 가 모르는 경로와 메서드에 내는 상태다. 본문은 `{"detail": "Not Found"}` 꼴이다
 ROUTE_MISSING_STATUSES: frozenset[int] = frozenset({404, 405})
+NOT_SESSION_OWNER = "not_session_owner"
+# 세션 한 줄의 칸 가운데 내용인 것이다(P90 5.1절). 첫 메시지의 첫 줄이거나 소유자가 지은 이름이다
+ROW_CONTENT: frozenset[str] = frozenset({"title"})
+# 읽지 못하는 승인자가 받는 세션 상세의 칸이다(P90 5.2절). 나머지 칸(메시지 요약, 전사, 앞으로
+# 생길 칸)은 내용일 수 있어 버린다
+DETAIL_METADATA: tuple[str, ...] = ("pending", "poll_seconds")
+# 소유자가 아닌 결정자가 받는 결정 스트림의 이벤트와 그 칸이다(P90 5.5절). None 은 통째로다.
+# 여기 없는 이벤트와 칸은 버린다. 그래서 새 이벤트 이름은 정해 두기 전까지 나가지 않는다
+REDUCED_EVENTS: dict[str, frozenset[str] | None] = {
+    "interrupt": None,
+    "done": frozenset({"session_id", "turn", "turn_id", "trace_id", "usage", "tool_calls"}),
+    "error": frozenset({"session_id", "turn_id", "trace_id", "code"}),
+}
+# 런타임 오류를 줄일 때 남기는 칸이다. 스트림이 시작되기 전의 거절이다
+REDUCED_ERROR_KEYS: tuple[str, ...] = ("code", "detail")
 
 
 def get_turns(request: Request) -> TurnDelegation:
@@ -104,13 +134,15 @@ def owner_of(body: Any) -> str | None:
     return owner if isinstance(owner, str) and owner else None
 
 
+def not_session_owner(detail: str = "session belongs to another user") -> HTTPException:
+    return error(403, NOT_SESSION_OWNER, detail)
+
+
 def check_owner(body: Any, user_sub: str, approver: bool) -> None:
-    """런타임 응답에 세션 소유자가 있으면 소유자 또는 approver 만 본다."""
-    if approver:
-        return
-    owner = _row_owner(body)
-    if owner is not None and owner != user_sub:
-        raise error(403, "not_session_owner", "session belongs to another user")
+    """런타임 응답의 세션 소유자이거나 approver 만 본다. 소유자를 대지 않으면 approver 만
+    본다(P90 5.1절)."""
+    if not approver and _row_owner(body) != user_sub:
+        raise not_session_owner()
 
 
 async def session_owner_sub(
@@ -126,6 +158,25 @@ async def session_owner_sub(
     return owner_of(body)
 
 
+async def runtime_session(
+    service: AgentService,
+    doc: Agent,
+    session_id: str,
+    user: Principal,
+    *,
+    approver: bool,
+    view: str | None = None,
+) -> Any:
+    """런타임 세션 상세다. 런타임의 오류는 그대로 올린다. 플랫폼의 길에서는 런타임이 소유자를 보지
+    않으므로 누가 읽는지는 부르는 쪽이 정한다(`owned_session`, `readable_session`). view 는 진행 중
+    턴을 따라가는 가벼운 읽기(`progress`, P78 2절)다."""
+    st, body = await service.proxy.session(
+        doc, session_id, user_sub=user.sub, approver=approver, view=view
+    )
+    expect_status(st, body)
+    return body
+
+
 async def owned_session(
     service: AgentService,
     doc: Agent,
@@ -135,15 +186,63 @@ async def owned_session(
     approver: bool,
     view: str | None = None,
 ) -> Any:
-    """런타임 세션 상세다. 소유자이거나 approver 일 때만 돌려주고 런타임의 오류는 그대로 올린다.
-    approver 면 승인자 헤더를 실어 남의 세션도 읽는다. view 는 진행 중 턴을 따라가는 가벼운
-    읽기(`progress`, P78 2절)다."""
-    st, body = await service.proxy.session(
-        doc, session_id, user_sub=user.sub, approver=approver, view=view
-    )
-    expect_status(st, body)
+    """런타임 세션 상세다. 소유자이거나 approver 일 때만 돌려준다. 내용을 가리지 않으므로 소유자만
+    부르는 라우트(평가, 미리 보기 세션)가 쓴다."""
+    body = await runtime_session(service, doc, session_id, user, approver=approver, view=view)
     check_owner(body, user.sub, approver)
     return body
+
+
+async def readable_session(
+    service: AgentService,
+    readers: SessionReaders,
+    doc: Agent,
+    session_id: str,
+    user: Principal,
+    *,
+    view: str | None = None,
+) -> tuple[Any, SessionStanding]:
+    """런타임 세션 상세와 부른 사람의 자격이다(P90 5.1절). 소유자, 허락으로 읽는 사람, approver 만
+    받고 나머지는 403 not_session_owner 다. 자격이 `none` 인 approver 에게 내용을 주지 않는 것은
+    부르는 쪽의 일이다(`session_metadata`)."""
+    approver = is_approver(user, doc.tenant)
+    body = await runtime_session(service, doc, session_id, user, approver=approver, view=view)
+    standing = await readers.standing(doc, session_id, owner_of(body), user)
+    if not (standing.reads or approver):
+        raise not_session_owner()
+    return body, standing
+
+
+def session_metadata(body: Any) -> dict[str, Any]:
+    """읽지 못하는 approver 가 받는 세션 상세다(P90 5.2절). 세션 한 줄에서 내용(`ROW_CONTENT`)을
+    빼고, 그 밖의 칸은 `DETAIL_METADATA` 만 둔다. 세션 한 줄이 객체가 아니면 빈 줄이다."""
+    if not isinstance(body, dict):
+        return {"session": {}}
+    row = body["session"] if isinstance(body.get("session"), dict) else {}
+    out = {k: body[k] for k in DETAIL_METADATA if k in body}
+    return {"session": {k: v for k, v in row.items() if k not in ROW_CONTENT}, **out}
+
+
+async def read_by_grant(
+    request: Request,
+    readers: SessionReaders,
+    doc: Agent,
+    session_id: str,
+    standing: SessionStanding,
+    user: Principal,
+    *,
+    name_session: bool = False,
+) -> None:
+    """허락으로 읽은 읽기를 감사에 남기고, 공유로 읽었으면 그 공유에 읽은 사람을 남긴다(P90 5.3절·
+    5.7절). 소유자의 읽기에는 아무것도 하지 않는다. 경로에 세션이 없는 읽기(트레이스)는
+    name_session 으로 감사 행의 resource_id 를 그 세션으로 둔다."""
+    if not standing.by_grant:
+        return
+    audit_read(request, resource_id=session_id if name_session else None)
+    if standing.access == BY_SHARE:
+        await readers.note_read(
+            doc, session_id, reader_sub=user.sub, reader_name=display_name(user) or ""
+        )
 
 
 def require_runtime_feature(doc: Agent, name: str) -> None:
@@ -275,10 +374,56 @@ async def proxied_sse(
     `ClosingStreamingResponse` 가 본문을 바로 닫아 런타임 연결과 터널이 함께 닫힌다."""
     if proxied.status >= 400:
         raise await stream_error(proxied, feature=feature)
+    return _sse_response(proxied, proxied.body)
+
+
+async def reduced_sse(proxied: ProxyResponse) -> ClosingStreamingResponse:
+    """소유자가 아닌 결정자가 받는 결정 응답이다(P90 5.5절). 스트림은 `REDUCED_EVENTS` 의 이벤트와
+    칸만 남기고, keepalive 주석은 그대로 넘겨 긴 턴이 끊기지 않게 한다. 헤더는 그대로다. 스트림이
+    시작되기 전의 거절은 `code` 와 `detail` 만 남긴다."""
+    if proxied.status >= 400:
+        raise reduced_refusal(await stream_error(proxied))
+    return _sse_response(proxied, _reduced_body(proxied))
+
+
+def reduced_refusal(refusal: HTTPException) -> HTTPException:
+    """런타임 거절을 `REDUCED_ERROR_KEYS` 만 남긴 것으로 바꾼다. 헤더(Retry-After)는 그대로다."""
+    detail = detail_of(refusal)
+    kept = {k: detail[k] for k in REDUCED_ERROR_KEYS if k in detail}
+    return ForwardedError(refusal.status_code, kept, headers=refusal.headers)
+
+
+def reduced_event(event: str, data: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """줄인 스트림이 넘기는 이벤트 하나다. 넘기지 않는 이벤트는 None 이다."""
+    if event not in REDUCED_EVENTS:
+        return None
+    keys = REDUCED_EVENTS[event]
+    return event, data if keys is None else {k: v for k, v in data.items() if k in keys}
+
+
+async def _reduced_body(proxied: ProxyResponse) -> AsyncIterator[str]:
+    """런타임 SSE 를 블록마다 줄인다. 응답이 끝나거나 클라이언트가 떠나면 런타임 본문을 닫는다."""
+    try:
+        async for block in sse_blocks(proxied):
+            if _is_comment(block):
+                yield f"{block}\n\n"
+            elif (parsed := sse_block(block)) and (kept := reduced_event(*parsed)) is not None:
+                yield sse_message(*kept)
+    finally:
+        await proxied.body.aclose()
+
+
+def _is_comment(block: str) -> bool:
+    """SSE 주석 블록(`: keepalive`)인가. 줄이 모두 `:` 로 시작한다."""
+    lines = [line for line in block.splitlines() if line]
+    return bool(lines) and all(line.startswith(":") for line in lines)
+
+
+def _sse_response(proxied: ProxyResponse, body: AsyncIterator[Any]) -> ClosingStreamingResponse:
     headers = dict(proxied.headers)
     media_type = headers.pop("content-type", None)
     return ClosingStreamingResponse(
-        proxied.body, status_code=proxied.status, media_type=media_type, headers=headers
+        body, status_code=proxied.status, media_type=media_type, headers=headers
     )
 
 

@@ -3,7 +3,7 @@
  * 대본으로 스트림을 짓는다. 세션 색인은 재배포 경고(agents.ts)와 세션 파일·피드백 목도 읽는다.
  */
 import { DETACHED_TURN_HEADER, SESSION_ID_HEADER, TURN_ID_HEADER } from "@/api/agentChat";
-import type { AgentDecision, AgentPending, AgentSession, AgentSessionDetail, AgentSessionMessage, AssistantTranscriptItem } from "@/api/types";
+import type { AgentDecision, AgentPending, AgentSession, AgentSessionDetail, AgentSessionInspection, AgentSessionMessage, AgentSessionShare, AssistantTranscriptItem, SessionAccess } from "@/api/types";
 import type { DoneEvent, ErrorEvent } from "@/lib/chatStream";
 import { titleFromMessage } from "@/lib/sessionTitle";
 
@@ -19,17 +19,56 @@ export const agentPendingFixture: AgentPending = {
   review_configs: [{ action_name: "Divide", allowed_decisions: ["approve", "edit", "reject", "respond"] }],
 };
 
+/**
+ * 목이 세션을 읽는 사람이다. 기본 /me(meAdmin)의 sub 이고, 이 sub 의 세션만 내용이 온다 (P90). 남의 세션은 대화한 사람의 공유나
+ * 이 사람의 열람(`agentSessionState.shares`·`inspections`)이 열려 있을 때만 내용이 온다.
+ */
+export const SESSION_CALLER = "header-admin";
+
 function sessionFixtures(): AgentSession[] {
   return [
     // 색인 행의 usage 에는 total_tokens 가 없다. 합은 화면이 더한다 (lib/usage.tokensOf). 제목은 첫 메시지 첫 줄이고
-    // s-3 은 제목이 없는 P36 앞 세션이다
-    { session_id: "s-1", user_sub: "header-admin", title: "환불 기한 문의", created_at: NOW, last_turn_at: NOW, turns: 3, usage: { input_tokens: 1200, output_tokens: 300 }, status: "active" },
-    { session_id: "s-2", user_sub: "dev@example.com", title: "8 나누기 2 는?", created_at: NOW, last_turn_at: NOW, turns: 1, usage: { input_tokens: 400, output_tokens: 80 }, status: "pending", pending_since: NOW },
-    { session_id: "s-3", user_sub: "header-admin", created_at: NOW, last_turn_at: NOW, turns: 6, usage: { input_tokens: 5000, output_tokens: 900 }, status: "closed" },
+    // s-3 은 제목이 없는 P36 앞 세션이다. s-4 는 다른 사람의 대화라 내용이 오지 않는다
+    { session_id: "s-1", user_sub: SESSION_CALLER, title: "환불 기한 문의", created_at: NOW, last_turn_at: NOW, turns: 3, usage: { input_tokens: 1200, output_tokens: 300 }, status: "active" },
+    { session_id: "s-2", user_sub: SESSION_CALLER, title: "8 나누기 2 는?", created_at: NOW, last_turn_at: NOW, turns: 1, usage: { input_tokens: 400, output_tokens: 80 }, status: "pending", pending_since: NOW },
+    { session_id: "s-3", user_sub: SESSION_CALLER, created_at: NOW, last_turn_at: NOW, turns: 6, usage: { input_tokens: 5000, output_tokens: 900 }, status: "closed" },
   ];
 }
 
-export const agentSessionState: { items: AgentSession[]; pending: Record<string, AgentPending> } = { items: sessionFixtures(), pending: { "s-2": agentPendingFixture } };
+/** 다른 사람(dev@example.com)의 대화 하나다. 피드백 탭과 실행 기록이 남의 대화를 여는 테스트가 색인에 넣는다. */
+export function othersSession(over: Partial<AgentSession> = {}): AgentSession {
+  return { session_id: "s-4", user_sub: "dev@example.com", title: "고객 메일을 요약해 줘", created_at: NOW, last_turn_at: NOW, turns: 2, usage: { input_tokens: 700, output_tokens: 90 }, status: "active", ...over };
+}
+
+export const agentSessionState: {
+  items: AgentSession[];
+  pending: Record<string, AgentPending>;
+  /** 세션마다 대화한 사람이 연 공유다. */
+  shares: Record<string, AgentSessionShare>;
+  /** 세션마다 사유를 입력하고 연 열람이다. */
+  inspections: Record<string, AgentSessionInspection[]>;
+} = { items: sessionFixtures(), pending: { "s-2": agentPendingFixture }, shares: {}, inspections: {} };
+
+/** 공유가 지금 열려 있는가. */
+function openUntil(expiresAt: string | undefined): boolean {
+  return Boolean(expiresAt && new Date(expiresAt).getTime() > Date.now());
+}
+
+/** 목의 읽는 사람이 그 세션에서 갖는 자격과 그 허락으로 읽을 수 있는 끝이다. 서버의 SessionReaders 와 같은 규칙이다. */
+export function accessOf(s: AgentSession): { access: SessionAccess; until: string | null } {
+  if (s.user_sub === SESSION_CALLER) return { access: "own", until: null };
+  const share = agentSessionState.shares[s.session_id];
+  if (share && openUntil(share.expires_at)) return { access: "shared", until: share.expires_at };
+  const mine = (agentSessionState.inspections[s.session_id] ?? []).filter((g) => g.reader_sub === SESSION_CALLER && openUntil(g.expires_at));
+  if (mine.length) return { access: "inspect", until: mine[mine.length - 1].expires_at };
+  return { access: "none", until: null };
+}
+
+/** 목록과 상세의 세션 한 줄이다. 읽지 못하는 줄은 제목이 없다. */
+export function sessionRowFor(s: AgentSession): AgentSession {
+  const { access, until } = accessOf(s);
+  return { ...s, access, ...(until ? { access_until: until } : {}), ...(access === "none" ? { title: null } : {}) };
+}
 
 /** 세션 파일·피드백 목도 이것으로 세션을 찾는다. 없으면 런타임처럼 404 session_not_found 다. */
 export const agentSessionStore = docStore(agentSessionState, "session", { key: "session_id", code: "session_not_found" });
@@ -67,7 +106,19 @@ export function sessionDetailOf(s: AgentSession, pending: AgentPending | undefin
     ...(pending ? [] : [{ kind: "assistant", text: answer, streaming: false }, { kind: "done", usage: tokenUsage(90, 16), turn: 1, tool_calls: 1, turn_id: makeTurnId(s.session_id, 1) }]),
   ];
   const messages = s.status === "closed" ? [] : pending ? asked : [...asked, ...answered];
-  return { session: s, messages, pending: Boolean(pending), transcript: { items, limit: 500 } };
+  const row = sessionRowFor(s);
+  // 대화를 읽지 못하는 승인자에게는 내용 없이 한 줄과 보류 여부만 온다 (P90)
+  if (row.access === "none") return { session: row, messages: [], pending: Boolean(pending), share: null, inspections: [] };
+  const own = row.access === "own";
+  const share = agentSessionState.shares[s.session_id];
+  return {
+    session: row,
+    messages,
+    pending: Boolean(pending),
+    transcript: { items, limit: 500 },
+    share: own && share && openUntil(share.expires_at) ? share : null,
+    inspections: own ? (agentSessionState.inspections[s.session_id] ?? []) : [],
+  };
 }
 
 // -- SSE ---------------------------------------------------------------------------------------
@@ -98,6 +149,8 @@ export function turnInProgress(sessionId: string): boolean {
 export function resetAgentSessionState(): void {
   agentSessionState.items = sessionFixtures();
   agentSessionState.pending = { "s-2": agentPendingFixture };
+  agentSessionState.shares = {};
+  agentSessionState.inspections = {};
   runningTurns.clear();
 }
 
@@ -266,6 +319,22 @@ export function withReceived(events: SseEvent[], body: { message: string; attach
     const { session_id, turn, turn_id, usage, tool_calls, text } = ev.data as DoneEvent;
     return { ...ev, data: { ...ATTACHMENTS_FIXTURE.events.done, session_id, turn, turn_id, usage, tool_calls, text, attachments_received: sent } };
   });
+}
+
+/** 대화한 사람이 아닌 사람에게 가는 재개 스트림의 이벤트와 done 의 칸이다. 서버가 나머지를 뺀다 (P90). */
+const REDUCED_EVENTS = new Set(["interrupt", "done", "error"]);
+const REDUCED_DONE_FIELDS = ["session_id", "turn", "turn_id", "trace_id", "usage", "tool_calls"];
+
+/** 재개 스트림을 결과 상태로 줄인다. `interrupt` 는 그대로, `done` 은 위의 칸만, `error` 는 id 와 code 만 남는다. */
+export function reducedStream(events: SseEvent[]): SseEvent[] {
+  return events
+    .filter((ev) => REDUCED_EVENTS.has(ev.event))
+    .map((ev) => {
+      if (ev.event === "interrupt") return ev;
+      const data = ev.data as Record<string, unknown>;
+      const keep = ev.event === "done" ? REDUCED_DONE_FIELDS : ["session_id", "turn", "turn_id", "trace_id", "code"];
+      return { ...ev, data: Object.fromEntries(Object.entries(data).filter(([k]) => keep.includes(k))) };
+    });
 }
 
 export function decisionScript(sessionId: string, decisions: AgentDecision[], turn: number): SseEvent[] {

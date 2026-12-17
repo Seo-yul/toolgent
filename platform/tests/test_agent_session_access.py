@@ -9,7 +9,7 @@
 가짜 런타임의 `s1` 은 header 의 세션이고 `other` 는 `someone-else` 의 세션이다. 허락에 적는 소유자를
 런타임의 세션 한 줄에서 읽는 것, 소유자만 공유를 여는 것, 잠든 Agent 에서도 공유를 끝내는 것, 사유
 없이는 열지 못하는 것, 세션과 Agent 를 지우면 허락이 사라지는 것을 든다. 읽기 라우트가 내용을
-누구에게 주는지는 여기서 보지 않는다. 자격은 답에 붙는 값(`access`)으로만 본다.
+누구에게 주는지는 `test_session_readers_routes.py` 가 본다.
 """
 
 from __future__ import annotations
@@ -237,13 +237,45 @@ def test_a_grant_opens_only_in_its_own_tenant(client, doc, clock):
 def test_access_of_answers_for_every_row_of_a_list(client, readers, doc, clock):
     _share(client, doc, "s1", "alice")
     owners = {"s1": "alice", "s2": "dev", "s3": None, "s4": "bob"}
-    assert in_app(client, readers.access_of, doc, owners, DEV) == {
-        "s1": BY_SHARE,
-        "s2": OWN,
-        "s3": NO_ACCESS,
-        "s4": NO_ACCESS,
+    standings = in_app(client, readers.access_of, doc, owners, DEV)
+    assert {sid: (s.access, s.until) for sid, s in standings.items()} == {
+        "s1": (BY_SHARE, T0 + SHARE_LIFETIME),
+        "s2": (OWN, None),
+        "s3": (NO_ACCESS, None),
+        "s4": (NO_ACCESS, None),
     }
     assert in_app(client, readers.access_of, doc, {}, DEV) == {}
+
+
+def test_a_reader_by_grant_reads_until_the_end_of_that_grant(client, readers, doc, clock):
+    """허락으로 읽는 사람의 자격에는 그 허락의 끝이 실린다. 열람이 여럿 열려 있으면 가장 늦게
+    끝나는 것이다. 소유자와 읽지 못하는 사람에게는 끝이 없다."""
+    _inspect(client, doc, "s2", "alice", CAROL)
+    clock.forward(timedelta(minutes=10))
+    _inspect(client, doc, "s2", "alice", CAROL)
+    standing = in_app(client, readers.standing, doc, "s2", "alice", CAROL)
+    assert (standing.access, standing.until) == (
+        BY_INSPECTION,
+        T0 + timedelta(minutes=10) + INSPECT_LIFETIME,
+    )
+    assert in_app(client, readers.standing, doc, "s2", "alice", ALICE).until is None
+    assert in_app(client, readers.standing, doc, "s2", "alice", DEV).until is None
+
+
+def test_a_grant_alone_names_its_reader_without_the_runtime(client, readers, doc, clock):
+    """세션 파일처럼 런타임에 소유자를 묻지 않는 읽기는 허락에 적힌 소유자로 자격을 정한다.
+    소유자 자신과 허락이 없는 사람은 `none` 이다. 끝난 허락은 쓰지 않는다."""
+    assert in_app(client, readers.granted_standing, doc, "s1", DEV).access == NO_ACCESS
+    _share(client, doc, "s1", "alice")
+    assert in_app(client, readers.granted_standing, doc, "s1", DEV).access == BY_SHARE
+    assert in_app(client, readers.granted_standing, doc, "s1", ALICE).access == NO_ACCESS
+    assert in_app(client, readers.granted_standing, doc, "s1", VIEWER).access == NO_ACCESS
+    _inspect(client, doc, "s2", "alice", CAROL)
+    assert in_app(client, readers.granted_standing, doc, "s2", CAROL).access == BY_INSPECTION
+    assert in_app(client, readers.granted_standing, doc, "s2", DEV).access == NO_ACCESS
+    clock.forward(SHARE_LIFETIME)
+    assert in_app(client, readers.granted_standing, doc, "s1", DEV).access == NO_ACCESS
+    assert in_app(client, readers.granted_standing, doc, "s2", CAROL).access == NO_ACCESS
 
 
 def test_a_reader_is_noted_once_and_only_on_an_open_share(client, readers, doc, mongo, clock):
@@ -290,8 +322,8 @@ def _ownerless_sessions(runtime) -> None:
 
 def test_the_owner_shares_a_session_and_ends_the_share(client, agent, mongo):
     """소유자가 공유를 열면 7일이고 세션 상세에 그 공유가 붙는다. 소유자는 런타임의 가벼운 읽기로
-    묻고 승인자 헤더를 싣지 않는다. 다시 열면 같은 줄의 끝만 늦춘다. 끝내면 사라지고 다시 끝내도
-    204 다. 모두 감사에 남는다."""
+    묻고 승인자 헤더를 싣지 않는다. 다시 열면 같은 줄의 끝만 늦춘다. 끝내면 사라지고, 끝낼 공유가
+    없으면 404 다. 모두 감사에 남는다."""
     mongo["audit_events"].delete_many({})
     r = client.put(_session_url(agent, "s1", "/share"))
     assert r.status_code == 200, r.text
@@ -318,19 +350,20 @@ def test_the_owner_shares_a_session_and_ends_the_share(client, agent, mongo):
 
     assert client.delete(_session_url(agent, "s1", "/share")).status_code == 204
     assert client.get(_session_url(agent, "s1")).json()["share"] is None
-    assert client.delete(_session_url(agent, "s1", "/share")).status_code == 204
-    actions = [e["action"] for e in mongo["audit_events"].find({}).sort("ts", 1)]
-    assert actions == [
-        "share_agent_session",
-        "share_agent_session",
-        "end_agent_session_share",
-        "end_agent_session_share",
+    assert detail_code(client.delete(_session_url(agent, "s1", "/share"))) == (404, "not_found")
+    rows = [(e["action"], e["result"]) for e in mongo["audit_events"].find({}).sort("ts", 1)]
+    assert rows[:3] == [
+        ("share_agent_session", "ok"),
+        ("share_agent_session", "ok"),
+        ("end_agent_session_share", "ok"),
     ]
+    # 끝내지 못한 끝내기는 오류 행으로 남는다
+    assert rows[3][1] == "error" and rows[3][0].endswith("/sessions/s1/share")
 
 
 def test_only_the_owner_opens_and_ends_a_share(client, agent, mongo):
     """남의 세션은 `agent:approve` 가 있어도 공유하지 못한다. 소유자는 요청이 아니라 런타임의 세션
-    한 줄에서 온다. 남의 공유를 끝내려 하면 204 이고 공유는 그대로다."""
+    한 줄에서 온다. 남의 공유를 끝내려 하면 없는 공유와 같이 404 이고 공유는 그대로다."""
     assert detail_code(client.put(_session_url(agent, "other", "/share"))) == (
         403,
         "not_session_owner",
@@ -344,7 +377,7 @@ def test_only_the_owner_opens_and_ends_a_share(client, agent, mongo):
         "other",
         "default",
     )
-    assert client.delete(_session_url(agent, "other", "/share")).status_code == 204
+    assert detail_code(client.delete(_session_url(agent, "other", "/share"))) == (404, "not_found")
     assert len(_rows(mongo)) == 1
 
     assert detail_code(client.put(_session_url(agent, "missing", "/share"))) == (
@@ -373,18 +406,24 @@ def test_lists_and_details_carry_the_callers_access(client, agent):
         assert client.put(_session_url(agent, "other", "/share")).status_code == 200
 
     listed = client.get(f"{agent.url}/sessions", params={"all_users": True}).json()["sessions"]
-    assert {s["session_id"]: s["access"] for s in listed} == {
+    by_id = {s["session_id"]: s for s in listed}
+    assert {sid: s["access"] for sid, s in by_id.items()} == {
         "s1": OWN,
         "other": BY_SHARE,
         "s3": NO_ACCESS,
     }
-    with as_principal(client, "dev", rbac.DEVELOPER):
+    # 읽지 못하는 세션의 줄에는 제목이 없고, 허락으로 읽는 줄에는 그 허락의 끝이 있다
+    assert by_id["s3"]["title"] is None and by_id["other"]["title"] == "환불 문의"
+    assert by_id["s1"]["access_until"] is None and by_id["other"]["access_until"]
+    with as_principal(client, "dev", rbac.DEVELOPER, name="개발자"):
         detail = client.get(_session_url(agent, "other")).json()
     assert detail["session"]["access"] == BY_SHARE
+    assert detail["session"]["access_until"] == by_id["other"]["access_until"]
     assert (detail["share"], detail["inspections"]) == (None, [])
     with as_principal(client, "someone-else", rbac.VIEWER):
         detail = client.get(_session_url(agent, "other")).json()
-    assert detail["session"]["access"] == OWN and detail["share"]["read_by"] == []
+    assert detail["session"]["access"] == OWN and detail["session"]["access_until"] is None
+    assert [(r["sub"], r["name"]) for r in detail["share"]["read_by"]] == [("dev", "개발자")]
 
 
 def test_a_sleeping_agent_refuses_a_new_share_and_lets_one_end(client, fake_clusters, mongo):
@@ -418,9 +457,9 @@ def test_an_admin_opens_another_persons_session_with_a_reason(client, agent, mon
     assert _span(opened) == INSPECT_LIFETIME
     [row] = _rows(mongo)
     assert (row["kind"], row["owner_sub"]) == ("inspect", "someone-else")
-    [event] = list(mongo["audit_events"].find({}))
-    assert event["action"] == "inspect_agent_session"
-    assert event["path_params"] == {"agent_id": agent.id, "session_id": "other"}
+    opening, reading = mongo["audit_events"].find({}).sort("ts", 1)
+    assert (opening["action"], reading["action"]) == ("inspect_agent_session", "get_agent_session")
+    assert opening["path_params"] == {"agent_id": agent.id, "session_id": "other"}
 
     with as_principal(client, "someone-else", rbac.VIEWER):
         detail = client.get(_session_url(agent, "other")).json()

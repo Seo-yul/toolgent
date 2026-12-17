@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { TestApp } from "@/App";
 
-import { HttpResponse, agentDraftFixture, agentState, http, lastRequest, meViewer, runsState, server } from "./msw";
+import { HttpResponse, agentDraftFixture, agentSessionState, agentState, http, lastRequest, meViewer, othersSession, runsState, server } from "./msw";
 
 const TAB = "/agents/ag-support?tab=runs";
 
@@ -110,8 +110,9 @@ describe("자동 실행 탭", () => {
     expect(await screen.findByTestId("run-run-5-status")).toHaveTextContent("시작 중");
   });
 
-  it("승인자는 모든 실행의 대화를 보고 멈추며, 대화는 세션 탭의 상세로 연다", async () => {
+  it("승인자는 모든 실행을 멈추고 그 대화를 세션 탭의 상세로 열되, 다른 사람의 대화는 내용 없이 연다", async () => {
     const user = userEvent.setup();
+    agentSessionState.items.push(othersSession({ session_id: "s-run-2" }));
     render(<TestApp initialPath={TAB} />);
     const link = await screen.findByTestId("run-run-2-conversation");
     expect(screen.getByTestId("run-run-1-conversation")).toBeInTheDocument();
@@ -121,6 +122,9 @@ describe("자동 실행 탭", () => {
     await waitFor(() => expect(lastRequest("POST", "/agents/ag-support/runs/run-2/cancel")).toBeDefined());
     await user.click(link);
     expect(await screen.findByTestId("session-detail")).toHaveTextContent("s-run-2");
+    // 대화한 사람만 내용을 본다 (P90)
+    expect(await screen.findByTestId("session-not-readable")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-messages")).not.toBeInTheDocument();
   });
 
   it("묶인 사람은 자기 실행의 대화만 보고, 쓰기 권한이 없으면 고치는 단추가 없다", async () => {

@@ -523,6 +523,8 @@ class AgentSessionRow(BaseModel):
     # 소유자, `shared` 는 소유자의 공유로, `inspect` 는 사유를 적은 열람으로 읽는 사람, `none` 은
     # 읽지 못하는 사람이다
     access: SessionAccess | None = None
+    # `shared` 나 `inspect` 로 읽는 사람이 그 허락으로 읽을 수 있는 끝이다. 다른 자격에는 없다
+    access_until: UtcDatetime | None = None
 
 
 class ShareReaderOut(BaseModel):

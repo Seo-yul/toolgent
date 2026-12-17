@@ -132,7 +132,7 @@ from toolgent.services.telemetry.ingest import CONCURRENCY as INGEST_CONCURRENCY
 from toolgent.services.telemetry.ingest import TelemetryIngest
 from toolgent.services.telemetry.otlp_export import OtlpExport
 from toolgent.services.telemetry.traces import AgentTraces
-from toolgent.services.telemetry.writer import TelemetryWriter
+from toolgent.services.telemetry.writer import TelemetryWriter, joined_hooks
 from toolgent.services.tenancy import TenancyService
 from toolgent.services.tool_effects import ToolEffectLoader
 from toolgent.services.turn_grants import TurnGrantService
@@ -1152,7 +1152,9 @@ def build_services(
     telemetry_writer = TelemetryWriter(
         stores.agent_events,
         usage_ledger,
-        on_events=agent_feedback_service.apply_runtime_events,
+        on_events=joined_hooks(
+            agent_feedback_service.apply_runtime_events, session_readers.apply_runtime_events
+        ),
         otlp=otlp_export.offer,
     )
     audit_collector = AuditCollector(

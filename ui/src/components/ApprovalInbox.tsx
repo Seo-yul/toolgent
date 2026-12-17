@@ -2,6 +2,10 @@
  * 승인함. pending 세션 목록에서 세션을 고르면 `GET /pending` 의 요청을 승인 카드로 보이고, 결정을 보내면 재개
  * 스트림을 그 자리에 이어 보인다. 결정 권한은 세션 소유자(sub 일치) 또는 agent:approve scope 다.
  *
+ * 다른 사람의 대화는 그 내용을 읽을 수 있을 때(공유나 사유를 입력한 열람, 줄의 `access`)만 사유나 고친 인자를 보낸다. 읽지
+ * 못하면 카드는 승인과 거부만 세운다(P90). 대화한 사람이 아닌 사람에게 서버는 재개 스트림을 결과 상태(`interrupt`·`done`·`error`)
+ * 로 줄여 보내므로, 결과 자리는 그 상태와 이어지는 대화는 대화한 사람만 본다는 줄을 보인다.
+ *
  * agent:approve 가 있으면 모든 사람의 자동 실행 가운데 승인을 기다리는 것도 함께 보인다(P41 7절, `runs=only` 와 `all_users`).
  * 그 줄은 자동 실행 표시와 마감을 단다. 실행이 결정이 아니라 사람이 결정한다(R9). 마감이 지났거나 이미 결정된 실행은 서버가 409
  * run_closed 로 거절하고 그 문장은 오류 표에 있다.
@@ -30,8 +34,9 @@ import { pausesRuntimeReads, untilAwake } from "@/lib/agentSleep";
 import { hasScope, useAuthState } from "@/lib/auth";
 import { consumeChatStream } from "@/lib/chatTurn";
 import { describeCode } from "@/lib/errorText";
-import { pendingRunSessionsKey } from "@/lib/queryKeys";
+import { agentPendingKey, pendingRunSessionsKey } from "@/lib/queryKeys";
 import { useRunsAvailability } from "@/lib/runs";
+import { readsConversation } from "@/lib/sessionAccess";
 import { useTenant } from "@/lib/tenant";
 import { tokensOf } from "@/lib/usage";
 import { cn, formatDate, isAbortError } from "@/lib/utils";
@@ -58,7 +63,8 @@ export function ApprovalInbox({
   const [selected, setSelected] = useState<string | null>(null);
   const paused = pausesRuntimeReads(phase);
   // error 는 잡은 오류이고 문장은 그릴 때 describeChatError 로 만든다. waking 은 깨우는 동안 결정을 쥐고 기다리는 중이다
-  const [outcome, setOutcome] = useState<{ sessionId: string; items: ChatItem[]; error: unknown; busy: boolean; waking: boolean } | null>(null);
+  // others 는 다른 사람의 대화에 보낸 결정이다. 서버가 재개 스트림을 결과 상태로 줄여 보낸다 (P90)
+  const [outcome, setOutcome] = useState<{ sessionId: string; items: ChatItem[]; error: unknown; busy: boolean; waking: boolean; others: boolean } | null>(null);
   // 깨우는 동안의 기다림을 멈추는 신호다. 스트림이 열리면 쓸 일이 없다. 탭을 떠나면 기다림도 멈춰 보이지 않는 결정을 보내지 않는다
   const waitRef = useRef<AbortController | null>(null);
   useEffect(() => () => waitRef.current?.abort(), []);
@@ -79,15 +85,15 @@ export function ApprovalInbox({
     enabled: withRuns && !paused,
   });
   const pending = useQuery({
-    queryKey: ["agents", tenant, instanceId, "pending", selected],
+    queryKey: agentPendingKey(tenant, instanceId, selected),
     queryFn: () => getAgentPending(chatBase(instanceId), selected as string),
     enabled: Boolean(selected) && !paused,
   });
 
-  async function decide(sessionId: string, decisions: AgentDecision[]) {
+  async function decide(sessionId: string, decisions: AgentDecision[], others: boolean) {
     const wait = new AbortController();
     waitRef.current = wait;
-    setOutcome({ sessionId, items: [], error: null, busy: true, waking: false });
+    setOutcome({ sessionId, items: [], error: null, busy: true, waking: false, others });
     try {
       const res = await untilAwake(() => openAgentDecisions(chatBase(instanceId), sessionId, { decisions }), {
         signal: wait.signal,
@@ -115,6 +121,7 @@ export function ApprovalInbox({
   const rows = [...(list.data ?? []).filter((s) => !runs.some((r) => r.session_id === s.session_id)), ...runs];
   const current = selected ? rows.find((s) => s.session_id === selected) : null;
   const owner = current ? current.user_sub === me?.sub : false;
+  const reads = readsConversation(current?.access);
 
   return (
     <Card data-testid="approval-inbox">
@@ -187,7 +194,7 @@ export function ApprovalInbox({
                   {text.forbidden}
                 </Alert>
               ) : null}
-              <ApprovalCard pending={pending.data} disabled={!canApprove && !owner} onSubmit={(decisions) => void decide(selected, decisions)} />
+              <ApprovalCard pending={pending.data} disabled={!canApprove && !owner} readsConversation={reads} onSubmit={(decisions) => void decide(selected, decisions, !owner)} />
             </>
           ) : null}
           {outcome ? (
@@ -221,6 +228,11 @@ export function ApprovalInbox({
               {outcome.items.map((it, i) => (
                 <OutcomeLine key={i} item={it} index={i} />
               ))}
+              {outcome.others && !outcome.busy && outcome.items.length ? (
+                <p className="text-xs text-muted" data-testid="approval-outcome-others">
+                  {text.afterDecision}
+                </p>
+              ) : null}
               {outcome.error !== null ? (
                 <Alert variant="error" data-testid="approval-outcome-error">
                   {describeChatError(t, outcome.error)}

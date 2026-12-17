@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 
 from toolgent.audit.store import AuditEvent, MongoAuditStore
-from toolgent.errors import ServiceError
+from toolgent.errors import ServiceError, detail_of
 from toolgent.store.base import new_id
 from toolgent.urls import AGENT_CALL_PATH, API_PREFIX
 
@@ -66,8 +66,7 @@ class CallAudit:
             raise
         except HTTPException as e:
             # 401 은 앱의 다른 경로처럼 HTTPException 이다(`errors.unauthorized`)
-            detail = e.detail if isinstance(e.detail, dict) else {}
-            await self._audit(route, called_id, seen, e.status_code, detail.get("code"))
+            await self._audit(route, called_id, seen, e.status_code, detail_of(e).get("code"))
             raise
         except Exception:
             # 뜻밖의 오류도 요청 하나의 행을 남긴다. 답은 앱의 500 이고 코드는 없다

@@ -4,6 +4,10 @@
  * 런타임이 `session_admin` 을 알리지 않으면 검색어를 보내지 않고 `manage` 도 없다. 목록은 지금처럼 메뉴 없는 행이다.
  * 상대를 바꾸면 검색어를 비운다. 대화 중에는 첫 턴의 색인 쓰기를 놓치지 않게 목록을 느슨하게 다시 읽는다. 고른 에이전트가
  * 잠들었거나 깨우는 중이면(`paused`) 읽지 않는다. 읽기는 깨우지 않으므로 화면이 휴면 줄을 보이고 상태가 바뀌면 다시 읽는다 (P44 8절).
+ *
+ * 같은 메뉴가 대화를 개발자에게 공유하고 끝낸다 (P90). 목록은 대화한 사람 자신의 대화만 싣는다. 공유가 열려 있는지는 채팅이 연
+ * 대화의 상세로만 알기에, 열린 대화가 공유 중이면 "공유 끝내기" 를, 아니면 "개발자에게 공유" 를 보인다. 공유 중인 대화를 다시
+ * 공유하면 끝이 7일 뒤로 늦춰진다.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
@@ -11,6 +15,7 @@ import { useCallback, useState } from "react";
 import { deleteAgentSession, renameAgentSession } from "@/api/agentChat";
 import { listAgentSessions } from "@/api/resources";
 import type { AgentSession } from "@/api/types";
+import { shareOpen, useSessionSharing, useShareActions } from "@/components/chat";
 import { type Messages, useT } from "@/i18n";
 import { agentSessionsKey } from "@/lib/queryKeys";
 import { RUNTIME_SESSION_ADMIN, type ChatFeatures } from "@/lib/runtimeFeatures";
@@ -37,6 +42,7 @@ export function useAgentSessionList({
   agentId,
   features,
   talking,
+  selected = null,
   paused = false,
   onDeleted,
 }: {
@@ -46,6 +52,8 @@ export function useAgentSessionList({
   features: ChatFeatures;
   /** 대화 중인가. 그동안 목록을 느슨하게 다시 읽는다. */
   talking: boolean;
+  /** 채팅이 연 대화. 그 대화의 공유가 열려 있으면 메뉴가 "공유 끝내기" 를 보인다. */
+  selected?: string | null;
   /** 고른 에이전트가 잠들었거나 깨우는 중이라 런타임을 읽지 않는다. */
   paused?: boolean;
   /** 지운 뒤 부른다. 열려 있던 대화를 지웠으면 위가 시작 화면으로 돌아간다. */
@@ -70,6 +78,8 @@ export function useAgentSessionList({
   const invalidate = useCallback(() => queryClient.invalidateQueries({ queryKey: agentSessionsKey(tenant, agentId ?? "") }), [agentId, queryClient, tenant]);
   // 검색칸은 이 함수가 바뀌면 디바운스를 다시 건다. 다시 그릴 때마다 새로 만들지 않는다
   const onSearch = useCallback((q: string) => setSearch({ agentId, q }), [agentId]);
+  const shareActions = useShareActions(admin ? agentId : null);
+  const sharedId = shareOpen(useSessionSharing(agentId, selected)) ? selected : null;
 
   const manage: SessionManage | undefined =
     admin && agentId
@@ -85,6 +95,7 @@ export function useAgentSessionList({
             onDeleted(id);
             await invalidate();
           },
+          sharing: shareActions ? { shared: (id) => id === sharedId, onShare: shareActions.share, onStop: shareActions.stop } : undefined,
         }
       : undefined;
 

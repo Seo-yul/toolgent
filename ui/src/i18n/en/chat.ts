@@ -117,6 +117,17 @@ export const chat: Messages["chat"] = {
     evaluationConsentHint: (days: number): string =>
       `If you agree, people in this tenant whose role is developer or above, and platform administrators, can copy this question and answer into an evaluation case and read it. Earlier questions are not copied. Withdrawing your consent or removing your rating deletes the copies and their evaluation results. Otherwise they are deleted ${days} days after you last changed your rating. What was already sent to the grader model's provider while grading cannot be deleted. Not agreeing changes nothing about your chats or feedback.`,
   },
+  sharing: {
+    share: "Share with developers",
+    stop: "Stop sharing",
+    dialog: "The developers who build this Agent can read this conversation. Sharing ends by itself after 7 days, and you can stop it at any time.",
+    sharing: "Sharing…",
+    stopping: "Stopping…",
+    sharedUntil: (date: string): string => `Shared with developers until ${date}.`,
+    readBy: (names: string): string => `Read by: ${names}`,
+    inspected: (name: string, date: string, reason: string): string => `${name} opened this conversation on ${date}. Reason: ${reason}`,
+    tick: "Let the developers read this whole conversation for 7 days.",
+  },
   files: {
     notText: "This is not a text file, so its content cannot be shown.",
     loadingContent: "Loading the content…",

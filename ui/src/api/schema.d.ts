@@ -2031,10 +2031,11 @@ export interface paths {
          * List Agent Sessions
          * @description 세션 색인 목록. 기본은 자기 세션이고 all_users 는 agent:approve 가 있을 때만 전체다. 세션마다
          *     원장의 금액(`cost_usd`)이 붙고 원장에 행이 없으면 null 이다(P37 12절). 부른 사람이 그 세션에서
-         *     갖는 자격(`access`)도 붙는다(P90 5.2절). q 는 제목 검색이라 기록에 `session_admin` 이 있어야
-         *     한다(P36). 롤링 중에는 기록에 이름이 있어도 q 를 모르는 옛 파드가 그 쿼리를 버리고 거르지 않은
-         *     목록을 200 으로 줄 수 있다. 그래서 런타임이 받은 q 를 되돌려주지 않았으면 409 runtime_rolling
-         *     이다.
+         *     갖는 자격(`access`)과 허락으로 읽을 수 있는 끝(`access_until`)도 붙고, 읽지 못하는 세션의 줄에는
+         *     제목이 없다(P90 5.2절). q 는 자기 세션의 제목 검색이라 all_users 와 함께 주면 422
+         *     invalid_value 이고, 기록에 `session_admin` 이 있어야 한다(P36). 롤링 중에는 기록에 이름이 있어도
+         *     q 를 모르는 옛 파드가 그 쿼리를 버리고 거르지 않은 목록을 200 으로 줄 수 있다. 그래서 런타임이
+         *     받은 q 를 되돌려주지 않았으면 409 runtime_rolling 이다.
          *
          *     runs 는 백그라운드 실행의 세션을 넣거나(`include`) 그것만 본다(`only`, P41 7절). 실행을 켰으면
          *     줄마다 그 실행(`run`: id, 상태, 마감)을 붙이고, `only` 는 실행 세션만, 그 가운데 `pending` 은
@@ -2058,11 +2059,14 @@ export interface paths {
         };
         /**
          * Get Agent Session
-         * @description 세션 상세(대화 요약·토큰·상태). 소유자 또는 agent:approve. `view=progress` 는 진행 중 턴을
-         *     따라가는 가벼운 읽기다. 체크포인트와 메시지 요약을 읽지 않고, 화면이 다시 읽을 간격
-         *     `poll_seconds` 를 싣는다(P78 2·4절). 세션 한 줄에 부른 사람의 자격(`access`)이 붙고,
-         *     소유자에게는 열린 공유(`share`)와 이 세션을 연 열람 기록(`inspections`)도 붙는다(P90
-         *     5.3절·5.4절).
+         * @description 세션 상세(대화 요약·토큰·상태). `view=progress` 는 진행 중 턴을 따라가는 가벼운 읽기다.
+         *     체크포인트와 메시지 요약을 읽지 않고, 화면이 다시 읽을 간격 `poll_seconds` 를 싣는다(P78
+         *     2·4절). 세션 한 줄에 부른 사람의 자격(`access`)이 붙는다(P90 5.2절).
+         *
+         *     소유자는 통째로 받고 열린 공유(`share`)와 이 세션을 연 열람 기록(`inspections`)도 받는다(P90
+         *     5.3절·5.4절). 공유나 열람으로 읽는 사람도 통째로 받고 그 읽기는 감사에 남는다. 읽지 못하는
+         *     agent:approve 는 제목을 뺀 세션 한 줄과 보류 여부만 받는다. 그 밖의 사람은 403
+         *     not_session_owner 다.
          */
         get: operations["get_agent_session_api_agents__agent_id__sessions__session_id__get"];
         put?: never;
@@ -2092,9 +2096,10 @@ export interface paths {
         };
         /**
          * Get Agent Pending
-         * @description 보류 승인 요청 (action_requests·review_configs). 소유자 또는 agent:approve. 부른 사람이
-         *     기록된 세션 소유자면 요청마다 기억할 수 있는 선택(`remember_options`)과 그 기한
-         *     (`remember_days`)을 더한다(P43 5절). 승인 카드가 그 선택만 보인다.
+         * @description 보류 승인 요청 (action_requests·review_configs). 소유자 또는 agent:approve 이고, 소유자가
+         *     아닌 사람의 읽기는 감사에 남는다(P90 5.5절). 부른 사람이 기록된 세션 소유자면 요청마다 기억할
+         *     수 있는 선택(`remember_options`)과 그 기한(`remember_days`)을 더한다(P43 5절). 승인 카드가 그
+         *     선택만 보인다.
          */
         get: operations["get_agent_pending_api_agents__agent_id__sessions__session_id__pending_get"];
         put?: never;
@@ -2119,6 +2124,11 @@ export interface paths {
          * @description 보류 세션을 재개한다 (`/chat` 과 같은 SSE). 소유자 또는 agent:approve 가 결정하고 결정자의
          *     sub 가 런타임 이벤트에 남는다. 승인자가 입력 없이 결정하면 소유자의, 그 밖에는 결정자 자신의 턴
          *     위임을 연다(P53 5.3절).
+         *
+         *     대기 요청을 먼저 읽어 결정자를 가른다(P90 5.5절). 대기 요청의 `user_sub` 인 사람만 통째의
+         *     스트림을 받고, 나머지 결정자는 `interrupt`·`done`·`error` 만 남긴 줄인 스트림을 받는다. 대화를
+         *     읽지 못하는 승인자는 승인과 글 없는 거절만 보낸다. 그 밖의 결정은 실행을 옮기거나 런타임을
+         *     부르기 전에 403 not_session_owner 다.
          *
          *     백그라운드 실행의 세션이면 플랫폼이 결과를 정한다(P41 7절, `services/runs/approvals.py`). 묶인
          *     사람도 승인자도 아니면 아무것도 쓰기 전에 403 이다. 런타임을 부르기 전에 승인 대기 실행을
@@ -2251,8 +2261,9 @@ export interface paths {
         post?: never;
         /**
          * End Agent Session Share
-         * @description 공유를 끝낸다. 자기가 연 공유만 끝내고, 없는 공유와 남의 공유를 가르지 않고 204 다.
-         *     런타임에 묻지 않으므로 Agent 가 잠들어 있어도 끝낼 수 있다.
+         * @description 공유를 끝낸다. 자기가 연 공유만 끝낸다. 끝낸 공유가 없으면 없는 공유와 남의 공유를 가르지
+         *     않고 404 not_found 다. 그래서 감사 행이 끝내지 못한 것을 오류로 남긴다. 런타임에 묻지 않으므로
+         *     Agent 가 잠들어 있어도 끝낼 수 있다.
          */
         delete: operations["end_agent_session_share_api_agents__agent_id__sessions__session_id__share_delete"];
         options?: never;
@@ -2315,9 +2326,10 @@ export interface paths {
         };
         /**
          * Download Citation Source
-         * @description 그 세션의 답이 인용한 번호 `n` 의 Knowledge 문서 원문을 내려받는다. 인용되지 않은 번호와
-         *     배포된 리비전에 없는 Knowledge Base 는 404 citation_not_found, Tool 이나 출력 위치에 가림
-         *     가드레일이 있는 에이전트는 403 source_masked 다.
+         * @description 그 세션의 답이 인용한 번호 `n` 의 Knowledge 문서 원문을 내려받는다. 소유자와 공유·열람으로
+         *     읽는 사람만 받고 그 밖의 사람은 403 not_session_owner 다. 인용되지 않은 번호와 배포된 리비전에
+         *     없는 Knowledge Base 는 404 citation_not_found, Tool 이나 출력 위치에 가림 가드레일이 있는
+         *     에이전트는 403 source_masked 다.
          */
         get: operations["download_citation_source_api_agents__agent_id__sessions__session_id__citations__n__source_get"];
         put?: never;
@@ -2338,8 +2350,9 @@ export interface paths {
         /**
          * List Session Files
          * @description 세션 파일 목록이다. 업로드한 파일(`origin: upload`), 코드 실행 Agent 의 작업 공간 파일
-         *     (`origin: workspace`)과 에이전트가 파일 Tool 로 쓴 텍스트 파일(`origin: agent`)이다. 소유자 또는
-         *     agent:approve 이고, 닫힌 세션은 파일이 지워져 410 session_closed 다.
+         *     (`origin: workspace`)과 에이전트가 파일 Tool 로 쓴 텍스트 파일(`origin: agent`)이다. 소유자나
+         *     공유·열람으로 읽는 사람이고 그 밖의 사람은 런타임의 403 not_session_owner 다. 허락으로 읽은
+         *     목록은 감사에 남는다. 닫힌 세션은 파일이 지워져 410 session_closed 다.
          */
         get: operations["list_session_files_api_agents__agent_id__sessions__session_id__files_get"];
         put?: never;
@@ -2362,7 +2375,8 @@ export interface paths {
          * @description 세션 파일 하나를 내려받는다. path 는 목록의 경로에서 앞 `/` 를 뗀 것이다. 없으면 404
          *     file_not_found, 10MiB 를 넘으면 413 file_too_large, `.`·`..` 조각이 든 경로는 422 invalid_path
          *     다. 작업 공간 파일 가운데 열면 코드가 돌 수 있는 형식은 403 file_refused_executable 이다(P40
-         *     6절). 어떤 형식도 문서로 열리지 않는 첨부로 온다. 승인자로 부른 다운로드는 감사에 남는다.
+         *     6절). 어떤 형식도 문서로 열리지 않는 첨부로 온다. 주체는 목록과 같고, 허락으로 부른 다운로드는
+         *     감사에 남는다.
          */
         get: operations["download_session_file_api_agents__agent_id__sessions__session_id__files__path__get"];
         put?: never;
@@ -2634,8 +2648,9 @@ export interface paths {
         /**
          * Copy Rated Turn
          * @description 평가를 받은 턴의 질문과 답을 저장하기 전의 사례로 돌려준다 (8절). 앞선 질문은 복사하지
-         *     않는다. 대화한 사람이 동의하지 않았으면 409 `evaluation_consent_missing`, 다시 생성으로 걷힌
-         *     턴이나 전사의 보존 기간이 지난 턴은 404 `turn_not_found` 다.
+         *     않는다. 대화한 사람이 동의하지 않았으면 세션을 읽기 전에 409 `evaluation_consent_missing`, 다시
+         *     생성으로 걷힌 턴이나 전사의 보존 기간이 지난 턴은 404 `turn_not_found` 다. 동의가 그 턴을 읽게
+         *     하므로 세션은 공유 없이 플랫폼의 일로 읽는다.
          */
         post: operations["copy_rated_turn_api_agents__agent_id__evaluation_sets__set_id__cases_from_turn_post"];
         delete?: never;
@@ -3424,7 +3439,9 @@ export interface paths {
         };
         /**
          * List Agent Events
-         * @description 런타임 이벤트 (최신순). 답변 피드백과 본문은 `agent:approve` 만 본다.
+         * @description 런타임 이벤트 (최신순). 답변 피드백은 `agent:approve` 만 본다. 본문은 그 줄의 대화를 읽는
+         *     사람만 보고, 뺀 줄에는 `body_hidden` 이 붙는다. 허락으로 본문을 받은 줄이 있으면 그 읽기를
+         *     감사에 한 번 남기고, 공유로 읽었으면 그 공유에 읽은 사람을 남긴다.
          */
         get: operations["list_agent_events_api_agents__agent_id__events_get"];
         put?: never;
@@ -3469,7 +3486,8 @@ export interface paths {
          * @description 실행 하나의 트레이스. 그 실행의 소유자나 `agent:approve` 만 본다. 이벤트를 읽기 전에
          *     소유자를 가린다. 이벤트가 없거나, approver 가 아닌 사람에게 소유자를 아직 정할 수 없으면(실행의
          *     `turn_start` 가 오기 전) 404 다. 트레이스 창은 그 404 를 보고 다시 읽는다. 다른 사람의 실행은
-         *     403 이다.
+         *     403 이다. 본문은 그 대화를 읽는 사람만 받고, 허락으로 읽은 읽기는 감사에 남는다. 나머지
+         *     approver 는 본문 없이 `bodies_hidden: true` 를 받는다.
          */
         get: operations["get_agent_trace_api_agents__agent_id__traces__trace_id__get"];
         put?: never;
@@ -5444,6 +5462,8 @@ export interface components {
             body: {
                 [key: string]: unknown;
             } | null;
+            /** Body Hidden */
+            body_hidden: boolean | null;
             /** Collected At */
             collected_at: string | null;
         } & {
@@ -6410,6 +6430,8 @@ export interface components {
             turn_id?: string | null;
             /** Access */
             access?: ("own" | "shared" | "inspect" | "none") | null;
+            /** Access Until */
+            access_until?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -6618,6 +6640,11 @@ export interface components {
             truncated_by: ("spans" | "events") | null;
             /** Limit */
             limit: number;
+            /**
+             * Bodies Hidden
+             * @default false
+             */
+            bodies_hidden: boolean;
         };
         /**
          * AgentTurnOut

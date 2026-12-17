@@ -7,6 +7,9 @@
  * 플랫폼이 비교한 제안 덩어리를 그리고(ProposalSummary, 6.4절), 승인 단추는 "제안대로 저장" 이며 거부 사유 칸이 늘 열려
  * 고칠 점을 적은 거부로 다시 제안을 받는다(6.6절).
  *
+ * 대화를 읽지 못하는 승인자(`readsConversation` 이 false)는 승인과 거부만 고르고 사유 칸이 없다(P90). 사유, 고친 인자, 메시지는 모델에
+ * 닿아 다음 호출로 대화를 꺼내게 할 수 있으므로 서버도 받지 않는다. 그 까닭을 단추 아래에 적는다.
+ *
  * 이유가 `outside` 인 요청은 그 이유를 보인다(P43 4절). 플랫폼이 요청마다 기억할 수 있다고 알린 선택(`remember_options`)은
  * "다음부터 묻지 않고" 단추로 보이고, 그 결정에 `remember` 를 싣는다(P43 5절). 알리지 않았으면 단추가 없다.
  */
@@ -28,6 +31,9 @@ const DECISION_VARIANTS: Record<AgentDecisionType, "default" | "secondary" | "de
  * 인자). 이름과 인자는 카드가 따로 보이므로 이 문구는 감춘다.
  */
 const HITL_DEFAULT_DESCRIPTION = /^Tool execution requires approval/;
+
+/** 대화를 읽지 못하는 승인자가 보낼 수 있는 결정이다. 둘 다 글을 싣지 않는다. */
+const WITHOUT_TEXT: readonly AgentDecisionType[] = ["approve", "reject"];
 
 /** 결정을 만들지 못한 까닭. 문장은 그릴 때 사전에서 고르고, JSON 오류는 파서의 말(detail)을 싣는다. */
 type DraftError = { code: Exclude<keyof Messages["shared"]["approvalCard"]["error"], "json"> } | { code: "json"; detail: string };
@@ -84,7 +90,22 @@ function buildDecision(req: AgentActionRequest, d: Draft): { decision?: AgentDec
   }
 }
 
-export function ApprovalCard({ pending, onSubmit, disabled = false, resolved = false, testId = "approval-card" }: { pending: AgentPending; onSubmit: (decisions: AgentDecision[]) => void; disabled?: boolean; resolved?: boolean; testId?: string }) {
+export function ApprovalCard({
+  pending,
+  onSubmit,
+  disabled = false,
+  resolved = false,
+  readsConversation = true,
+  testId = "approval-card",
+}: {
+  pending: AgentPending;
+  onSubmit: (decisions: AgentDecision[]) => void;
+  disabled?: boolean;
+  resolved?: boolean;
+  /** 결정하는 사람이 그 대화를 읽는가. 아니면 승인과 거부만 글 없이 보낸다 (P90). */
+  readsConversation?: boolean;
+  testId?: string;
+}) {
   const t = useT();
   const text = t.shared.approvalCard;
   const [drafts, setDrafts] = useState<Draft[]>(() => pending.action_requests.map((r) => ({ type: null, remember: false, argsText: JSON.stringify(visibleArgs(r.args), null, 2), message: "", error: null })));
@@ -148,11 +169,11 @@ export function ApprovalCard({ pending, onSubmit, disabled = false, resolved = f
       </div>
       {pending.action_requests.map((req, i) => {
         const d = drafts[i];
-        const allowed = allowedFor(pending, req);
+        const allowed = allowedFor(pending, req).filter((choice) => readsConversation || WITHOUT_TEXT.includes(choice));
         const suffix = single ? "" : `-${i}`;
         const proposal = req.proposal;
         // 제안은 고칠 점을 적어 거부하는 것이 다듬는 길이라(P48 6.6절) 사유 칸을 단추보다 먼저 늘 연다
-        const messageOpen = !resolved && (proposal ? allowed.includes("reject") : (d.type === "respond" || d.type === "reject") && !(single && d.type === "reject"));
+        const messageOpen = !resolved && readsConversation && (proposal ? allowed.includes("reject") : (d.type === "respond" || d.type === "reject") && !(single && d.type === "reject"));
         // 사유 칸은 하나다. 제안이면 단추 앞에 고칠 점을, 아니면 고른 결정 아래에 메시지나 거부 사유를 받는다
         const placeholder = proposal ? text.proposal.rejectPlaceholder : d.type === "respond" ? text.respondPlaceholder : text.rejectPlaceholder;
         const message = <Textarea aria-label={text.message} data-testid={`decision-message${suffix}`} rows={2} className="font-sans" placeholder={placeholder} value={d.message} onChange={(e) => setDraft(i, { message: e.target.value, error: null })} />;
@@ -222,6 +243,11 @@ export function ApprovalCard({ pending, onSubmit, disabled = false, resolved = f
           </div>
         );
       })}
+      {!resolved && !readsConversation ? (
+        <p className="text-xs text-muted" data-testid="approval-readers-only">
+          {text.readersOnly}
+        </p>
+      ) : null}
       {offersRemember ? (
         <p className="text-xs text-muted" data-testid="approval-remember-hint">
           {text.rememberHint(rememberDays)}

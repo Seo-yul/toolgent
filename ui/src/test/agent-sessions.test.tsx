@@ -3,10 +3,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { TestApp } from "@/App";
+import { dictionary } from "@/i18n";
 import { RUNTIME_CANCEL, RUNTIME_REGENERATE } from "@/lib/runtimeFeatures";
 import { transcriptRows } from "./chat";
-import { HttpResponse, agentMetricsFixture, meViewer, agentState, agentWithRuntimeFeatures, http, lastRequest, server } from "./msw";
+import { HttpResponse, NOW, agentMetricsFixture, agentSessionState, meViewer, agentState, agentWithRuntimeFeatures, http, lastRequest, othersSession, server } from "./msw";
 import { selectValue } from "./select";
+
+const ko = dictionary("ko");
+/** 지금부터 하루 뒤. 열린 공유와 열람의 끝이다. */
+const TOMORROW = new Date(Date.now() + 86_400_000).toISOString();
 
 describe("agents (approvals, sessions, metrics and events)", () => {
   it("the approval inbox lists pending sessions and rejects one", async () => {
@@ -68,7 +73,7 @@ describe("agents (approvals, sessions, metrics and events)", () => {
 
   it("세션 탭은 런타임 모양의 전사를 채팅과 같은 말풍선과 도구 카드로 읽기 전용으로 그린다 (P35)", async () => {
     const user = userEvent.setup();
-    // 런타임이 다시 생성을 알려도 남의 세션이 보이는 탭이라 다시 생성·메시지 수정 단추가 없다(P36)
+    // 런타임이 다시 생성을 알려도 읽기 전용 탭이라 다시 생성·메시지 수정 단추가 없다(P36)
     agentState.items = [agentWithRuntimeFeatures(RUNTIME_CANCEL, RUNTIME_REGENERATE)];
     render(<TestApp initialPath="/agents/ag-support?tab=sessions" />);
     await user.click(await screen.findByTestId("session-row-s-1"));
@@ -86,7 +91,7 @@ describe("agents (approvals, sessions, metrics and events)", () => {
     expect(screen.queryByTestId("session-pending-note")).not.toBeInTheDocument();
     expect(screen.queryByTestId("chat-regenerate")).not.toBeInTheDocument();
     expect(within(conversation).queryByTestId(/-edit$/)).not.toBeInTheDocument();
-    // 되살린 턴 마감 줄에 turn_id 가 있어도 남의 평가를 매길 자리가 아니라 엄지가 없다(P36 6절)
+    // 되살린 턴 마감 줄에 turn_id 가 있어도 평가를 매길 자리가 아니라 엄지가 없다(P36 6절)
     expect(items[6]).toHaveAttribute("data-turn-id", "turn-s-1-1");
     expect(within(conversation).queryByRole("button", { name: "좋아요" })).not.toBeInTheDocument();
 
@@ -94,7 +99,7 @@ describe("agents (approvals, sessions, metrics and events)", () => {
     await user.click(screen.getByTestId("session-row-s-2"));
     await waitFor(() => expect(within(screen.getByTestId("session-messages")).getByTestId("chat-message-3")).toHaveAttribute("data-status", "waiting"));
     expect(lastRequest("GET", "/agents/ag-support/sessions/s-2/pending")).toBeDefined();
-    // 남의 세션도 보이는 탭이라 결정 콜백이 없다. 단추가 잠기고 결정은 승인함 탭에서 한다
+    // 세션 탭에는 결정 콜백이 없다. 단추가 잠기고 결정은 승인함 탭에서 한다
     const card = within(screen.getByTestId("session-messages")).getByTestId("approval-card");
     for (const decision of ["approve", "edit", "reject", "respond"]) expect(within(card).getByTestId(`decision-${decision}`)).toBeDisabled();
     expect(screen.getByTestId("session-pending-note")).toHaveTextContent("결정은 승인함 탭에서 합니다.");
@@ -162,11 +167,91 @@ describe("agents (approvals, sessions, metrics and events)", () => {
     await waitFor(() => expect(lastRequest("GET", "/agents/ag-support/events")?.path).toMatch(/event=tool_exec.*trace_id=abc|trace_id=abc.*event=tool_exec/));
   });
 
+  it("다른 사람의 대화 이벤트는 본문 대신 누가 볼 수 있는지 적는다 (P90)", async () => {
+    render(<TestApp initialPath="/agents/ag-support?tab=events" />);
+    const hidden = await screen.findByTestId(/^event-row-\d+-body-hidden$/);
+    expect(hidden).toHaveTextContent(ko.agents.trace.bodiesHidden);
+    expect(hidden.closest("tr")).toHaveTextContent("dev@example.com");
+    expect(screen.getByText(ko.agents.events.hint)).toBeInTheDocument();
+  });
+
   it("감사 읽기 권한이 없으면 이벤트 탭이 서지 않는다", async () => {
     const reader = { ...meViewer, scopes_by_tenant: { default: ["agent:read", "agent:chat"] } };
     server.use(http.get("/me", () => HttpResponse.json(reader)));
     render(<TestApp initialPath="/agents/ag-support" />);
     expect(await screen.findByTestId("tab-metrics")).toBeInTheDocument();
     expect(screen.queryByTestId("tab-events")).not.toBeInTheDocument();
+  });
+});
+
+describe("세션 탭의 남의 대화와 공유 (P90)", () => {
+  const OTHERS = "/agents/ag-support?tab=sessions&session=s-4";
+
+  it("읽지 못하는 대화는 내용 없이 배지와 턴 기록, 그 까닭을 보이고, 사유를 입력하고 열면 1시간 동안 읽는다", async () => {
+    const user = userEvent.setup();
+    agentSessionState.items.push(othersSession());
+    render(<TestApp initialPath={OTHERS} />);
+    expect(await screen.findByTestId("session-not-readable")).toHaveTextContent(ko.agents.sessions.notReadable);
+    expect(screen.getByTestId("session-badges")).toHaveTextContent("active");
+    expect(screen.queryByTestId("session-messages")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("session-turn-t-1")).toBeInTheDocument();
+    // 내용을 읽지 않는 사람에게는 보류 요청을 묻지 않는다
+    expect(lastRequest("GET", "/agents/ag-support/sessions/s-4/pending")).toBeUndefined();
+
+    await user.click(screen.getByTestId("session-inspect"));
+    const dialog = await screen.findByTestId("inspect-dialog");
+    expect(dialog).toHaveTextContent(ko.agents.sessions.inspect.hint);
+    expect(within(dialog).getByTestId("inspect-submit")).toBeDisabled();
+    await user.type(within(dialog).getByTestId("inspect-reason"), "  장애 조사  ");
+    await user.click(within(dialog).getByTestId("inspect-submit"));
+    await waitFor(() => expect(screen.queryByTestId("inspect-dialog")).not.toBeInTheDocument());
+    expect(lastRequest("POST", "/agents/ag-support/sessions/s-4/inspect")?.body).toEqual({ reason: "장애 조사" });
+    expect(await screen.findByTestId("session-readable")).toHaveTextContent("사유를 입력하고 열었습니다.");
+    await waitFor(() => expect(screen.getByTestId("session-messages")).toHaveTextContent("8 나누기 2 는?"));
+    expect(screen.queryByTestId("session-not-readable")).not.toBeInTheDocument();
+    // 읽는 사람이 연 공유를 끝내는 자리는 대화한 사람의 것이다
+    expect(screen.queryByTestId("session-share")).not.toBeInTheDocument();
+  });
+
+  it("공유받은 대화는 언제까지 읽는지 적는다", async () => {
+    agentSessionState.items.push(othersSession());
+    agentSessionState.shares["s-4"] = { opened_at: NOW, expires_at: TOMORROW, read_by: [] };
+    render(<TestApp initialPath={OTHERS} />);
+    expect(await screen.findByTestId("session-readable")).toHaveTextContent("대화한 사람이 공유했습니다.");
+    await waitFor(() => expect(screen.getByTestId("session-messages")).toHaveTextContent("8 나누기 2 는?"));
+  });
+
+  it("agent:inspect 가 없으면 사유를 입력하고 열 수 없다", async () => {
+    agentSessionState.items.push(othersSession());
+    const approver = { ...meViewer, scopes_by_tenant: { default: ["agent:read", "agent:chat", "agent:approve"] } };
+    server.use(http.get("/me", () => HttpResponse.json(approver)));
+    render(<TestApp initialPath={OTHERS} />);
+    expect(await screen.findByTestId("session-not-readable")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-inspect")).not.toBeInTheDocument();
+  });
+
+  it("대화한 사람은 상세에서 읽은 사람과 사유를 입력하고 연 사람을 보고, 공유를 끝내고 다시 연다", async () => {
+    const user = userEvent.setup();
+    agentSessionState.shares["s-1"] = { opened_at: NOW, expires_at: TOMORROW, read_by: [{ sub: "dev@example.com", name: "개발자", at: NOW }] };
+    agentSessionState.inspections["s-1"] = [{ reader_sub: "admin", reader_name: "관리자", reason: "장애 조사", opened_at: NOW, expires_at: TOMORROW }];
+    render(<TestApp initialPath="/agents/ag-support?tab=sessions&session=s-1" />);
+    expect(await screen.findByTestId("session-sharing-shared")).toHaveTextContent("까지 개발자에게 공유 중입니다.");
+    expect(screen.getByTestId("session-sharing-readers")).toHaveTextContent("읽은 사람: 개발자");
+    expect(screen.getByTestId("session-sharing-inspection-0")).toHaveTextContent("관리자 님이");
+    expect(screen.getByTestId("session-sharing-inspection-0")).toHaveTextContent("사유: 장애 조사");
+    expect(screen.queryByTestId("session-share")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("session-sharing-stop"));
+    await waitFor(() => expect(screen.queryByTestId("session-sharing-shared")).not.toBeInTheDocument());
+    expect(lastRequest("DELETE", "/agents/ag-support/sessions/s-1/share")).toBeDefined();
+    // 열람 기록은 공유와 따로 남는다
+    expect(screen.getByTestId("session-sharing-inspection-0")).toBeInTheDocument();
+
+    await user.click(await screen.findByTestId("session-share"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(ko.chat.sharing.dialog);
+    await user.click(within(dialog).getByRole("button", { name: ko.chat.sharing.share }));
+    expect(await screen.findByTestId("session-sharing-shared")).toBeInTheDocument();
+    expect(lastRequest("PUT", "/agents/ag-support/sessions/s-1/share")).toBeDefined();
   });
 });

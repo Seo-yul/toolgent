@@ -1,7 +1,8 @@
 /**
  * Agent 상세의 이벤트 탭 (P37 12절). 런타임이 보냈거나 수집기가 파드 로그에서 읽은 `agent_events` 를 최신순으로 보인다.
- * 다른 사람의 `user_sub` 가 보이므로 audit:read 가 있어야 탭이 선다(Detail.tsx). 답변 피드백과 본문은 서버가 agent:approve
- * 에게만 준다. 본문은 남이 쓴 글이라 글로만 그린다.
+ * 다른 사람의 `user_sub` 가 보이므로 audit:read 가 있어야 탭이 선다(Detail.tsx). 답변 피드백은 서버가 agent:approve 에게만
+ * 준다. 본문은 대화한 사람과 그 대화를 공유받았거나 사유를 입력하고 연 사람에게만 주고, 뺀 줄에는 `body_hidden` 을 실어 화면이
+ * 본문 칸에 그 까닭을 적는다(P90). 본문은 남이 쓴 글이라 글로만 그린다.
  *
  * 이벤트 이름·세션 id·trace id 로 거른다. 거르기 폼과 잘림 표시는 감사 화면의 것이다(components/FilterForm.tsx). 이름은
  * 사전의 agents.events.names 이고 모르는 이름은 그대로 보인다.
@@ -114,7 +115,17 @@ function EventsTable({ rows }: { rows: AgentEvent[] }) {
               <TD className="text-xs">{e.user_sub ?? "-"}</TD>
               {/* 턴 본문은 위가 아니라 data 안이다 */}
               <TD>{e.data?.usage ? formatNumber(t, tokensOf(e.data.usage)) : "-"}</TD>
-              <TD>{e.body ? <JsonReveal summary={text.showBody} value={e.body} testId={`event-row-${i}-body`} /> : "-"}</TD>
+              <TD>
+                {e.body ? (
+                  <JsonReveal summary={text.showBody} value={e.body} testId={`event-row-${i}-body`} />
+                ) : e.body_hidden ? (
+                  <span className="text-xs text-muted" data-testid={`event-row-${i}-body-hidden`}>
+                    {t.agents.trace.bodiesHidden}
+                  </span>
+                ) : (
+                  "-"
+                )}
+              </TD>
             </TR>
           ))
         ) : (

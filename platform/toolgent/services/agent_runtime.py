@@ -238,23 +238,31 @@ async def read_code(proxied: ProxyResponse) -> tuple[str | None, Any]:
     return (code if isinstance(code, str) else None), body
 
 
-async def sse_events(proxied: ProxyResponse) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-    """런타임 SSE 본문의 (이벤트, 데이터)다. 블록은 빈 줄로 가르고, 한 블록의 `data:` 줄 여럿은
-    SSE 처럼 줄바꿈으로 이어 JSON 하나로 읽는다. 데이터가 JSON 객체가 아니면 빈 dict 다. 끝까지
-    읽으면 연결이 닫힌다."""
+async def sse_blocks(proxied: ProxyResponse) -> AsyncIterator[str]:
+    """런타임 SSE 본문을 빈 줄로 가른 블록이다. 이벤트 블록과 주석(`: keepalive`) 블록이 함께
+    온다. 끝까지 읽으면 연결이 닫힌다."""
     buffer = ""
     async for chunk in proxied.body:
         buffer += chunk.decode("utf-8", errors="replace") if isinstance(chunk, bytes) else chunk
         buffer = buffer.replace("\r\n", "\n")
         while "\n\n" in buffer:
             block, buffer = buffer.split("\n\n", 1)
-            if (parsed := _sse_block(block)) is not None:
-                yield parsed
-    if (parsed := _sse_block(buffer)) is not None:
-        yield parsed
+            yield block
+    if buffer.strip():
+        yield buffer
 
 
-def _sse_block(block: str) -> tuple[str, dict[str, Any]] | None:
+async def sse_events(proxied: ProxyResponse) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    """런타임 SSE 본문의 (이벤트, 데이터)다. 한 블록의 `data:` 줄 여럿은 SSE 처럼 줄바꿈으로 이어
+    JSON 하나로 읽는다. 데이터가 JSON 객체가 아니면 빈 dict 다. 주석 블록은 건너뛴다. 끝까지
+    읽으면 연결이 닫힌다."""
+    async for block in sse_blocks(proxied):
+        if (parsed := sse_block(block)) is not None:
+            yield parsed
+
+
+def sse_block(block: str) -> tuple[str, dict[str, Any]] | None:
+    """SSE 블록 하나의 (이벤트, 데이터)다. `event:` 줄이 없는 블록(주석)은 None 이다."""
     event: str | None = None
     lines: list[str] = []
     for line in block.strip().splitlines():
@@ -266,6 +274,12 @@ def _sse_block(block: str) -> tuple[str, dict[str, Any]] | None:
         return None
     data = _json_or_none("\n".join(lines).encode()) if lines else None
     return event, data if isinstance(data, dict) else {}
+
+
+def sse_message(event: str, data: Any) -> str:
+    """SSE 블록 하나를 쓴다(`sse_block` 이 읽는 꼴). 한글은 그대로 두고 JSON 이 모르는 형은
+    str 이다."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
 def _json_or_none(raw: bytes) -> Any:

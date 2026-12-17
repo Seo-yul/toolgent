@@ -23,6 +23,11 @@ def error(status: int, code: str, detail: str, **extra: Any) -> HTTPException:
     return HTTPException(status, {"code": code, "detail": detail, **extra})
 
 
+def detail_of(e: HTTPException) -> dict[str, Any]:
+    """오류의 본문 `{code, detail, ...}` 이다. 글자 detail 처럼 객체가 아니면 빈 dict 다."""
+    return e.detail if isinstance(e.detail, dict) else {}
+
+
 def unauthorized(
     detail: str, *, code: str = "unauthorized", challenge: str = "Bearer"
 ) -> HTTPException:

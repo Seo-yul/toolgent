@@ -45,7 +45,7 @@
 #   STEP 5   template graph → provider stub-e2e, tools source = MCP Server, memory = Database → POST /agents (201, draft 로 저장만 된다)
 #            → POST /validate ok. memory 노드가 있으면 장기 기억(D34)도 켠다: memory.long_term.retention_days = 30 과
 #            메인의 builtin_tools.filesystem = true (/memories/ 를 읽고 쓰는 것이 파일 도구라 둘이 함께 간다). 승인이 있으면
-#            Divide 의 허용 결정에 edit 을 더한다(8e)
+#            Divide 의 허용 결정에 edit 을 더한다(8e). 관측 본문(service.observability.record_bodies)을 기록한다(8w·8x)
 #   STEP 5g  (E2E_SHARED_STEPS=skip 이면 Redis 실행은 건너뛴다) calc MCP Server 를 게시해 묶은 Gateway 를 도구 소스로 쓰는 Agent
 #            gw-agent-e2e(memory 없음) Ready → 채팅 Add(3,4)=7, GET /metrics 의 tools.protocols 에서 그 소스가 2026-07-28
 #            → Agent·Gateway·게시를 걷는다.
@@ -94,12 +94,24 @@
 #   STEP 8e  고치기(D65): Divide 보류에 이름을 Add 로 바꾼 edit 은 422 edit_name_mismatch 이고 세션은 pending 그대로, 이름이
 #            같은 edit(numerator 9, denominator 3)은 tool_result 가 langchain 의 안내문 뒤 3.0 이고 재개 스트림이 다시
 #            알린 tool_call 과 전사의 그 카드 인자가 고친 값
-#   STEP 8t  (local·memory, P53 5.3절) 관리자의 Divide 보류를 승인자 approver-e2e 가 approve → 재개의 위임 기록이 trigger
-#            decide, sub=관리자(소유자), decided_by=승인자
-#   STEP 8u  같은 보류를 만든 뒤 관리자를 $TENANT 에서 빼고 승인자가 approve → 위임이 승인자 자신의 것(sub=승인자,
-#            session_owner=관리자)이다. 관리자는 되돌린다
-#   STEP 8v  승인자가 보류의 인자를 고친 edit → 위임이 승인자 자신의 것(sub=승인자, session_owner=관리자)이다.
-#            8t·8u·8v 의 Divide 감사 기록은 9t 가 본다
+#   STEP 8t  (local·memory, P53 5.3절, P90) 관리자의 Divide 보류를 승인자 approver-e2e 가 읽고(GET /pending, 감사 한 줄)
+#            approve → 줄인 스트림(interrupt·done·error 뿐, done 은 상태 칸만)이 done 으로 끝나고 Divide 의 결과는 소유자의
+#            전사에 있다. 재개의 위임 기록이 trigger decide, sub=관리자(소유자), decided_by=승인자
+#   STEP 8u  같은 보류를 만든 뒤 관리자를 $TENANT 에서 빼고 승인자가 approve → 줄인 스트림이 done 이고 위임이 승인자 자신의
+#            것(sub=승인자, session_owner=관리자)이다. 관리자는 되돌린다
+#   STEP 8v  (P90) 공유가 없는 승인자의 고치기(edit)와 사유 있는 거절은 런타임에 가기 전에 403 not_session_owner 이고 세션은
+#            pending 그대로다
+#   STEP 8w  (P90) 승인자가 관리자의 8t 세션을 보면 상세와 all_users 목록 줄이 제목·전사 없이 access none 이고, all_users 와
+#            q 를 함께 주면 422 invalid_value, 파일 목록은 403 not_session_owner, 8t 재개의 트레이스는 bodies_hidden 이고
+#            본문이 없으며(관리자의 것에는 본문이 있다) 이벤트는 본문을 뺀 줄에 body_hidden 이 붙는다(관리자의 것은 본문 그대로)
+#   STEP 8x  (P90) 관리자가 8v 세션을 공유(PUT share) → 승인자가 전사까지 읽고(access shared, access_until, 감사) 관리자의
+#            상세 share.read_by 에 승인자가 있으며 관리자 자신의 읽기는 감사에 없다. 승인자가 받은 이벤트에 본문이 있고 그 읽기가
+#            감사 행(list_agent_events)을 하나 더한다 → 읽는 사람이 된 승인자의 edit 은 줄인
+#            스트림으로 done 이고 소유자의 전사에 고친 Divide 가 있으며 위임이 승인자 자신의 것이다 → 공유 끝(204, 다시 404)
+#            뒤 승인자는 다시 상태만 본다
+#   STEP 8y  (P90) agent:inspect 가 없는 승인자의 열람은 403 이다. 승인자 자신의 세션을 관리자가 열람 전에는 상태만 보고,
+#            사유를 적고 열면(201) 전사까지 읽으며(access inspect, 감사) 승인자의 상세 inspections 에 관리자와 사유가 있다.
+#            8t·8u·8x 의 Divide 감사 기록은 9t 가 본다
 #   STEP 8m  long-term memory (D34): (1) Postgres 면 provision 이 만든 스키마 toolgent_store 와 런타임 마이그레이션이 만든
 #            store 테이블이 있다, (2) 한 세션이 /memories/ 아래에 write_file, (3) 새 세션이 read_file 로 그 내용을 읽는다,
 #            (4) 저장소에 이 인스턴스의 네임스페이스로 행(Postgres)·키(Redis)가 있다, (5) ephemeral 턴이 쓴 것은 다음
@@ -119,7 +131,7 @@
 #            가 함께 있고, 지표의 턴·Tool 수는 그 이벤트에서 센 값이다(P37 11절)
 #   STEP 9t  (oidc·local, P53 7절) MCP Server 의 감사 기록: STEP 7 의 Add 가 sub=관리자, act=svc:agent:<k8s 이름>.
 #            local 은 7t 의 갱신한 턴과 되돌린 뒤의 턴도 그렇고 끊긴 창에는 Add 가 하나도 없으며, 8t 의 Divide 는
-#            sub=관리자, 8u·8v 의 Divide 는 sub=승인자다. 수집기가 60초마다 읽으므로 한 번에 기다린다
+#            sub=관리자, 8u·8x 의 Divide 는 sub=승인자다. 수집기가 60초마다 읽으므로 한 번에 기다린다
 #   STEP 9r  (E2E_SHARED_STEPS=skip 이면 make e2e-agent 만) API 서버 경로(P35 14절): deploy/dev/lab/agent_route.py 가 kubecontext 클라이언트
 #            (via=apiserver)와 bearer_service_client 로 이 Agent 의 /metrics·/chat(Add)을 부르고, {"sleep": 6, "tool": "Add", "after": 5} 채팅을
 #            2초 뒤 끊는다. 다음 턴이 409 turn_in_progress 이고 가벼운 읽기(?view=progress)가 done 전에 결과를 받은 Add 카드를
@@ -321,7 +333,7 @@ TURN_TTL=60            # local 의 TOOLGENT_TURN_TOKEN_TTL_SECONDS. 가장 짧�
 TURN_SLEEP=75          # 7t 의 턴이 Add 를 부르기 전에 기다리는 초. 수명보다 길고 턴 타임아웃(120초)보다 짧다
 LONG_ADD_MSG="{\"sleep\": $TURN_SLEEP, \"tool\": \"Add\", \"args\": {\"a\": 5, \"b\": 6}}"
 ACCESS_LOST="turn_access_lost"      # 접근을 잃은 사람의 턴이 멈춘 오류 코드 (runtime/cancel.py, P78 7절)
-APPROVER_NAME="approver-e2e"         # local: $TENANT 의 developer 라 agent:approve 를 쥔 승인자 (8t·8u·8v)
+APPROVER_NAME="approver-e2e"         # local: $TENANT 의 developer 라 agent:approve 를 쥔 승인자 (8t 에서 8y)
 TURN_GROUP="agent-e2e-developers"    # oidc: $TENANT 의 developer 로 매핑해 관리자 토큰에 싣는 그룹
 # oidc 의 Gateway 소스가 쓰는 mock-oidc 의 client credentials (deploy/dev/mock-oidc.yaml). 비밀은 개발용 고정값이다
 OAUTH_CLIENT_ID="agent-dev"; OAUTH_CLIENT_SECRET="agent-dev-secret"; OAUTH_SECRET="agent-oauth-e2e"
@@ -621,8 +633,8 @@ for line in sys.stdin:
 # all_modern -> $WORK/body(GET /metrics)의 tools.protocols 가 비지 않았고 소스마다 MCP_MODERN 이면 True (P35 11절)
 all_modern() { jq_ "bool(d['tools']['protocols']) and set(d['tools']['protocols'].values()) == {'$MCP_MODERN'}"; }
 
-# --- 턴 위임 토큰 (P53). 1t·5g·7t·8t·8u·8v·9t·13(t) ---------------------------------------------------------
-# chat_as TOKEN PATH JSON: 그 사람의 토큰으로 여는 chat (8t·8u·8v 의 승인자). chat 이 읽는 AUTH 를 이 호출 동안만 바꾼다
+# --- 턴 위임 토큰 (P53). 1t·5g·7t·8t·8u·8x·9t·13(t) ---------------------------------------------------------
+# chat_as TOKEN PATH JSON: 그 사람의 토큰으로 여는 chat (8t 에서 8y 의 승인자). chat 이 읽는 AUTH 를 이 호출 동안만 바꾼다
 chat_as() { local AUTH=(-H "Authorization: Bearer $1"); shift; chat "$@"; }
 # admin_member ROLE: 관리자의 $TENANT manual 소속을 ROLE 로 둔다. 비면 뺀다. 7t·8u 가 사람이 테넌트에서 빠진 경우를 만든다
 admin_member() { local_set_member "$TENANT" "$ADMIN_SUB" "$1"; }
@@ -671,6 +683,31 @@ resume_grant() {
   [ "$(json_of "$WORK/grants.json" "bool(d) and (lambda g: g.get('trigger') == 'decide' and ($3))(d[-1])")" = True ] \
     || die "$1" "the resume's grant in session $2: $GRANT_NOTE"
 }
+
+# --- 대화의 내용은 대화한 사람의 것이다 (P90). 8t·8u·8v·8w·8x·8y ------------------------------------------
+# 소유자가 아닌 사람의 결정은 줄인 스트림으로 답한다. 이벤트는 interrupt·done·error 뿐이고 done 은 상태 칸만 싣는다
+REDUCED_EVENTS='{"interrupt", "done", "error"}'
+REDUCED_DONE='{"session_id", "turn", "turn_id", "trace_id", "usage", "tool_calls"}'
+# reduced_done CODE: 결정의 재개가 200 이고 줄인 스트림이 done 으로 끝났다 ($WORK/sse). 모델의 글과 Tool 결과는 없다
+reduced_done() {
+  [ "$1" = 200 ] \
+    && [ "$(sse_ "set(names) <= $REDUCED_EVENTS and names[-1] == 'done' and set(first('done')) <= $REDUCED_DONE and bool(first('done').get('turn_id'))")" = True ]
+}
+# owner_divide SID EXPR: 소유자(관리자)가 읽은 그 세션의 전사에 Divide 카드 c 가 있고 EXPR 이 True 다. 재개의 결과는
+# 소유자의 대화에 남는다. 본문은 $WORK/body 에 남는다
+owner_divide() {
+  api GET "/agents/$AG_ID/sessions/$1" >/dev/null
+  jq_ "any(($2) for c in ((d.get('transcript') or {}).get('items') or []) if c['kind'] == 'tool_call' and c['call']['name'] == 'Divide')"
+}
+DIVIDE_OK="(c.get('result') or {}).get('status') == 'success'"
+# 세션 상세($WORK/body)가 내용 없이 상태만이다: access none, 제목·메시지 요약·전사가 없다
+NO_CONTENT="d['session']['access'] == 'none' and d['session'].get('title') is None and not d.get('messages') and not d.get('transcript')"
+# read_whole ACCESS -> 세션 상세($WORK/body)를 그 허락(shared·inspect)으로 전사까지 읽었고 읽을 수 있는 끝이 있으면 True
+read_whole() { jq_ "d['session']['access'] == '$1' and bool(d['session'].get('access_until')) and bool((d.get('transcript') or {}).get('items'))"; }
+# reads_of ACTION SID SUB -> 그 사람이 그 동작으로 그 세션 상세를 읽은 성공 감사 행의 수 (audit_seen)
+reads_of() { audit_seen "$1" "/api/agents/$AG_ID/sessions/$2" "$3"; }
+# 트레이스($WORK/body)의 span 이나 점 가운데 본문이 든 것이 있다. 주 Agent 는 본문을 기록한다(STEP 5)
+TRACE_HAS_BODY="any(x.get('body') for x in d['spans'] + d['points'])"
 
 # --- 외부 경로 (STEP 13). Traefik LoadBalancer IP 에 host 를 못 박는다 (e2e_gateway.sh 와 같은 방식) -------
 LB_IP=""; EXT_URL="http://$EXT_HOST"
@@ -856,7 +893,7 @@ else
   [ "$(platform_config TOOLGENT_TURN_TOKENS_ENABLED)" = true ] || die 1t "ConfigMap $AUTH_MODE_CONFIGMAP lacks TOOLGENT_TURN_TOKENS_ENABLED=true after STEP 0"
   if [ "$AUTH_MODE" = local ]; then
     turn_member_developer 1t
-    # 8t·8u·8v 의 승인자. developer 라 agent:approve 를 쥔다. 로그인은 쓰기 직전(8t)에 한다
+    # 8t 에서 8y 의 승인자. developer 라 agent:approve 를 쥔다. 로그인은 쓰기 직전(8t)에 한다
     APPROVER_SUB="$(local_user_ensure "$APPROVER_NAME")" || die 1t "creating $APPROVER_NAME failed"
     APPROVER_ADDED=1
     local_set_member "$TENANT" "$APPROVER_SUB" developer || die 1t "making $APPROVER_NAME a developer of $TENANT failed"
@@ -953,8 +990,9 @@ cp "$WORK/body" "$WORK/templates.json"
 # 둔다. 없으면 memory 노드와 그것을 필요로 하는 분당 한도·승인을 뺀 인메모리 경로다
 MEMORY_ARGS=()
 [ -z "$DS_ID" ] || MEMORY_ARGS=(--ds-id "$DS_ID" --long-term-days 30 --files --approve-edit --rate-limit)
+# 관측 본문을 기록한다. 8w·8x 가 남의 대화의 본문이 승인자에게서 빠지고 소유자와 읽는 사람에게는 남는지 본다
 python3 "$HERE/lib/agent_body.py" "$WORK/templates.json" "$WORK/agent.json" --name "$AG_NAME" --display "$AG_DISPLAY" \
-  --provider "$STUB_PROVIDER" --source "mcp_instance:$MS_ID" ${MEMORY_ARGS[@]+"${MEMORY_ARGS[@]}"}
+  --provider "$STUB_PROVIDER" --source "mcp_instance:$MS_ID" --record-bodies ${MEMORY_ARGS[@]+"${MEMORY_ARGS[@]}"}
 # 이름 충돌(409)은 지우지 않고 PUT 으로 덮는다 (맨 위 "재실행의 409"). 끝나면 $WORK/body 가 저장 응답이다
 save_doc 5 /agents "$AG_NAME" "$(cat "$WORK/agent.json")"
 AG_ID="$SAVED_ID"; AG_REV="$(jq_ 'd["revision"]')"
@@ -1439,47 +1477,147 @@ else
   skip 8e "HITL needs the memory node (Postgres); step 4 skipped"
 fi
 
-# ---------- 8t·8u·8v. 승인자의 재개가 누구의 이름으로 가는가 (P53 5.3절, local) ----------
+# ---------- 8t·8u·8v·8w·8x·8y. 승인자의 재개와 남의 대화 (P53 5.3절, P90, local) ----------
 # 관리자(소유자)의 Divide 보류를 승인자가 정한다. 고친 것 없는 승인은 소유자가 확인을 지나면 소유자의 이름으로 가고 승인자는
-# 위임 기록의 decided_by 에 남는다(8t). 소유자가 테넌트에서 빠졌으면(8u) 또는 승인자가 인자를 고쳤으면(8v) 승인자 자신의
-# 위임이고 소유자는 session_owner 다. Divide 의 감사 기록은 9t 가 본다
+# 위임 기록의 decided_by 에 남는다(8t). 소유자가 테넌트에서 빠졌으면(8u) 승인자 자신의 위임이고 소유자는 session_owner 다.
+# 대화를 읽지 못하는 승인자는 줄인 스트림을 받고 글이 든 결정(고치기, 사유 있는 거절)은 거절된다(8v). 내용은 소유자의 것이라
+# 승인자는 상태만 본다(8w). 소유자가 공유하면 승인자가 읽고 고칠 수 있고 그 고치기는 승인자 자신의 위임이다(8x). 사유를 적은
+# 열람은 소유자에게 보인다(8y). Divide 의 감사 기록은 9t 가 본다
 if [ "$AUTH_MODE" = local ] && [ "$HAS_MEMORY" = 1 ]; then
   APPROVER_TOKEN="$(local_login_any "$APPROVER_NAME" "$LOCAL_PW")"
   [ -n "$APPROVER_TOKEN" ] || die 8t "login as $APPROVER_NAME failed"
   pending_divide 8t; SIDT="$PENDING_SID"
+  # 남의 보류 호출은 승인자에게 보이고 그 읽기는 감사에 남는다
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/sessions/$SIDT/pending")"
+  { [ "$code" = 200 ] && [ "$(jq_ "[a['name'] for a in d['action_requests']] == ['Divide']")" = True ]; } \
+    || die 8t "the approver's GET pending of $SIDT -> $code $(cat "$WORK/body")"
+  [ "$(audit_seen get_agent_pending "/api/agents/$AG_ID/sessions/$SIDT/pending" "$APPROVER_SUB")" = 1 ] \
+    || die 8t "the approver's read of the waiting call in $SIDT left no single audit row: $(cat "$WORK/body")"
   T8_BEFORE="$(cluster_now)" || die 8t "reading the platform's clock failed"
   code="$(chat_as "$APPROVER_TOKEN" "/agents/$AG_ID/sessions/$SIDT/decisions" '{"decisions": [{"type": "approve"}]}' -D "$WORK/chat.hdr")"
-  divide_done "$code" \
-    || { cp "$WORK/sse" "$WORK/body"; die 8t "the approver's approve of $SIDT -> $code $(sse_ 'names')"; }
+  reduced_done "$code" \
+    || { cp "$WORK/sse" "$WORK/body"; die 8t "the approver's approve of $SIDT -> $code $(sse_ 'names') (expected the reduced stream ending in done)"; }
+  T8T_TRACE="$(sse_ 'first("done")["trace_id"]')"
   turn_window 8t "$AG_ID" "$SIDT" "$(hdr x-toolgent-turn-grant "$WORK/chat.hdr")" "$T8_BEFORE" "$(cluster_now)"
   T8T_SINCE="$TURN_SINCE"; T8T_UNTIL="$TURN_UNTIL"
+  [ "$(owner_divide "$SIDT" "$DIVIDE_OK")" = True ] || die 8t "the owner's transcript of $SIDT lacks the successful Divide: $(jq_ 'd.get("transcript")')"
   resume_grant 8t "$SIDT" "g['sub'] == '$ADMIN_SUB' and g.get('decided_by') == '$APPROVER_SUB' and not g.get('session_owner')"
-  pass 8t "$APPROVER_NAME approved the admin's Divide in $SIDT -> done; the resume runs as the owner: $GRANT_NOTE"
+  pass 8t "$APPROVER_NAME read the admin's waiting Divide (one audit row) and approved it in $SIDT -> reduced stream to done, the result in the owner's transcript; the resume runs as the owner: $GRANT_NOTE"
   pending_divide 8u; SIDU="$PENDING_SID"
   admin_member "" || die 8u "removing the admin from $TENANT before the approval failed"
   T8_BEFORE="$(cluster_now)" || die 8u "reading the platform's clock failed"
   code="$(chat_as "$APPROVER_TOKEN" "/agents/$AG_ID/sessions/$SIDU/decisions" '{"decisions": [{"type": "approve"}]}' -D "$WORK/chat.hdr")"
   T8_AFTER="$(cluster_now)" || die 8u "reading the platform's clock failed"
   admin_member developer || die 8u "making the admin a developer of $TENANT again failed"
-  divide_done "$code" \
-    || { cp "$WORK/sse" "$WORK/body"; die 8u "the approver's approve of $SIDU after the owner left $TENANT -> $code $(sse_ 'names')"; }
+  reduced_done "$code" \
+    || { cp "$WORK/sse" "$WORK/body"; die 8u "the approver's approve of $SIDU after the owner left $TENANT -> $code $(sse_ 'names') (expected the reduced stream ending in done)"; }
   turn_window 8u "$AG_ID" "$SIDU" "$(hdr x-toolgent-turn-grant "$WORK/chat.hdr")" "$T8_BEFORE" "$T8_AFTER"
   T8U_SINCE="$TURN_SINCE"; T8U_UNTIL="$TURN_UNTIL"
+  [ "$(owner_divide "$SIDU" "$DIVIDE_OK")" = True ] || die 8u "the owner's transcript of $SIDU lacks the successful Divide: $(jq_ 'd.get("transcript")')"
   resume_grant 8u "$SIDU" "g['sub'] == '$APPROVER_SUB' and g.get('session_owner') == '$ADMIN_SUB'"
-  pass 8u "the admin left $TENANT before $APPROVER_NAME approved $SIDU -> done under the approver's own grant: $GRANT_NOTE"
+  pass 8u "the admin left $TENANT before $APPROVER_NAME approved $SIDU -> reduced stream to done under the approver's own grant: $GRANT_NOTE"
+  # 8v. 대화를 읽지 못하는 승인자의 글은 모델에 닿지 않는다. 런타임을 부르기 전에 거절되고 보류는 그대로다
   pending_divide 8v; SIDV="$PENDING_SID"
-  T8_BEFORE="$(cluster_now)" || die 8v "reading the platform's clock failed"
+  code="$(chat_as "$APPROVER_TOKEN" "/agents/$AG_ID/sessions/$SIDV/decisions" "$(edit_body Divide "$EDIT_ARGS")")"
+  { [ "$code" = 403 ] && [ "$(error_code "$WORK/sse")" = not_session_owner ]; } \
+    || { cp "$WORK/sse" "$WORK/body"; die 8v "the approver's edit of $SIDV without a share -> $code (expected 403 not_session_owner)"; }
+  code="$(chat_as "$APPROVER_TOKEN" "/agents/$AG_ID/sessions/$SIDV/decisions" '{"decisions": [{"type": "reject", "message": "다른 값으로 다시 하라"}]}')"
+  { [ "$code" = 403 ] && [ "$(error_code "$WORK/sse")" = not_session_owner ]; } \
+    || { cp "$WORK/sse" "$WORK/body"; die 8v "the approver's reject with text in $SIDV -> $code (expected 403 not_session_owner)"; }
+  code="$(api GET "/agents/$AG_ID/sessions/$SIDV")"
+  [ "$(jq_ 'd["session"]["status"], d["pending"]')" = "pending True" ] || die 8v "session $SIDV after the refused decisions: $(jq_ 'd["session"]["status"], d["pending"]') (expected pending True)"
+  pass 8v "$APPROVER_NAME without a share: edit and reject with text in $SIDV -> 403 not_session_owner, the session stays pending"
+  # 8w. 승인자는 남의 대화의 상태만 본다: 상세·목록에 제목과 전사가 없고 파일은 403, 트레이스·이벤트에 본문이 없다
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/sessions/$SIDT")"
+  { [ "$code" = 200 ] && [ "$(jq_ "$NO_CONTENT")" = True ]; } || die 8w "the approver's GET of the admin's $SIDT -> $code $(cat "$WORK/body") (expected access none without title, messages or transcript)"
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/sessions?all_users=true&limit=1000")"
+  { [ "$code" = 200 ] && [ "$(jq_ "[(s['access'], s.get('title')) for s in d['sessions'] if s['session_id'] == '$SIDT'] == [('none', None)]")" = True ]; } \
+    || die 8w "the approver's list with all_users -> $code: row of $SIDT $(jq_ "[s for s in d.get('sessions', []) if s['session_id'] == '$SIDT']")"
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/sessions?all_users=true&q=Divide")"
+  { [ "$code" = 422 ] && [ "$(error_code "$WORK/body")" = invalid_value ]; } || die 8w "a title search with all_users -> $code $(cat "$WORK/body") (expected 422 invalid_value)"
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/sessions/$SIDT/files")"
+  { [ "$code" = 403 ] && [ "$(error_code "$WORK/body")" = not_session_owner ]; } || die 8w "the approver's file list of $SIDT -> $code $(cat "$WORK/body") (expected 403 not_session_owner)"
+  # 재개의 트레이스는 이벤트가 들어온 뒤에 보인다. 수집기가 60초마다 읽으므로 기다린다
+  for ((i = 0; i < 30; i++)); do
+    code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/traces/$T8T_TRACE")"
+    [ "$code" = 200 ] && [ "$(jq_ 'd["root"] is not None and d["root"]["status"] != "running"')" = True ] && break
+    sleep 5
+  done
+  { [ "$code" = 200 ] && [ "$(jq_ "d['bodies_hidden'] is True and not ($TRACE_HAS_BODY)")" = True ]; } \
+    || die 8w "the approver's trace $T8T_TRACE of $SIDT -> $code (expected bodies_hidden and no body): $(jq_ '{k: d.get(k) for k in ("bodies_hidden", "root")}')"
+  code="$(api GET "/agents/$AG_ID/traces/$T8T_TRACE")"
+  { [ "$code" = 200 ] && [ "$(jq_ "d['bodies_hidden'] is False and $TRACE_HAS_BODY")" = True ]; } \
+    || die 8w "the owner's trace $T8T_TRACE -> $code bodies_hidden $(jq_ 'd.get("bodies_hidden")') (expected False with bodies)"
+  # 결정 줄의 user_sub 는 결정한 승인자지만 그 줄도 소유자의 대화라 본문이 빠진다
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/events?session_id=$SIDT&limit=100")"
+  { [ "$code" = 200 ] && [ "$(jq_ "not any(e.get('body') for e in d) and any(e.get('body_hidden') for e in d)")" = True ]; } \
+    || die 8w "the approver's events of $SIDT -> $code: with a body $(jq_ '[e["event"] for e in d if e.get("body")]'), hidden $(jq_ '[e["event"] for e in d if e.get("body_hidden")]')"
+  W_HIDDEN="$(jq_ 'sorted({e["event"] for e in d if e.get("body_hidden")})')"
+  code="$(api GET "/agents/$AG_ID/events?session_id=$SIDT&limit=100")"
+  { [ "$code" = 200 ] && [ "$(jq_ "any(e.get('body') for e in d) and not any(e.get('body_hidden') for e in d)")" = True ]; } \
+    || die 8w "the owner's events of $SIDT -> $code: no body or a hidden one $(jq_ '[(e["event"], bool(e.get("body")), e.get("body_hidden")) for e in d]')"
+  pass 8w "$APPROVER_NAME on the admin's $SIDT: detail and list row without title or transcript (access none), all_users with q -> 422, files -> 403, trace $T8T_TRACE bodies_hidden without bodies (the owner's with them), events with bodies hidden $W_HIDDEN (the owner's with bodies)"
+  # 8x. 소유자가 공유하면 승인자가 대화를 읽고(감사), 소유자는 읽은 사람을 본다. 읽는 사람의 고치기는 승인자 자신의 위임이다.
+  # 공유를 끝내면 다시 상태만 본다
+  code="$(api PUT "/agents/$AG_ID/sessions/$SIDV/share")"
+  { [ "$code" = 200 ] && [ -n "$(jq_ 'd.get("expires_at") or ""')" ]; } || die 8x "the owner's share of $SIDV -> $code $(cat "$WORK/body")"
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/sessions/$SIDV")"
+  { [ "$code" = 200 ] && [ "$(read_whole shared)" = True ]; } || die 8x "the approver's GET of the shared $SIDV -> $code $(jq_ '{k: d["session"].get(k) for k in ("access", "access_until")} if "session" in d else d')"
+  [ "$(reads_of get_agent_session "$SIDV" "$APPROVER_SUB")" -ge 1 ] || die 8x "no audit row for the approver's read of the shared $SIDV"
+  code="$(api GET "/agents/$AG_ID/sessions/$SIDV")"
+  { [ "$code" = 200 ] && [ "$(jq_ "'$APPROVER_SUB' in [r['sub'] for r in (d.get('share') or {}).get('read_by', [])]")" = True ]; } \
+    || die 8x "the owner's detail of $SIDV does not list $APPROVER_NAME as a reader: $(jq_ 'd.get("share")')"
+  [ "$(reads_of get_agent_session "$SIDV" "$ADMIN_SUB")" = 0 ] || die 8x "the owner's own reads of $SIDV left audit rows"
+  # 공유로 받은 이벤트 본문도 감사에 남는다. 행 수는 실행을 건너 쌓이므로 앞뒤를 견준다. 8v 의 이벤트가 들어올 때까지 기다린다
+  EVENTS_PATH="/api/agents/$AG_ID/events"
+  X_EVENT_READS="$(audit_count list_agent_events "$EVENTS_PATH" "$APPROVER_SUB")"
+  for ((i = 0; i < 30; i++)); do
+    code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/events?session_id=$SIDV&limit=100")"
+    [ "$code" = 200 ] && [ "$(jq_ "any(e.get('body') for e in d)")" = True ] && break
+    sleep 5
+  done
+  { [ "$code" = 200 ] && [ "$(jq_ "any(e.get('body') for e in d) and not any(e.get('body_hidden') for e in d)")" = True ]; } \
+    || die 8x "the approver's events of the shared $SIDV -> $code: $(jq_ '[(e["event"], bool(e.get("body")), e.get("body_hidden")) for e in d] if isinstance(d, list) else d')"
+  [ "$(audit_seen list_agent_events "$EVENTS_PATH" "$APPROVER_SUB")" -gt "${X_EVENT_READS:-0}" ] \
+    || die 8x "the approver's event bodies of the shared $SIDV left no new audit row ($X_EVENT_READS before)"
+  T8_BEFORE="$(cluster_now)" || die 8x "reading the platform's clock failed"
   code="$(chat_as "$APPROVER_TOKEN" "/agents/$AG_ID/sessions/$SIDV/decisions" "$(edit_body Divide "$EDIT_ARGS")" -D "$WORK/chat.hdr")"
-  divide_done "$code" \
-    || { cp "$WORK/sse" "$WORK/body"; die 8v "the approver's edit of $SIDV -> $code $(sse_ 'names')"; }
-  turn_window 8v "$AG_ID" "$SIDV" "$(hdr x-toolgent-turn-grant "$WORK/chat.hdr")" "$T8_BEFORE" "$(cluster_now)"
-  T8V_SINCE="$TURN_SINCE"; T8V_UNTIL="$TURN_UNTIL"
-  resume_grant 8v "$SIDV" "g['sub'] == '$APPROVER_SUB' and g.get('session_owner') == '$ADMIN_SUB'"
-  pass 8v "$APPROVER_NAME edited the admin's Divide in $SIDV to $EDIT_ARGS -> done under the approver's own grant: $GRANT_NOTE"
+  reduced_done "$code" \
+    || { cp "$WORK/sse" "$WORK/body"; die 8x "the reader's edit of $SIDV -> $code $(sse_ 'names') (expected the reduced stream ending in done)"; }
+  turn_window 8x "$AG_ID" "$SIDV" "$(hdr x-toolgent-turn-grant "$WORK/chat.hdr")" "$T8_BEFORE" "$(cluster_now)"
+  T8X_SINCE="$TURN_SINCE"; T8X_UNTIL="$TURN_UNTIL"
+  [ "$(owner_divide "$SIDV" "$DIVIDE_OK and c['call']['args'] == json.loads('$EDIT_ARGS') and '$EDIT_RESULT' in str(c['result'].get('content'))")" = True ] \
+    || die 8x "the owner's transcript of $SIDV lacks the edited Divide with $EDIT_RESULT: $(jq_ 'd.get("transcript")')"
+  resume_grant 8x "$SIDV" "g['sub'] == '$APPROVER_SUB' and g.get('session_owner') == '$ADMIN_SUB'"
+  code="$(api DELETE "/agents/$AG_ID/sessions/$SIDV/share")"
+  [ "$code" = 204 ] || die 8x "ending the share of $SIDV -> $code $(cat "$WORK/body")"
+  code="$(api DELETE "/agents/$AG_ID/sessions/$SIDV/share")"
+  [ "$code" = 404 ] || die 8x "ending the share of $SIDV again -> $code (expected 404: no open share)"
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/sessions/$SIDV")"
+  { [ "$code" = 200 ] && [ "$(jq_ "$NO_CONTENT")" = True ]; } || die 8x "the approver's GET of $SIDV after the share ended -> $code $(cat "$WORK/body")"
+  pass 8x "the admin shared $SIDV: $APPROVER_NAME read it whole and its event bodies (both audited, listed in read_by; the owner's reads unaudited) and edited the Divide to $EDIT_RESULT under the approver's own grant ($GRANT_NOTE); share ended -> 204, again 404, content gone for the approver"
+  # 8y. 사유를 적은 열람: agent:inspect 가 없는 개발자는 열지 못하고, 관리자(platform-admin)가 연 열람은 소유자에게 보인다
+  code="$(chat_as "$APPROVER_TOKEN" "/agents/$AG_ID/chat" "$(msg "열람 확인용 대화")")"
+  { [ "$code" = 200 ] && [ "$(sse_ 'names[-1]')" = "done" ]; } || { cp "$WORK/sse" "$WORK/body"; die 8y "the approver's own chat -> $code $(sse_ 'names')"; }
+  SIDI="$(sse_ 'first("done")["session_id"]')"
+  code="$(api_as "$APPROVER_TOKEN" POST "/agents/$AG_ID/sessions/$SIDT/inspect" '{"reason": "범위 밖 확인"}')"
+  [ "$code" = 403 ] || die 8y "an inspection by $APPROVER_NAME (developer, no agent:inspect) -> $code (expected 403)"
+  code="$(api GET "/agents/$AG_ID/sessions/$SIDI")"
+  { [ "$code" = 200 ] && [ "$(jq_ "$NO_CONTENT")" = True ]; } || die 8y "the admin's GET of $SIDI before the inspection -> $code $(cat "$WORK/body")"
+  INSPECT_REASON="e2e 장애 확인"
+  code="$(api POST "/agents/$AG_ID/sessions/$SIDI/inspect" "{\"reason\": \"$INSPECT_REASON\"}")"
+  { [ "$code" = 201 ] && [ "$(jq_ 'd["reader_sub"], d["reason"]')" = "$ADMIN_SUB $INSPECT_REASON" ]; } || die 8y "the admin's inspection of $SIDI -> $code $(cat "$WORK/body")"
+  code="$(api GET "/agents/$AG_ID/sessions/$SIDI")"
+  { [ "$code" = 200 ] && [ "$(read_whole inspect)" = True ]; } || die 8y "the admin's GET of $SIDI under the inspection -> $code $(jq_ '{k: d["session"].get(k) for k in ("access", "access_until")} if "session" in d else d')"
+  [ "$(reads_of get_agent_session "$SIDI" "$ADMIN_SUB")" -ge 1 ] || die 8y "no audit row for the admin's read of $SIDI under the inspection"
+  code="$(api_as "$APPROVER_TOKEN" GET "/agents/$AG_ID/sessions/$SIDI")"
+  { [ "$code" = 200 ] && [ "$(jq_ "[(i['reader_sub'], i['reason']) for i in d['inspections']] == [('$ADMIN_SUB', '$INSPECT_REASON')]")" = True ]; } \
+    || die 8y "the owner's detail of $SIDI does not show the inspection: $code $(jq_ 'd.get("inspections")')"
+  pass 8y "$APPROVER_NAME (developer) could not inspect; the admin inspected $APPROVER_NAME's $SIDI with a reason -> read whole (audited), the owner's detail shows who and why"
 elif [ "$AUTH_MODE" = local ]; then
   skip 8t "an approver's resume needs the HITL turn (memory node); step 4 skipped"
 else
-  cond_skip 8t "an approver's resume is checked in local mode, where the platform confirms the owner again (8t·8u·8v)"
+  cond_skip 8t "an approver's resume and the reads of another person's conversation are checked in local mode, where the platform confirms the owner (8t to 8y)"
 fi
 
 # ---------- 8m. 장기 기억 (D34): 세션을 건너 남고, 임시 턴은 안 남는다 ----------
@@ -1648,7 +1786,7 @@ else
     if [ "$HAS_MEMORY" = 1 ]; then
       AUDIT_SPECS+=("8t Divide|$T8T_SINCE|$T8T_UNTIL|$MS_ID|Divide|$ADMIN_SUB|$AGENT_ACT|1"
         "8u Divide|$T8U_SINCE|$T8U_UNTIL|$MS_ID|Divide|$APPROVER_SUB|$AGENT_ACT|1"
-        "8v Divide|$T8V_SINCE|$T8V_UNTIL|$MS_ID|Divide|$APPROVER_SUB|$AGENT_ACT|1")
+        "8x Divide|$T8X_SINCE|$T8X_UNTIL|$MS_ID|Divide|$APPROVER_SUB|$AGENT_ACT|1")
     fi
   fi
   audit_expect 9t "$T7_SINCE" "${AUDIT_SPECS[@]}"

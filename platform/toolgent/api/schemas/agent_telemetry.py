@@ -251,6 +251,9 @@ class AgentEventOut(BaseModel):
     instance: dict[str, Any] | None = None
     data: dict[str, Any] = {}
     body: dict[str, Any] | None = None
+    # 부른 사람이 그 대화를 읽지 못해 이 줄의 본문을 뺐다 (P90 5.6절). 본문이 처음부터 없던 줄에는
+    # 없다
+    body_hidden: bool | None = None
     collected_at: UtcDatetime | None = None
 
 
@@ -373,3 +376,5 @@ class AgentTraceOut(BaseModel):
     truncated: bool
     truncated_by: Literal["spans", "events"] | None
     limit: int
+    # 부른 사람이 그 대화를 읽지 못해 span 과 점의 본문(`body`)을 뺐다 (P90 5.6절)
+    bodies_hidden: bool = False

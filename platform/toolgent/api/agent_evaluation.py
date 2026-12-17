@@ -1,7 +1,7 @@
 """Agent 평가 세트, 사례와 실행의 라우트 (P45 7절·9절·13절, D109).
 
-읽기는 남의 대화를 읽는 범위와 같은 `agent:approve` 이고 쓰기는 `agent:write` 를 더한다. 사례 목록은
-대화에서 복사한 질문과 답을 담을 수 있어 인용 원문 내려받기처럼 읽기도 감사에 남는다
+읽기는 Agent 를 만드는 사람의 scope 인 `agent:approve` 이고 쓰기는 `agent:write` 를 더한다. 사례
+목록은 대화에서 복사한 질문과 답을 담을 수 있어 인용 원문 내려받기처럼 읽기도 감사에 남는다
 (`audit/middleware.py` `AUDITED_READ_PATHS`). 실행의 시작과 취소는 `agent:deploy` 를 더하고, 실행
 하나의 읽기도 결과의 내용을 담을 수 있어 감사에 남는다. 미리 보기의 id 는 Agent 가 아니라 404 다.
 배포 게이트(12절)의 설정은 `agent:deploy` 와 `agent:approve` 다.
@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request, status
 from starlette.responses import Response
 
-from toolgent.api._agent_proxy import get_agent_or_404, owned_session
+from toolgent.api._agent_proxy import get_agent_or_404, runtime_session
 from toolgent.api.agents import APPROVE, DEPLOY, WRITE, Agents, Service
 from toolgent.api.deps import Tenant, User
 from toolgent.api.schemas import ERROR_RESPONSES
@@ -197,12 +197,14 @@ async def copy_rated_turn(
     body: FromTurnBody,
 ) -> dict[str, Any]:
     """평가를 받은 턴의 질문과 답을 저장하기 전의 사례로 돌려준다 (8절). 앞선 질문은 복사하지
-    않는다. 대화한 사람이 동의하지 않았으면 409 `evaluation_consent_missing`, 다시 생성으로 걷힌
-    턴이나 전사의 보존 기간이 지난 턴은 404 `turn_not_found` 다."""
+    않는다. 대화한 사람이 동의하지 않았으면 세션을 읽기 전에 409 `evaluation_consent_missing`, 다시
+    생성으로 걷힌 턴이나 전사의 보존 기간이 지난 턴은 404 `turn_not_found` 다. 동의가 그 턴을 읽게
+    하므로 세션은 공유 없이 플랫폼의 일로 읽는다."""
     agent = await get_agent_or_404(store, tenant, agent_id)
     await sets.get_set(agent, set_id)
-    session = await owned_session(service, agent, body.session_id, user, approver=True)
-    return await copies.draft(agent, session, session_id=body.session_id, turn_id=body.turn_id)
+    rating = await copies.rating_to_copy(agent, body.session_id, body.turn_id)
+    session = await runtime_session(service, agent, body.session_id, user, approver=True)
+    return copies.draft(agent, rating, session)
 
 
 @router.put(CASE, response_model=EvaluationCaseOut, dependencies=[APPROVE, WRITE])

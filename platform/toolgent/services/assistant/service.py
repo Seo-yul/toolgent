@@ -43,11 +43,12 @@ from toolgent.auth.principal import Principal
 from toolgent.config import Settings
 from toolgent.errors import ServiceError
 from toolgent.secrets import SecretStore
+from toolgent.services.agent_runtime import sse_message
 from toolgent.services.assistant.loop import Decision, Limits, Outcome, TurnContext, TurnLoop
 from toolgent.services.assistant.model import build_chat_model
 from toolgent.services.assistant.proposals import Proposals, Review, proposal_of
 from toolgent.services.assistant.schema import ToolDef
-from toolgent.services.assistant.tools import Refused, ToolExecutor, dumps
+from toolgent.services.assistant.tools import Refused, ToolExecutor
 from toolgent.services.llm_endpoint import Endpoint, LlmEndpoints
 from toolgent.services.llm_providers import ProviderError, provider_named
 from toolgent.services.usage.ledger import CallMeter, CallSite, UsageLedger, metered
@@ -87,7 +88,7 @@ def turn_lease_name(sub: str) -> str:
 
 
 def sse(name: str, data: dict[str, Any]) -> bytes:
-    return f"event: {name}\ndata: {dumps(data)}\n\n".encode()
+    return sse_message(name, data).encode()
 
 
 class EventQueue:
