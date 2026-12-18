@@ -507,16 +507,15 @@ async def upload_chat_attachment(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     service: Service,
     uploads: Uploads,
-    agent_id: str,
     file: Annotated[UploadFile, File()],
 ) -> AgentUploadOut:
     """채팅에 붙일 파일 하나를 업로드한다(문서 10MiB, 이미지 2MiB). 문서는 지금 글을 뽑아 쪽 수와
     글자 수를 돌려주고, 보낼 때는 `id` 만 `/chat` 의 `attachments` 에 싣는다. 1시간 안에 보내지
-    않으면 사라진다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    않으면 사라진다. 파일은 턴에만 쓰이므로 그 Agent 와 대화할 수 있는 사람(use)만 올린다 (P91
+    5.5절)."""
     return await upload_to(request, doc, tenant, user, service, uploads, file)
 
 

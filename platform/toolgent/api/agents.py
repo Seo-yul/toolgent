@@ -715,13 +715,10 @@ async def sleep_agent(
     response_model_exclude_unset=True,
     dependencies=[CHAT],
 )
-async def wake_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, owners: AgentOwners
-) -> dict[str, Any]:
+async def wake_agent(doc: Usable, service: Service, owners: AgentOwners) -> dict[str, Any]:
     """잠든 Agent 의 파드를 다시 띄운다 (P44 8절). 파드가 뜨기를 기다리지 않고 상태로 답한다.
     깨어 있는 Agent 도 같은 답이고 활동만 적힌다. 홈 챗이 사람이 잠든 Agent 를 고를 때 한 번
-    부른다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    부른다. 턴 앞의 일이라 그 Agent 와 대화할 수 있는 사람(use)만 부른다 (P91 5.5절)."""
     service.proxy.require_deployed(doc, action="wake")
     await service.sleep.wake(doc)
     return await owners.one(_out(doc, await service.status(doc)), doc)
