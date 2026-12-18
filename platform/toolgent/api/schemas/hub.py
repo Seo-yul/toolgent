@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api.schemas import REQUIRED_DEFAULTS, RulesNotice
+from toolgent.api.schemas.owners import PersonRefOut
 from toolgent.auth.hub_access import Access, Subjects
 from toolgent.services.hub_catalog import CatalogEnv, CatalogHeader, CatalogImage, CatalogServer
 from toolgent.store.hub import (
@@ -113,6 +114,8 @@ class HubItemPermissionsOut(PermissionsOut):
 
     replace_header: bool
     replace_secret_env: bool
+    # 소유자를 넘기고 정책을 고치는 것. 그 항목의 테넌트의 소유자와 tenant-admin 이다 (P91 5.3절)
+    owner: bool
 
 
 class HubItemOut(HubItemBase):
@@ -128,6 +131,8 @@ class HubItemOut(HubItemBase):
     access: AccessOut
     auth: HubAuthOut | None = None
     permissions: HubItemPermissionsOut
+    # 소유자 (P91 5.1절). 게시한 객체의 항목은 원본의 소유자다
+    owner: PersonRefOut | None
     # access 에서 파생한 읽기 전용 값. 다른 테넌트에 view 나 consume 이 열려 있으면 shared
     scope: Literal["tenant", "shared"]
 

@@ -20,6 +20,7 @@ from toolgent.api._common import (
     references_out,
     unauthorized,
 )
+from toolgent.api._owners import HubOwnersDep, OwnedKind, Owners, mount_owner_routes, owners_for
 from toolgent.api.deps import (
     BackendAPIs,
     Tenant,
@@ -58,6 +59,7 @@ from toolgent.services.mcp_metrics.reports import McpMetricsReports
 from toolgent.services.mcp_servers import MCPServerService, redeploy_warnings, spec_of_revision
 from toolgent.services.mcp_spec import ProfileValidationError, render_profile_json, scope_for
 from toolgent.store.base import iso_utc
+from toolgent.store.hub import HubItem
 from toolgent.store.mcp_servers import (
     BackendSelection,
     MCPServer,
@@ -70,6 +72,8 @@ from toolgent.store.mcp_servers import (
 from toolgent.store.tenants import Binding
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/mcp-servers", tags=["mcp-servers"])
+KIND = "mcp_server"
+ServerOwners = owners_for(KIND)
 
 
 def get_store(request: Request) -> MongoMCPServerStore:
@@ -229,10 +233,10 @@ async def _hub_refs(
 
 
 async def _out_with_hub(
-    service: MCPServerService, doc: MCPServer, *, principal: Any, tenant: str
+    service: MCPServerService, doc: MCPServer, *, principal: Any, tenant: str, owners: Owners
 ) -> dict[str, Any]:
     refs = await _hub_refs(service, [doc], principal=principal, tenant=tenant)
-    return _out(doc, await service.status(doc), refs.get(doc.id))
+    return await owners.one(_out(doc, await service.status(doc), refs.get(doc.id)), doc)
 
 
 async def _get_or_404(store: MongoMCPServerStore, tenant: str, server_id: str) -> MCPServer:
@@ -249,7 +253,7 @@ async def _get_or_404(store: MongoMCPServerStore, tenant: str, server_id: str) -
     dependencies=[Depends(require_scope("mcp:write"))],
 )
 async def create_server(
-    tenant: Tenant, user: User, service: Service, body: MCPServerBody
+    tenant: Tenant, user: User, service: Service, body: MCPServerBody, owners: ServerOwners
 ) -> dict[str, Any]:
     """정의만 받아 draft 로 저장한다. 배포는 `POST /{id}/deploy` 다."""
     name = validate_name(body.name)
@@ -257,7 +261,7 @@ async def create_server(
     doc = await service.create(
         tenant, name=name, display_name=display_name, spec=_spec_from(body), user_sub=user.sub
     )
-    return _out(doc)
+    return await owners.one(_out(doc), doc)
 
 
 @router.get(
@@ -266,13 +270,14 @@ async def create_server(
     dependencies=[Depends(require_scope("mcp:read"))],
 )
 async def list_servers(
-    tenant: Tenant, store: Servers, service: Service, user: User
+    tenant: Tenant, store: Servers, service: Service, user: User, owners: ServerOwners
 ) -> list[dict[str, Any]]:
     """draft 를 포함한 전부. status 는 배포된 것만 매 요청 CR 을 조회한다."""
     docs = await store.list(tenant, include_draft=True)
     refs = await _hub_refs(service, docs, principal=user, tenant=tenant)
     states = await asyncio.gather(*(service.status(d) for d in docs))
-    return [_out(d, st, refs.get(d.id)) for d, st in zip(docs, states, strict=True)]
+    outs = [_out(d, st, refs.get(d.id)) for d, st in zip(docs, states, strict=True)]
+    return await owners.many(outs, docs)
 
 
 @router.get(
@@ -281,10 +286,15 @@ async def list_servers(
     dependencies=[Depends(require_scope("mcp:read"))],
 )
 async def get_server(
-    tenant: Tenant, store: Servers, service: Service, server_id: str, user: User
+    tenant: Tenant,
+    store: Servers,
+    service: Service,
+    server_id: str,
+    user: User,
+    owners: ServerOwners,
 ) -> dict[str, Any]:
     doc = await _get_or_404(store, tenant, server_id)
-    return await _out_with_hub(service, doc, principal=user, tenant=tenant)
+    return await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
 
 
 @router.get(
@@ -334,6 +344,7 @@ async def put_server(
     service: Service,
     server_id: str,
     body: MCPServerBody,
+    owners: ServerOwners,
 ) -> dict[str, Any]:
     """전체 교체 = 새 리비전. 배포 핀은 그대로라 "r5 저장됨, r2 배포됨" 이 된다. name 은 바꿀 수
     없고 (422 name_immutable) display_name 은 바뀐다 (D24)."""
@@ -344,7 +355,7 @@ async def put_server(
     doc = await service.save(
         doc, display_name=display_name, spec=_spec_from(body, doc.current), user_sub=user.sub
     )
-    out = await _out_with_hub(service, doc, principal=user, tenant=tenant)
+    out = await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
     out["rules_notice"] = (await service.rules_notice(doc, before)).to_dict()
     return out
 
@@ -394,6 +405,7 @@ async def apply_draft(
     server_id: str,
     body: ApplyDraftRequest,
     request: Request,
+    owners: ServerOwners,
 ) -> JSONResponse:
     """overrides job 의 changes 중 accepted_ids(비면 전부) 를 심어 새 리비전을 만든다 (D37).
     채택 결과가 지금과 같으면 200 이고 리비전은 늘지 않는다."""
@@ -408,7 +420,7 @@ async def apply_draft(
         accepted_ids=body.accepted_ids,
         user_sub=user.sub,
     )
-    out = await _out_with_hub(service, doc, principal=user, tenant=tenant)
+    out = await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
     return JSONResponse(status_code=201 if created else 200, content=out)
 
 
@@ -471,6 +483,7 @@ async def clone_server(
     service: Service,
     server_id: str,
     body: CloneRequest,
+    owners: ServerOwners,
 ) -> dict[str, Any]:
     """현재 리비전의 정의를 베낀 draft. exposure 를 주면 배포 설정으로 남는다."""
     doc = await _get_or_404(store, tenant, server_id)
@@ -479,7 +492,7 @@ async def clone_server(
     copy = await service.clone(
         doc, name=name, display_name=display_name, exposure=body.exposure, user_sub=user.sub
     )
-    return _out(copy)
+    return await owners.one(_out(copy), copy)
 
 
 # -- initContainer 가 읽는 profile.json ----------------------------------------------------
@@ -549,6 +562,7 @@ async def deploy_server(
     service: Service,
     server_id: str,
     body: DeployRequest,
+    owners: ServerOwners,
 ) -> dict[str, Any]:
     """현재 리비전을 핀해 클러스터에 띄운다. 클러스터 객체가 새로 생기므로 201 이다. draft 가
     아니면 409 already_deployed."""
@@ -561,7 +575,7 @@ async def deploy_server(
         exposure_sent="exposure" in body.model_fields_set,
     )
     doc = await service.provision(doc)
-    out = await _out_with_hub(service, doc, principal=user, tenant=tenant)
+    out = await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
     # F3a: 클러스터가 NetworkPolicy 를 집행하지 않으면 프록시 무인증이 격리를 보장하지 않는다 (D16)
     cluster = await service.tenancy.clusters.get(doc.cluster_id)
     out["warnings"] = preflight_warnings(cluster.status.preflight if cluster else None) + warnings
@@ -574,13 +588,18 @@ async def deploy_server(
     dependencies=[Depends(require_scope("mcp:deploy"))],
 )
 async def redeploy_server(
-    tenant: Tenant, store: Servers, service: Service, server_id: str, user: User
+    tenant: Tenant,
+    store: Servers,
+    service: Service,
+    server_id: str,
+    user: User,
+    owners: ServerOwners,
 ) -> dict[str, Any]:
     """핀을 현재 리비전으로 옮기고 다시 적용한다."""
     doc = await _get_or_404(store, tenant, server_id)
     before = doc.deployed_inputs
     doc = await service.redeploy(doc)
-    out = await _out_with_hub(service, doc, principal=user, tenant=tenant)
+    out = await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
     out["warnings"] = redeploy_warnings(doc, before)
     return out
 
@@ -591,12 +610,17 @@ async def redeploy_server(
     dependencies=[Depends(require_scope("mcp:deploy"))],
 )
 async def undeploy_server(
-    tenant: Tenant, store: Servers, service: Service, server_id: str, user: User
+    tenant: Tenant,
+    store: Servers,
+    service: Service,
+    server_id: str,
+    user: User,
+    owners: ServerOwners,
 ) -> dict[str, Any]:
     """클러스터에서 내리고 정의는 남긴다. 게시돼 있으면 409 published."""
     doc = await _get_or_404(store, tenant, server_id)
     doc = await service.undeploy(doc)
-    return await _out_with_hub(service, doc, principal=user, tenant=tenant)
+    return await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
 
 
 class PublishBody(BaseModel):
@@ -626,6 +650,7 @@ async def publish_server(
     body: PublishBody,
     response: Response,
     user: User,
+    hub_owners: HubOwnersDep,
 ) -> dict[str, Any]:
     """허브에 `internal` 항목으로 게시한다. 이미 게시돼 있으면 200 으로 그 항목을 돌려준다.
     `deployed` 만 된다 (409 not_deployed)."""
@@ -637,7 +662,7 @@ async def publish_server(
     )
     if not created:
         response.status_code = status.HTTP_200_OK
-    return await item_out_live(service.hub, item, principal=user, tenant=tenant)
+    return await item_out_live(service.hub, item, principal=user, tenant=tenant, owners=hub_owners)
 
 
 @router.delete(
@@ -714,6 +739,7 @@ async def patch_server(
     server_id: str,
     patch: BasicPatch,
     user: User,
+    owners: ServerOwners,
 ) -> dict[str, Any]:
     """배포 쪽 Basic 편집: 정의 필드는 새 리비전, 노출은 설정 갱신, 그 뒤 redeploy. draft 면
     409 not_deployed (정의는 PUT 으로 고친다)."""
@@ -732,7 +758,7 @@ async def patch_server(
         sent=sent,
         user_sub=user.sub,
     )
-    out = await _out_with_hub(service, doc, principal=user, tenant=tenant)
+    out = await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
     out["warnings"] = redeploy_warnings(doc, before)
     return out
 
@@ -753,3 +779,24 @@ async def drift_action(
     if action == "reset":
         return await service.drift_reset(doc)
     return await service.drift_absorb(doc)
+
+
+async def _published_items(request: Request, doc: MCPServer) -> list[HubItem]:
+    item = await request.app.state.hub_items.get_by_instance(doc.id)
+    return [item] if item is not None and item.kind == "internal" else []
+
+
+mount_owner_routes(
+    router,
+    OwnedKind(
+        kind=KIND,
+        id_param="server_id",
+        read=Depends(require_scope("mcp:read")),
+        load=lambda request, tenant, server_id: _get_or_404(
+            request.app.state.mcp_servers, tenant, server_id
+        ),
+        store=lambda request: request.app.state.mcp_servers,
+        deleting=lambda doc: doc.state == "deleting",
+        published=_published_items,
+    ),
+)

@@ -97,6 +97,8 @@ from toolgent.services.oauth.authorize import OAuthAuthorizer
 from toolgent.services.oauth.clients import OAuthClients
 from toolgent.services.oauth.consent import OAuthConsent
 from toolgent.services.oauth.tokens import OAuthTokens
+from toolgent.services.owners import OwnerFill
+from toolgent.services.people import PeopleDirectory
 from toolgent.services.personal_tokens import PersonalTokenService
 from toolgent.services.platform_tools import PlatformTools
 from toolgent.services.reconcile import Reconciler
@@ -430,6 +432,10 @@ class Services:
     approval_choices: ApprovalChoiceService
     # 세션의 내용을 누가 읽는가 (P90 5.1절). Agent·세션 삭제가 그 허락을 지운다
     session_readers: SessionReaders
+    # 테넌트의 사람과 이름 (P91 5.4절). 소유자 줄, 목록의 사람, 사람 고르기 목록이 읽는다
+    people: PeopleDirectory
+    # 소유자 없는 문서에 소유자를 채우는 시작 단계 (P91 5.7절)
+    owner_fill: OwnerFill
     # 답이 인용한 Knowledge 문서의 원문 (P36 7절)
     citation_sources: CitationSources
     # 채팅 첨부의 업로드와 턴에 싣기 (P36 9절). 문서의 글은 toolgent-docparse 가 뽑는다
@@ -548,6 +554,9 @@ class Services:
             self.sandboxes.attach_key(sandbox_key)
         else:
             logger.warning("no home cluster Secret store: the platform issues no tokens")
+        # 소유자 없는 문서에 소유자를 채운다. 앞 판의 레플리카가 롤링 업데이트 도중이나 롤백 뒤에
+        # 만든 문서도 있어 시작할 때마다 돈다 (P91 5.7절)
+        await self.owner_fill.run()
         # 배포가 함께 올린 Redis 의 TLS 끝점을 home 의 기록에 더한다 (P61 5절 3단계)
         await adopt_shipped_redis_tls(
             self.settings, self.cluster_service, self.data_service_service
@@ -1333,6 +1342,10 @@ def build_services(
         deploy_gate=deploy_gate,
         approval_choices=approval_choices,
         session_readers=session_readers,
+        people=PeopleDirectory(
+            stores.memberships, stores.users, stores.idp_people, settings.auth_mode
+        ),
+        owner_fill=OwnerFill(stores.db),
         citation_sources=CitationSources(stores.knowledge, stores.knowledge_files),
         chat_uploads=ChatUploadService(
             stores.chat_uploads, docparse, stores.db, pod_id=settings.pod_id
@@ -1601,6 +1614,7 @@ def attach(app: FastAPI, stores: Stores, services: Services) -> None:
     state.evaluation_copies = services.evaluation_copies
     state.approval_choices = services.approval_choices
     state.session_readers = services.session_readers
+    state.people = services.people
     state.spec_jobs = stores.spec_jobs
     state.spec_job_files = stores.spec_job_files
     state.reconciler = services.reconciler

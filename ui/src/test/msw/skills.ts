@@ -64,6 +64,7 @@ export function skillFixture(rev: SkillRevision, over: Partial<Skill> = {}): Ski
   return {
     id: rev.skill_id,
     tenant: OWNER,
+    owner: null,
     name: rev.frontmatter.name,
     display_name: rev.frontmatter.name,
     revision: rev.revision,
@@ -121,7 +122,7 @@ export function resetSkillState(): void {
       tenant: "acme",
       scope: "shared",
       access: { view: { tenants: ["*"], roles: [], groups: [] }, consume: { tenants: ["*"], roles: [], groups: [] }, manage: { tenants: [], roles: [], groups: [] } },
-      permissions: { view: true, consume: true, manage: false },
+      permissions: { view: true, consume: true, manage: false, owner: false },
     }),
   ];
 }

@@ -21,6 +21,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
+from toolgent.auth.object_access import person_owner
 from toolgent.config import Settings
 from toolgent.error_codes import status_of
 from toolgent.errors import ServiceError, revision_conflict
@@ -296,6 +297,7 @@ class BackendAPIService:
         if profile is None:
             profile = BackendAPI(
                 updated_by=user_sub,
+                owner=person_owner(user_sub),
                 tenant=tenant,
                 name=up.name,
                 display_name=up.display_name,

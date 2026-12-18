@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api._advanced import overrides_manifest
 from toolgent.api._common import error, forbidden, not_found, or_404, references_out
+from toolgent.api._owners import HubOwnersDep, OwnedKind, mount_owner_routes, owners_for
 from toolgent.api.deps import Tenant, User, require_scope
 from toolgent.api.hub import item_out_live
 from toolgent.api.mcp_servers import McpMetrics
@@ -51,6 +52,7 @@ from toolgent.store.gateways import (
     GatewaySurface,
     MongoGatewayStore,
 )
+from toolgent.store.hub import HubItem
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/gateways", tags=["gateways"])
 
@@ -69,6 +71,8 @@ Service = Annotated[GatewayService, Depends(get_service)]
 READ = Depends(require_scope("gateway:read"))
 WRITE = Depends(require_scope("gateway:write"))
 DEPLOY = Depends(require_scope("gateway:deploy"))
+KIND = "gateway"
+GatewayOwners = owners_for(KIND)
 
 
 class GatewayBody(BaseModel):
@@ -220,7 +224,7 @@ async def _get_or_404(store: MongoGatewayStore, tenant: str, gateway_id: str) ->
     dependencies=[WRITE],
 )
 async def create_gateway(
-    tenant: Tenant, service: Service, body: GatewayBody, user: User
+    tenant: Tenant, service: Service, body: GatewayBody, user: User, owners: GatewayOwners
 ) -> dict[str, Any]:
     """정의만 받아 draft 로 저장한다. 배포는 `POST /{id}/deploy` 다."""
     name = validate_name(body.name)
@@ -233,7 +237,7 @@ async def create_gateway(
         principal=user,
         user_sub=user.sub,
     )
-    return _out(doc, service, warnings=warnings)
+    return await owners.one(_out(doc, service, warnings=warnings), doc)
 
 
 @router.get(
@@ -242,11 +246,14 @@ async def create_gateway(
     response_model_exclude_unset=True,
     dependencies=[READ],
 )
-async def list_gateways(tenant: Tenant, store: Gateways, service: Service) -> list[dict[str, Any]]:
+async def list_gateways(
+    tenant: Tenant, store: Gateways, service: Service, owners: GatewayOwners
+) -> list[dict[str, Any]]:
     """draft 를 포함한 전부. status 는 배포된 것만 매 요청 CR 을 조회한다."""
     docs = await store.list(tenant, include_draft=True)
     states = await asyncio.gather(*(service.status(d) for d in docs))
-    return [_out(d, service, st) for d, st in zip(docs, states, strict=True)]
+    outs = [_out(d, service, st) for d, st in zip(docs, states, strict=True)]
+    return await owners.many(outs, docs)
 
 
 @router.get(
@@ -256,10 +263,10 @@ async def list_gateways(tenant: Tenant, store: Gateways, service: Service) -> li
     dependencies=[READ],
 )
 async def get_gateway(
-    tenant: Tenant, store: Gateways, service: Service, gateway_id: str
+    tenant: Tenant, store: Gateways, service: Service, gateway_id: str, owners: GatewayOwners
 ) -> dict[str, Any]:
     doc = await _get_or_404(store, tenant, gateway_id)
-    return _out(doc, service, await service.status(doc))
+    return await owners.one(_out(doc, service, await service.status(doc)), doc)
 
 
 @router.get("/{gateway_id}/references", response_model=ReferencesResponse, dependencies=[READ])
@@ -301,6 +308,7 @@ async def put_gateway(
     gateway_id: str,
     body: GatewayBody,
     user: User,
+    owners: GatewayOwners,
 ) -> dict[str, Any]:
     """전체 교체 = 새 리비전. 배포 핀은 그대로라 "r5 저장됨, r2 배포됨" 이 된다. name 은 바꿀 수
     없고 (422 name_immutable) display_name 은 바뀐다 (D24)."""
@@ -315,7 +323,7 @@ async def put_gateway(
         principal=user,
         user_sub=user.sub,
     )
-    out = _out(doc, service, await service.status(doc), warnings)
+    out = await owners.one(_out(doc, service, await service.status(doc), warnings), doc)
     out["rules_notice"] = (await service.rules_notice(doc, before)).to_dict()
     if closed := await service.consumer_notice(doc, before):
         out["consumer_notice"] = {"closed": closed}
@@ -399,6 +407,7 @@ async def clone_gateway(
     gateway_id: str,
     body: CloneRequest,
     user: User,
+    owners: GatewayOwners,
 ) -> dict[str, Any]:
     """현재 리비전의 정의를 베낀 draft. exposure 를 주면 배포 설정으로 남는다."""
     doc = await _get_or_404(store, tenant, gateway_id)
@@ -412,7 +421,7 @@ async def clone_gateway(
         principal=user,
         user_sub=user.sub,
     )
-    return _out(copy, service, warnings=warnings)
+    return await owners.one(_out(copy, service, warnings=warnings), copy)
 
 
 # -- 배포 --------------------------------------------------------------------------------
@@ -432,6 +441,7 @@ async def deploy_gateway(
     gateway_id: str,
     body: DeployRequest,
     user: User,
+    owners: GatewayOwners,
 ) -> dict[str, Any]:
     """현재 리비전을 핀해 vMCP 를 띄운다. 클러스터 객체가 새로 생기므로 201 이다. draft 가
     아니면 409 already_deployed."""
@@ -445,7 +455,7 @@ async def deploy_gateway(
         principal=user,
     )
     doc = await service.provision(doc)
-    return _out(doc, service, await service.status(doc), warnings)
+    return await owners.one(_out(doc, service, await service.status(doc), warnings), doc)
 
 
 @router.post(
@@ -455,12 +465,17 @@ async def deploy_gateway(
     dependencies=[DEPLOY],
 )
 async def redeploy_gateway(
-    tenant: Tenant, store: Gateways, service: Service, gateway_id: str, user: User
+    tenant: Tenant,
+    store: Gateways,
+    service: Service,
+    gateway_id: str,
+    user: User,
+    owners: GatewayOwners,
 ) -> dict[str, Any]:
     """핀을 현재 리비전으로 옮기고 스냅샷을 다시 만들어 적용한다."""
     doc = await _get_or_404(store, tenant, gateway_id)
     doc, warnings = await service.redeploy(doc, principal=user)
-    return _out(doc, service, await service.status(doc), warnings)
+    return await owners.one(_out(doc, service, await service.status(doc), warnings), doc)
 
 
 @router.post(
@@ -470,13 +485,13 @@ async def redeploy_gateway(
     dependencies=[DEPLOY],
 )
 async def undeploy_gateway(
-    tenant: Tenant, store: Gateways, service: Service, gateway_id: str
+    tenant: Tenant, store: Gateways, service: Service, gateway_id: str, owners: GatewayOwners
 ) -> dict[str, Any]:
     """클러스터에서 내리고 정의는 남긴다. 게시돼 있으면 409 published, Agent 가 참조 중이면 409
     in_use."""
     doc = await _get_or_404(store, tenant, gateway_id)
     doc = await service.undeploy(doc)
-    return _out(doc, service, None)
+    return await owners.one(_out(doc, service, None), doc)
 
 
 @router.patch(
@@ -492,13 +507,14 @@ async def patch_gateway(
     gateway_id: str,
     patch: GatewayBasicPatch,
     user: User,
+    owners: GatewayOwners,
 ) -> dict[str, Any]:
     """배포 쪽 Basic 편집: 노출 설정을 바꾸고 재배포한다. draft 면 409 not_deployed."""
     doc = await _get_or_404(store, tenant, gateway_id)
     if "exposure" not in patch.model_fields_set:
         raise error(422, "empty_patch", "no fields to update")
     doc, warnings = await service.set_exposure(doc, patch.exposure, principal=user)
-    return _out(doc, service, await service.status(doc), warnings)
+    return await owners.one(_out(doc, service, await service.status(doc), warnings), doc)
 
 
 @router.post(
@@ -515,6 +531,7 @@ async def publish_gateway(
     gateway_id: str,
     body: PublishBody,
     user: User,
+    hub_owners: HubOwnersDep,
 ) -> dict[str, Any]:
     """이 문서의 vMCP 를 허브 published 항목으로 게시한다 (docs/guide/hub-gateway.md 6절).
     `deployed` 만 된다."""
@@ -529,7 +546,7 @@ async def publish_gateway(
         access=body.access,
         principal=user,
     )
-    return await item_out_live(service.hub, item, principal=user, tenant=tenant)
+    return await item_out_live(service.hub, item, principal=user, tenant=tenant, owners=hub_owners)
 
 
 @router.get("/{gateway_id}/manifest", response_model=ManifestResponse, dependencies=[READ])
@@ -565,3 +582,23 @@ async def drift_action(
     if action == "reset":
         return await service.drift_reset(doc)
     return await service.drift_absorb(doc)
+
+
+async def _published_items(request: Request, doc: Gateway) -> list[HubItem]:
+    return await request.app.state.hub_items.published_of_instance(doc.id)
+
+
+mount_owner_routes(
+    router,
+    OwnedKind(
+        kind=KIND,
+        id_param="gateway_id",
+        read=READ,
+        load=lambda request, tenant, gateway_id: _get_or_404(
+            request.app.state.gateways, tenant, gateway_id
+        ),
+        store=lambda request: request.app.state.gateways,
+        deleting=lambda doc: doc.state == "deleting",
+        published=_published_items,
+    ),
+)

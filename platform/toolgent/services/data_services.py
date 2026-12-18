@@ -23,6 +23,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from starlette.concurrency import run_in_threadpool
 
+from toolgent.auth.object_access import person_owner
 from toolgent.errors import ServiceError, revision_conflict
 from toolgent.k8s.client import AccessDenied, ClusterUnreachable, exception_chain
 from toolgent.k8s.gates import require_tenant_secrets
@@ -530,6 +531,7 @@ class DataServiceService:
 
         ds = DataService(
             updated_by=user_sub,
+            owner=person_owner(user_sub),
             tenant=tenant,
             name=body.name,
             display_name=body.display_name,

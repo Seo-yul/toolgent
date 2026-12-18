@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from toolgent.api.schemas import REQUIRED_DEFAULTS, DeleteResponse
 from toolgent.api.schemas.mcp_servers import ExposureStatus, InstanceCondition
+from toolgent.api.schemas.owners import OwnedFields
 from toolgent.services.agent_sleep import SleepIneligible
 from toolgent.services.chat_uploads import MAX_ATTACHMENTS_PER_TURN
 from toolgent.services.exposure import AgentExposureInput
@@ -287,7 +288,7 @@ class AgentLlmRouteOut(BaseModel):
     reason: str | None
 
 
-class AgentOut(BaseModel):
+class AgentOut(OwnedFields):
     """정의 쪽은 현재 리비전을 펼친 것이고 revisions 는 번호 목록이다. 배포 쪽은 `draft` 에서
     비어 있고 status 도 None 이다. `revision` 과 `deployed_revision` 의 차이가 "r5 저장됨,
     r2 배포됨" 이다."""

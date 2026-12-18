@@ -40,6 +40,7 @@ from toolgent.api._common import (
     read_capped,
     references_out,
 )
+from toolgent.api._owners import OwnedKind, mount_owner_routes, owners_for
 from toolgent.api.deps import (
     BackendAPIs,
     Files,
@@ -84,6 +85,8 @@ from toolgent.store.base import iso_utc, issue_token
 logger = logging.getLogger("toolgent.backend_apis")
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/backend-apis", tags=["backend-apis"])
+KIND = "backend_api"
+BackendAPIOwners = owners_for(KIND)
 
 
 def get_backend_api_service(request: Request) -> bp.BackendAPIService:
@@ -288,10 +291,12 @@ async def upload_spec(
     response_model_exclude_unset=True,
     dependencies=[Depends(require_scope("backend:read"))],
 )
-async def list_backend_apis(tenant: Tenant, store: BackendAPIs) -> list[dict[str, Any]]:
+async def list_backend_apis(
+    tenant: Tenant, store: BackendAPIs, owners: BackendAPIOwners
+) -> list[dict[str, Any]]:
     profiles = await store.list(tenant)
     latest = await store.latest_versions([p.id for p in profiles])
-    return [_profile_out(p, latest.get(p.id)) for p in profiles]
+    return await owners.many([_profile_out(p, latest.get(p.id)) for p in profiles], profiles)
 
 
 @router.get(
@@ -300,9 +305,12 @@ async def list_backend_apis(tenant: Tenant, store: BackendAPIs) -> list[dict[str
     response_model_exclude_unset=True,
     dependencies=[Depends(require_scope("backend:read"))],
 )
-async def get_backend_api(tenant: Tenant, store: BackendAPIs, api_id: str) -> dict[str, Any]:
+async def get_backend_api(
+    tenant: Tenant, store: BackendAPIs, api_id: str, owners: BackendAPIOwners
+) -> dict[str, Any]:
     profile = await _get_or_404(store, tenant, api_id)
-    return _profile_out(profile, await store.latest_version(profile.id))
+    out = _profile_out(profile, await store.latest_version(profile.id))
+    return await owners.one(out, profile)
 
 
 class ProfilePatch(BaseModel):
@@ -332,6 +340,7 @@ async def patch_backend_api(
     api_id: str,
     patch: ProfilePatch,
     user: User,
+    owners: BackendAPIOwners,
 ) -> dict[str, Any]:
     profile = await _get_or_404(store, tenant, api_id)
     sent = patched_fields(patch)
@@ -345,7 +354,8 @@ async def patch_backend_api(
             default=profile.name,
         )
     profile = await service.update(profile, changes, user_sub=user.sub)
-    return _profile_out(profile, await store.latest_version(profile.id))
+    out = _profile_out(profile, await store.latest_version(profile.id))
+    return await owners.one(out, profile)
 
 
 @router.get(
@@ -684,3 +694,17 @@ async def apply_draft(
         profile, content, "draft.yaml", result, seen=latest, origin=origin
     )
     return JSONResponse(status_code=201, content=_version_out(new, full_report=False))
+
+
+mount_owner_routes(
+    router,
+    OwnedKind(
+        kind=KIND,
+        id_param="api_id",
+        read=Depends(require_scope("backend:read")),
+        load=lambda request, tenant, api_id: _get_or_404(
+            request.app.state.backend_apis, tenant, api_id
+        ),
+        store=lambda request: request.app.state.backend_apis,
+    ),
+)

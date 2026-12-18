@@ -11,7 +11,7 @@ import type { ExposureInput, Gateway, GatewayRevision, HubAccessInput, HubItem, 
 import { HUB_ACTIONS } from "@/api/types";
 import { normalizeAccess } from "@/lib/hubAccess";
 
-import { NOW, apiError, docStore, http, record } from "./core";
+import { NOW, apiError, docStore, http, ownedFixture, record } from "./core";
 import { UNAUTH_WARNING, exposureOf, hostInUse } from "./exposure";
 import { hubItemFixture, hubState, hubStore } from "./hub";
 
@@ -25,6 +25,7 @@ export const vmcpCR: Manifest = {
 /** 배포까지 끝난 Gateway. 백엔드 둘 중 하나가 불가라 Degraded 다. */
 export function gatewayFixture(over: Partial<Gateway> = {}): Gateway {
   return {
+    ...ownedFixture(),
     id: "gw-support",
     tenant: "default",
     name: "support",

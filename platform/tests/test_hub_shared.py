@@ -59,6 +59,7 @@ def test_reading_tools_needs_consume_and_shared_items_need_manage_or_share(oidc,
         "manage": False,
         "replace_header": False,
         "replace_secret_env": False,
+        "owner": False,
     }
     r = oidc.get(f"{HUB}/{item.id}/tools", headers=viewer)
     assert r.status_code == 403 and r.json()["detail"]["action"] == "consume"
@@ -93,6 +94,7 @@ def test_reading_tools_needs_consume_and_shared_items_need_manage_or_share(oidc,
         "manage": False,
         "replace_header": False,
         "replace_secret_env": False,
+        "owner": False,
     }
     r = oidc.delete(f"{HUB}/{old.id}", headers=dev)
     assert r.status_code == 403 and r.json()["detail"]["action"] == "manage"

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlsplit
@@ -29,6 +29,7 @@ from toolgent.auth.hub_access import (
     visible,
     widened_actions,
 )
+from toolgent.auth.object_access import may_change_owner, person_owner
 from toolgent.auth.principal import Principal
 from toolgent.config.resolve import ProfileRuntime, image_digest, resolve_effective, with_registry
 from toolgent.errors import ServiceError, save_missed
@@ -234,12 +235,11 @@ def _creator_or_admin(
 ) -> bool:
     """항목의 비밀 값을 바꿀 수 있는 사람 (P55 5절). 그 항목의 테넌트에서, 만든 사람이
     hub:write 를 가진 동안과 tenant-admin 이다. 모든 manage 가 아닌 것은 빈 기본 정책이 developer
-    모두에게 manage 를 주기 때문이다."""
-    if tenant != item.tenant:
-        return False
-    if created_by and principal.sub == created_by and "hub:write" in principal.scopes_in(tenant):
-        return True
-    return principal.is_tenant_admin(tenant)
+    모두에게 manage 를 주기 때문이다. 소유자를 넘기는 사람(P91 5.3절)과 같은 규칙이고, created_by
+    는 사람이 아닌 만든 주체일 수도 있다."""
+    return may_change_owner(
+        principal, tenant=tenant, obj_tenant=item.tenant, owner=created_by, kind="hub_item"
+    )
 
 
 # 항목이 가리키는 CR. entry 는 CR 없이 URL 만 보관한다 (사용 시 Gateway 그룹에 Entry 래퍼).
@@ -740,6 +740,28 @@ class HubService:
             raise await self._save_missed(item)
         return item
 
+    async def set_owner(self, item: HubItem, owner: str) -> HubItem:
+        """소유자를 넘긴다 (P91 5.3절). `created_by` 와, header 항목이면 값을 바꿀 사람
+        (`auth.created_by`)도 같은 사람이 된다. 이미 그 사람이면 쓰지 않는다. 판정은 부르는 쪽
+        몫이다."""
+        auth = item.header_auth
+        if item.created_by == owner and (auth is None or auth.created_by == owner):
+            return item
+        item.created_by = owner
+        if auth is not None:
+            auth.created_by = owner
+        if not await self.store.save_owner(item):
+            raise await self._save_missed(item)
+        return item
+
+    async def follow_source_owner(self, items: Iterable[HubItem], owner: str | None) -> None:
+        """게시한 항목의 `created_by` 를 원본의 소유자 owner 로 쓴다 (P91 5.3절). 원본을 넘긴 뒤
+        부른다. 이미 그 사람인 항목은 쓰지 않는다."""
+        for item in items:
+            if item.created_by != owner:
+                item.created_by = owner
+                await self.store.set_fields(item.id, {"created_by": owner})
+
     async def refused_usage(self, digests: Sequence[str]) -> list[dict[str, Any]]:
         """거부한 digest 마다 그것을 든 항목과 그 항목을 백엔드로 쓰는 Gateway 의 수 (P55 6절).
         Platform Settings 카드가 읽는다. digest 로 고정한 image 항목을 읽어 여기서 맞춘다. 태그로만
@@ -1078,6 +1100,10 @@ class HubService:
             # 새 image 항목은 옛 토큰을 든 소비자가 없어 처음부터 자기 audience 로 검증한다 (P50
             # 9절)
             audience_switch=new_image_switch(kind, utcnow()),
+            # 만든 사람이 소유자다 (P91 5.1절). 헤더 항목의 `auth.created_by` 와 Secret env 항목의
+            # `created_by` 는 값을 바꿀 권리라 만든 주체를 그대로 적는다. 보이고 판정하는 소유자는
+            # 사람만이다(`HubItem.recorded_owner`)
+            created_by=person_owner(principal.sub),
             auth=HubAuth(
                 kind="header",
                 header_name=header[0],
@@ -2229,6 +2255,8 @@ class HubService:
             access_updated_by=principal.sub if access is not None else None,
             access_updated_at=utcnow() if access is not None else None,
             state="created",
+            # 게시한 항목의 소유자는 원본의 소유자다 (P91 5.1절). None 은 저장하지 않는다
+            created_by=origin.owner,
         )
 
     async def sync_instance(self, inst: MCPServer) -> HubItem | None:

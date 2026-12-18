@@ -250,7 +250,7 @@ describe("canvas inspector Skills", () => {
     unmount();
 
     // 정책이 좁아져 consume 이 빠진 Skill 은 붙어 있어도 표시하고 고르개에는 나오지 않는다. 목록을 아직 못 받았으면 모른다
-    const revoked = { ...shared, permissions: { view: true, consume: false, manage: false } };
+    const revoked = { ...shared, permissions: { view: true, consume: false, manage: false, owner: false } };
     renderWithProviders(<Harness initial={graphWithSkills([{ id: "sk-shared", revision: 1 }, { id: "sk-gone", revision: 1 }])} opts={options({ skills: [revoked], ready: false })} />);
     await user.click(screen.getByTestId("inspector-tabs-tools"));
     expect(screen.getByTestId("agent-skill-sk-shared-not-consumable")).toHaveTextContent("사용 권한 없음");

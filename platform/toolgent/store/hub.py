@@ -32,6 +32,7 @@ from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
 from toolgent.auth.hub_access import Access
+from toolgent.auth.object_access import person_owner
 from toolgent.errors import ServiceError
 from toolgent.store.access import boundary_candidates, create_access_indexes
 from toolgent.store.auth_reapply import AudienceSwitch, ConsumerAuthState
@@ -255,6 +256,13 @@ PLATFORM_KIND = "platform"
 PUBLISHED_KIND = "published"
 # 게시한 Agent 의 항목 (P46 6.1절). 다른 Agent 가 Tool 로 부르고, Gateway 의 백엔드는 되지 못한다
 AGENT_KIND = "agent"
+# 원본 객체가 소유자를 정하는 항목의 종류와 그 원본 id 를 든 출처 칸 (P91 5.1절). 게시한 MCP
+# Server, Gateway, Agent 의 항목이다. 원본을 넘기면 항목의 `created_by` 도 같은 사람이 된다
+OWNER_SOURCE_FIELDS: dict[str, str] = {
+    "internal": "instance_id",
+    PUBLISHED_KIND: "gateway_instance_id",
+    AGENT_KIND: "agent_id",
+}
 # agent 항목의 Tool 설명 길이의 위 끝
 AGENT_DESCRIPTION_MAX = 1024
 
@@ -398,6 +406,20 @@ class HubItem(HubItemBase, ConsumerAuthState):
         if self.kind == "entry" and self.auth is not None and self.auth.kind == "header":
             return self.auth
         return None
+
+    @property
+    def owner_source_id(self) -> str | None:
+        """소유자를 정하는 원본 객체의 id (P91 5.1절). 게시한 항목이 아니면 None 이다."""
+        field = OWNER_SOURCE_FIELDS.get(self.kind)
+        return getattr(self.source, field) if field else None
+
+    @property
+    def recorded_owner(self) -> str | None:
+        """항목에 적힌 소유자 (P91 5.1절). `created_by`, 없으면 header 항목의 `auth.created_by` 이고
+        사람이 아니면 None 이다. 두 칸은 값을 바꿀 권리(`_creator_or_admin`)라 만든 주체를 그대로
+        적는다. 게시한 항목의 소유자는 원본의 것이고, 이 값은 원본이 없을 때의 소유자다."""
+        auth = self.header_auth
+        return person_owner(self.created_by or (auth.created_by if auth is not None else None))
 
     @property
     def newer_fields(self) -> tuple[str, ...]:
@@ -609,6 +631,15 @@ class MongoHubStore(EditClaimStore):
         return await save_by_seq(
             self.coll, item, fields_of(item, HUB_ACCESS_FIELDS), expect_state=HUB_NOT_DELETING
         )
+
+    async def save_owner(self, item: HubItem) -> bool:
+        """소유자 저장 (P91 5.3절, P68 2절). 서버가 읽은 `seq` 이고 삭제가 시작되지 않았을 때만
+        `created_by` 와, header 항목이면 `auth.created_by` 를 같은 값으로 쓰고 `seq` 를 올린다.
+        맞지 않으면 False 다."""
+        fields: dict[str, Any] = {"created_by": item.created_by}
+        if item.header_auth is not None:
+            fields["auth.created_by"] = item.created_by
+        return await save_by_seq(self.coll, item, fields, expect_state=HUB_NOT_DELETING)
 
     async def set_fields(
         self,

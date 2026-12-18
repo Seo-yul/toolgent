@@ -29,6 +29,7 @@ from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
 from toolgent.auth.hub_access import Access
+from toolgent.auth.object_access import person_owner
 from toolgent.auth.principal import Principal
 from toolgent.auth.rbac import ROLES_CLAIM
 from toolgent.auth.rule_cedar import closing_forbid, known_forbid
@@ -374,6 +375,8 @@ class MCPServerService(ExposureValidationMixin, BaseInstanceService[MCPServer]):
             revisions=[MCPServerRevision(revision=1, **spec.model_dump())],
             exposure=exposure_from_input(exposure),
             updated_by=user_sub,
+            # 만든 사람이 소유자다. 복제본도 이 길로 온다 (P91 5.1절)
+            owner=person_owner(user_sub),
             # 새 id 라 옛 토큰을 든 소비자가 없다. 처음부터 자기 audience 로 검증한다 (P50 9절)
             audience_switch=new_server_switch(utcnow()),
         )

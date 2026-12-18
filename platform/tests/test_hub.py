@@ -455,6 +455,7 @@ def test_internal_items_follow_mcp_servers(client, fake_clusters, mongo):
         "manage": True,
         "replace_header": False,
         "replace_secret_env": False,
+        "owner": False,
     }
     assert (
         client.app.state.hub_service.backend_url(

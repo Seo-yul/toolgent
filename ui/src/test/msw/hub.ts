@@ -23,12 +23,13 @@ export function deriveScope(access: HubAccess, owner: string): HubItem["scope"] 
 }
 
 /** 세 동작이 모두 참인 주체(platform-admin, header 모드)의 판정. */
-export const ALL_PERMISSIONS = { view: true, consume: true, manage: true } as const;
+export const ALL_PERMISSIONS = { view: true, consume: true, manage: true, owner: true } as const;
 
 export function hubItemFixture(over: Partial<HubItem> = {}): HubItem {
   return {
     id: "hub-calc",
     tenant: "default",
+    owner: null,
     name: "calc",
     display_name: "calc",
     kind: "internal",
@@ -75,7 +76,7 @@ export const hubSharedReadOnly: HubItem = {
   tool_names: ["Search"],
   scope: "shared",
   access: { view: { tenants: ["*"], roles: [], groups: [] }, consume: { tenants: ["billing"], roles: [], groups: [] }, manage: { tenants: [], roles: ["platform-admin"], groups: [] } },
-  permissions: { view: true, consume: false, manage: false, replace_header: false, replace_secret_env: false },
+  permissions: { view: true, consume: false, manage: false, replace_header: false, replace_secret_env: false, owner: false },
 };
 
 /** 표시 이름이 name 과 같은 원격 항목. 목록·상세가 이름을 하나만 보인다. */

@@ -250,6 +250,7 @@ def test_default_policy_list_filter_and_detail_404(env, token):
         "manage": True,
         "replace_header": False,
         "replace_secret_env": False,
+        "owner": True,
     }
     assert item["access_updated_by"] is None
     # b 의 developer 에게는 없는 항목이다: 목록에 없고 상세·manifest 는 404, 백엔드로는 422
@@ -267,6 +268,7 @@ def test_default_policy_list_filter_and_detail_404(env, token):
         "manage": False,
         "replace_header": False,
         "replace_secret_env": False,
+        "owner": False,
     }
     r = client.delete(f"{HUB}/{item['id']}", headers=view_a)
     assert r.status_code == 403 and r.json()["detail"]["scope"] == "hub:write"
@@ -300,6 +302,7 @@ def test_default_policy_list_filter_and_detail_404(env, token):
         "manage": False,
         "replace_header": False,
         "replace_secret_env": False,
+        "owner": True,
     }
 
 
@@ -343,6 +346,7 @@ def test_boundary_widening_needs_hub_share_and_narrowing_is_manage(env, token):
         "manage": False,
         "replace_header": False,
         "replace_secret_env": False,
+        "owner": False,
     }
     c_row = client.get(f"{HUB}/{item['id']}", headers=dev_c).json()
     assert c_row["permissions"] == {
@@ -351,6 +355,7 @@ def test_boundary_widening_needs_hub_share_and_narrowing_is_manage(env, token):
         "manage": False,
         "replace_header": False,
         "replace_secret_env": False,
+        "owner": False,
     }
     r = _profile(client, dev_c, item["id"])
     assert r.status_code == 422, r.text

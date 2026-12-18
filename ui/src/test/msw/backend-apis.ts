@@ -7,11 +7,12 @@ import { HttpResponse, type HttpHandler } from "msw";
 import type { ApplyDraftBody, BackendAPI, BackendAPIToken, BackendAPIVersion, SpecChange, VerifyResponse } from "@/api/types";
 
 import { specPetstore } from "../petstore";
-import { NOW, apiError, http, record } from "./core";
+import { NOW, apiError, http, ownedFixture, record } from "./core";
 import { refineChanges } from "./spec-generator";
 
 // display_name (D24): 표시 이름이 name 과 다른 픽스처(orders, orders-db)는 목록의 보조 이름 표시를 검사하는 데 쓴다.
 export const profileOrders: BackendAPI = {
+  ...ownedFixture(),
   id: "bp-orders",
   tenant: "default",
   name: "orders",
@@ -30,6 +31,7 @@ export const profileOrders: BackendAPI = {
 };
 
 export const profileEmpty: BackendAPI = {
+  ...ownedFixture(),
   id: "bp-empty",
   tenant: "default",
   name: "empty",
@@ -45,6 +47,7 @@ export const profileEmpty: BackendAPI = {
 
 /** REST(Swagger 2.0 → 3.0) 프로필. 리포트에 warn·fail 이 없어 Verify report 가 기본으로 접힌다. */
 export const profilePets: BackendAPI = {
+  ...ownedFixture(),
   id: "bp-pets",
   tenant: "default",
   name: "pets",

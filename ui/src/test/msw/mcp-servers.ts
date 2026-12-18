@@ -15,7 +15,7 @@ import type { ExposureInput, HubAccessInput, InstanceHubItem, MCPServer, MCPServ
 import { HUB_ACTIONS } from "@/api/types";
 import { normalizeAccess } from "@/lib/hubAccess";
 
-import { NOW, apiError, docStore, http, record } from "./core";
+import { NOW, apiError, docStore, http, ownedFixture, record } from "./core";
 import { UNAUTH_WARNING, exposureOf, exposureOptionsFixture, hostInUse } from "./exposure";
 import { deriveScope, hubItemFixture, hubState, hubStore } from "./hub";
 
@@ -29,6 +29,7 @@ export const previewCR: Manifest = {
 /** 배포까지 끝난 MCP Server. 대부분의 테스트가 이 모양에서 출발한다. */
 export function mcpServerFixture(over: Partial<MCPServer> = {}): MCPServer {
   return {
+    ...ownedFixture(),
     id: "ms-calc",
     tenant: "default",
     name: "calc",

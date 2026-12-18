@@ -3,9 +3,9 @@
 role: platform-admin(전체) > tenant-admin(테넌트 전체 + 멤버 관리)
       > developer(리소스 CRUD) > viewer(읽기).
 cluster:write·hub:share·skill:share·settings:write 는 platform-admin 만, members:write·usage:read·
-agent:inspect 는 tenant-admin 이상, audit:read 는 developer 이상(viewer 제외). gateway:* 는 Gateway
-라우터(D23)다. agent:* 는 Agent 라우터(D26)다. knowledge:* 는 Knowledge Base 라우터(D32)다.
-skill:* 는 Skill 라우터(D64)다.
+agent:inspect 는 tenant-admin 이상, audit:read·people:read 는 developer 이상(viewer 제외).
+gateway:* 는 Gateway 라우터(D23)다. agent:* 는 Agent 라우터(D26)다. knowledge:* 는 Knowledge Base
+라우터(D32)다. skill:* 는 Skill 라우터(D64)다.
 viewer 는 read 와 `agent:chat` 을, developer 이상이 write·deploy·approve 를 갖는다.
 
 `agent:chat` 이 viewer 에 있는 것은 홈 챗이 배포된 에이전트와 대화하는 자리이기 때문이다(D35).
@@ -112,6 +112,8 @@ SCOPES: frozenset[str] = frozenset(
         # local 모드의 사용자 관리 (D40). platform-admin 만. 목록 읽기는 members:write 도 된다
         "users:write",
         "audit:read",
+        # 테넌트 멤버의 이름과 role. 목록에 사람을 고르는 자리다 (P91 5.4절). developer 이상
+        "people:read",
         # 테넌트의 사용량과 비용, 사람별 표 (P37 14절). tenant-admin 이상
         "usage:read",
     }
@@ -145,6 +147,7 @@ _DEVELOPER = _VIEWER | {
     "knowledge:write",
     "skill:write",
     "audit:read",
+    "people:read",
 }
 _TENANT_ADMIN = _DEVELOPER | {"members:write", "usage:read", "agent:inspect"}
 

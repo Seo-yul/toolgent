@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pymongo import ASCENDING, ReturnDocument
 from pymongo.asynchronous.database import AsyncDatabase
 
+from toolgent.auth.object_access import OwnedRecord
 from toolgent.store.base import (
     Document,
     UtcDatetime,
@@ -115,7 +116,7 @@ class KnowledgeStatus(BaseModel):
     last_indexed_at: UtcDatetime | None = None
 
 
-class KnowledgeBase(Document):
+class KnowledgeBase(Document, OwnedRecord):
     id: str = Field(default_factory=new_id)
     tenant: str
     name: str

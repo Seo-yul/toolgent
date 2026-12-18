@@ -14,8 +14,14 @@ from fastapi import APIRouter, Depends, File, Form, Path, Request, Response, Upl
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from toolgent.api._common import not_null, patched_fields, read_capped, references_out
+from toolgent.api._common import (
+    not_null,
+    patched_fields,
+    read_capped,
+    references_out,
+)
 from toolgent.api._download import download_openapi, download_response
+from toolgent.api._owners import People, checked_owner, owner_refs
 from toolgent.api.deps import Tenant, User, require_scope
 from toolgent.api.schemas import ERROR_RESPONSES, DeleteResponse, ErrorResponse
 from toolgent.api.schemas.references import ReferencesResponse
@@ -27,9 +33,11 @@ from toolgent.api.schemas.skills import (
     SkillValidateOut,
 )
 from toolgent.auth.hub_access import Access, permissions_dict, scope_of
+from toolgent.auth.object_access import OwnerIn, may_change_owner
 from toolgent.auth.principal import Principal
 from toolgent.body_limit import MULTIPART_SLACK
 from toolgent.names import validate_display_name, validate_name
+from toolgent.services.people import PeopleDirectory
 from toolgent.services.skill_format import (
     MAX_FILES,
     MAX_IMPORT_BYTES,
@@ -143,12 +151,31 @@ def _file_meta(f: SkillFileMeta) -> dict[str, Any]:
     return {**f.model_dump(mode="json"), "script": is_script(f.path)}
 
 
-def _out(skill: Skill, *, principal: Principal, tenant: str) -> dict[str, Any]:
-    d = skill.model_dump(mode="json")
-    d["latest"]["files"] = [_file_meta(f) for f in skill.latest.files]
-    d["permissions"] = permissions_dict(principal, tenant, skill)
-    d["scope"] = scope_of(skill)
-    return d
+async def _outs(
+    skills: list[Skill], *, principal: Principal, tenant: str, people: PeopleDirectory
+) -> list[dict[str, Any]]:
+    """Skill 응답. 소유자의 이름은 한 번에 찾는다. 다른 테넌트가 공유한 Skill 의 소유자는 그
+    테넌트의 사람이라 null 이다 (P91 5.1절)."""
+    refs = await owner_refs(people, tenant, [(s.tenant, s.owner) for s in skills])
+    out = []
+    for skill, ref in zip(skills, refs, strict=True):
+        d = skill.model_dump(mode="json")
+        d["latest"]["files"] = [_file_meta(f) for f in skill.latest.files]
+        d["permissions"] = permissions_dict(principal, tenant, skill)
+        # 소유자를 넘기고 정책을 고치는 것 (P91 5.3절). 그 Skill 의 테넌트 문맥에서만이다
+        d["permissions"]["owner"] = may_change_owner(
+            principal, tenant=tenant, obj_tenant=skill.tenant, owner=skill.owner, kind="skill"
+        )
+        d["owner"] = ref
+        d["scope"] = scope_of(skill)
+        out.append(d)
+    return out
+
+
+async def _out(
+    skill: Skill, *, principal: Principal, tenant: str, people: PeopleDirectory
+) -> dict[str, Any]:
+    return (await _outs([skill], principal=principal, tenant=tenant, people=people))[0]
 
 
 def _revision_out(rev: SkillRevisionMeta) -> dict[str, Any]:
@@ -167,14 +194,17 @@ async def _read_upload(file: UploadFile) -> Upload:
 
 
 @router.get("", response_model=list[SkillOut], dependencies=[READ])
-async def list_skills(tenant: Tenant, service: Service, user: User) -> list[dict[str, Any]]:
+async def list_skills(
+    tenant: Tenant, service: Service, user: User, people: People
+) -> list[dict[str, Any]]:
     """view 로 거른 목록. 다른 테넌트가 연 Skill 도 들고 `tenant` 가 주인 테넌트다."""
-    return [_out(s, principal=user, tenant=tenant) for s in await service.visible(user, tenant)]
+    skills = await service.visible(user, tenant)
+    return await _outs(skills, principal=user, tenant=tenant, people=people)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=SkillOut, dependencies=[WRITE])
 async def create_skill(
-    tenant: Tenant, service: Service, user: User, body: SkillCreate
+    tenant: Tenant, service: Service, user: User, body: SkillCreate, people: People
 ) -> dict[str, Any]:
     """파일로 Skill 을 만든다. 형식이 틀리면 422 invalid_skill 이고 issues 에 모두 싣는다."""
     skill = await service.create(
@@ -184,7 +214,7 @@ async def create_skill(
         note=body.note,
         principal=user,
     )
-    return _out(skill, principal=user, tenant=tenant)
+    return await _out(skill, principal=user, tenant=tenant, people=people)
 
 
 @router.post(
@@ -199,6 +229,7 @@ async def import_skill(
     service: Service,
     user: User,
     file: Annotated[UploadFile, File()],
+    people: People,
     display_name: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
     """zip 이나 SKILL.md 하나로 Skill 을 만든다. 모든 항목이 한 폴더 아래 있으면 그 폴더를
@@ -211,7 +242,10 @@ async def import_skill(
         note=None,
         principal=user,
     )
-    return {**_out(skill, principal=user, tenant=tenant), "skipped": list(upload.skipped)}
+    return {
+        **await _out(skill, principal=user, tenant=tenant, people=people),
+        "skipped": list(upload.skipped),
+    }
 
 
 @router.post("/validate", response_model=SkillValidateOut, dependencies=[WRITE])
@@ -230,15 +264,17 @@ async def validate_skill(body: SkillValidate) -> dict[str, Any]:
 
 
 @router.get("/{skill_id}", response_model=SkillOut, dependencies=[READ])
-async def get_skill(tenant: Tenant, service: Service, user: User, skill_id: str) -> dict[str, Any]:
+async def get_skill(
+    tenant: Tenant, service: Service, user: User, skill_id: str, people: People
+) -> dict[str, Any]:
     """상세와 최신 리비전의 파일 목록."""
     skill = await service.get_visible(user, tenant, skill_id)
-    return _out(skill, principal=user, tenant=tenant)
+    return await _out(skill, principal=user, tenant=tenant, people=people)
 
 
 @router.patch("/{skill_id}", response_model=SkillOut, dependencies=[WRITE])
 async def update_skill(
-    tenant: Tenant, service: Service, user: User, skill_id: str, patch: SkillPatch
+    tenant: Tenant, service: Service, user: User, skill_id: str, patch: SkillPatch, people: People
 ) -> dict[str, Any]:
     """표시 이름만 바꾼다. manage 가 없으면 403 이다."""
     skill = await service.get_visible(user, tenant, skill_id)
@@ -246,7 +282,7 @@ async def update_skill(
     patched_fields(patch)
     value = not_null(patch.display_name, "display_name", code="invalid_display_name")
     skill = await service.rename(skill, validate_display_name(value, default=skill.name), user)
-    return _out(skill, principal=user, tenant=tenant)
+    return await _out(skill, principal=user, tenant=tenant, people=people)
 
 
 @router.delete("/{skill_id}", response_model=DeleteResponse, dependencies=[WRITE])
@@ -271,14 +307,34 @@ async def skill_references(
 
 @router.put("/{skill_id}/access", response_model=SkillOut, dependencies=[WRITE])
 async def set_skill_access(
-    tenant: Tenant, service: Service, user: User, skill_id: str, body: Access
+    tenant: Tenant, service: Service, user: User, skill_id: str, body: Access, people: People
 ) -> dict[str, Any]:
     """정책 저장. manage 가 없으면 403, 경계를 넓히면 skill:share(platform-admin), manage 에 다른
     테넌트를 넣으면 422 cross_tenant_manage_unsupported 다."""
     skill = await service.get_visible(user, tenant, skill_id)
     service.require(user, tenant, skill, "manage")
     skill = await service.set_access(skill, body, user)
-    return _out(skill, principal=user, tenant=tenant)
+    return await _out(skill, principal=user, tenant=tenant, people=people)
+
+
+@router.put("/{skill_id}/owner", response_model=SkillOut, dependencies=[READ])
+async def set_skill_owner(
+    tenant: Tenant,
+    service: Service,
+    user: User,
+    skill_id: str,
+    body: OwnerIn,
+    people: People,
+) -> dict[str, Any]:
+    """Skill 을 다른 멤버에게 넘긴다 (P91 5.3절). 그 Skill 의 테넌트에서 소유자(skill:write 를
+    가진 동안)와 tenant-admin 만 되고(403 forbidden, `action: owner`), 받는 사람은 그 테넌트의
+    developer 이상인 멤버다(422 invalid_owner)."""
+    skill = await service.get_visible(user, tenant, skill_id)
+    sub = await checked_owner(
+        people, user, body, tenant=tenant, obj_tenant=skill.tenant, owner=skill.owner, kind="skill"
+    )
+    skill = await service.set_owner(skill, sub)
+    return await _out(skill, principal=user, tenant=tenant, people=people)
 
 
 @router.post(
@@ -288,7 +344,7 @@ async def set_skill_access(
     dependencies=[WRITE],
 )
 async def clone_skill(
-    tenant: Tenant, service: Service, user: User, skill_id: str, body: SkillClone
+    tenant: Tenant, service: Service, user: User, skill_id: str, body: SkillClone, people: People
 ) -> dict[str, Any]:
     """요청 테넌트에 새 Skill 로 베낀다. consume 이 없으면 403 이다."""
     source = await service.get_visible(user, tenant, skill_id)
@@ -301,7 +357,7 @@ async def clone_skill(
         revision=body.revision,
         principal=user,
     )
-    return _out(skill, principal=user, tenant=tenant)
+    return await _out(skill, principal=user, tenant=tenant, people=people)
 
 
 # -- 리비전 ----------------------------------------------------------------------------
@@ -348,7 +404,12 @@ async def export_skill_revision(
     dependencies=[WRITE],
 )
 async def add_skill_revision(
-    tenant: Tenant, service: Service, user: User, skill_id: str, body: SkillRevisionCreate
+    tenant: Tenant,
+    service: Service,
+    user: User,
+    skill_id: str,
+    body: SkillRevisionCreate,
+    people: People,
 ) -> dict[str, Any]:
     """새 리비전을 넣는다. manage 가 없으면 403, 최신이 expect_revision 이 아니면 409
     revision_conflict, 마지막 리비전과 같으면 422 skill_unchanged 다."""
@@ -361,7 +422,7 @@ async def add_skill_revision(
         note=body.note,
         principal=user,
     )
-    return _out(skill, principal=user, tenant=tenant)
+    return await _out(skill, principal=user, tenant=tenant, people=people)
 
 
 @router.post(
@@ -377,6 +438,7 @@ async def import_skill_revision(
     user: User,
     skill_id: str,
     file: Annotated[UploadFile, File()],
+    people: People,
     expect_revision: Annotated[int, Form(ge=1)],
 ) -> dict[str, Any]:
     """zip 이나 SKILL.md 하나로 새 리비전을 넣는다. 규칙은 JSON 으로 넣는 것과 같다."""
@@ -386,7 +448,10 @@ async def import_skill_revision(
     skill = await service.add_revision(
         skill, upload.files, expect_revision=expect_revision, note=None, principal=user
     )
-    return {**_out(skill, principal=user, tenant=tenant), "skipped": list(upload.skipped)}
+    return {
+        **await _out(skill, principal=user, tenant=tenant, people=people),
+        "skipped": list(upload.skipped),
+    }
 
 
 def _display_name(value: str | None) -> str | None:

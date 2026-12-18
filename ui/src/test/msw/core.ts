@@ -1,9 +1,11 @@
 /**
  * msw 공통 조각. /api 접두사를 붙이는 `http` 래퍼, 요청 기록(`received`·`record`·`lastRequest`·`lastExact`·`countExact`),
  * 오류 응답 `apiError`, id 로 찾고 바꾸고 지우는 `docStore`, 내려받기 헤더 `downloadHeaders`, 픽스처가 같이 쓰는 시각
- * `NOW`. 리소스 파일은 전부 여기서 가져간다.
+ * `NOW` 와 여섯 종류의 소유자 칸 `ownedFixture`. 리소스 파일은 전부 여기서 가져간다.
  */
 import { http as mswHttp, HttpResponse, type HttpHandler } from "msw";
+
+import type { Schemas } from "@/api/types";
 
 import { fastapiDoc } from "../fastapiDoc";
 import { readRuntimeFixture } from "../runtimeFixtures";
@@ -155,6 +157,12 @@ export function docStore<T extends Record<K, string>, K extends string = "id">(
 }
 
 export const NOW = "2026-09-02T10:00:00+00:00";
+
+/** 여섯 종류 응답의 소유자 칸 (P91 5.2절). 소유자가 없고 기록이 비어 있으며 호출자가 모든 동작을 한다. */
+export function ownedFixture(): Omit<Schemas["OwnershipOut"], "id"> {
+  const empty = () => ({ roles: [], groups: [], people: [] });
+  return { owner: null, access: { manage: empty(), use: empty() }, people: [], permissions: { manage: true, use: true, owner: true } };
+}
 
 /** 내려받기 헤더 표본의 한 경우다. 플랫폼과 런타임의 테스트도 같은 표본에 댄다(D61). */
 export interface DownloadHeaderCase {

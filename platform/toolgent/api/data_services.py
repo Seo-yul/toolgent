@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api._common import not_null, or_404, patched_fields, patched_values, references_out
+from toolgent.api._owners import OwnedKind, mount_owner_routes, owners_for
 from toolgent.api.deps import Tenant, User, require_scope
 from toolgent.api.schemas import ERROR_RESPONSES
 from toolgent.api.schemas.data_services import (
@@ -29,6 +30,8 @@ from toolgent.store.base import iso_utc
 from toolgent.store.data_services import DataService, MongoDataServiceStore
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/data-services", tags=["data-services"])
+KIND = "data_service"
+DataServiceOwners = owners_for(KIND)
 
 
 def get_ds_store(request: Request) -> MongoDataServiceStore:
@@ -101,7 +104,11 @@ async def _get_or_404(store: MongoDataServiceStore, tenant: str, ds_id: str) -> 
     dependencies=[Depends(require_scope("mcp:write"))],
 )
 async def create_data_service(
-    tenant: Tenant, service: DataServiceSvc, body: DataServiceCreate, user: User
+    tenant: Tenant,
+    service: DataServiceSvc,
+    body: DataServiceCreate,
+    user: User,
+    owners: DataServiceOwners,
 ) -> dict[str, Any]:
     name = validate_name(body.name)
     fields = body.model_dump(exclude={"name", "display_name", "tls"})
@@ -115,21 +122,27 @@ async def create_data_service(
         ),
         user_sub=user.sub,
     )
-    return _out(ds, namespace=namespace)
+    return await owners.one(_out(ds, namespace=namespace), ds)
 
 
 @router.get(
     "", response_model=list[DataServiceOut], dependencies=[Depends(require_scope("mcp:read"))]
 )
-async def list_data_services(tenant: Tenant, store: DataServices) -> list[dict[str, Any]]:
-    return [_out(d) for d in await store.list(tenant)]
+async def list_data_services(
+    tenant: Tenant, store: DataServices, owners: DataServiceOwners
+) -> list[dict[str, Any]]:
+    docs = await store.list(tenant)
+    return await owners.many([_out(d) for d in docs], docs)
 
 
 @router.get(
     "/{ds_id}", response_model=DataServiceOut, dependencies=[Depends(require_scope("mcp:read"))]
 )
-async def get_data_service(tenant: Tenant, store: DataServices, ds_id: str) -> dict[str, Any]:
-    return _out(await _get_or_404(store, tenant, ds_id))
+async def get_data_service(
+    tenant: Tenant, store: DataServices, ds_id: str, owners: DataServiceOwners
+) -> dict[str, Any]:
+    ds = await _get_or_404(store, tenant, ds_id)
+    return await owners.one(_out(ds), ds)
 
 
 @router.get(
@@ -174,6 +187,7 @@ async def patch_data_service(
     service: DataServiceSvc,
     ds_id: str,
     patch: DataServicePatch,
+    owners: DataServiceOwners,
 ) -> dict[str, Any]:
     ds = await _get_or_404(store, tenant, ds_id)
     sent = patched_fields(patch)
@@ -188,7 +202,8 @@ async def patch_data_service(
             not_null(patch.display_name, "display_name", code="invalid_display_name"),
             default=ds.name,
         )
-    return _out(await service.update(ds, changes, user_sub=user.sub))
+    ds = await service.update(ds, changes, user_sub=user.sub)
+    return await owners.one(_out(ds), ds)
 
 
 @router.delete(
@@ -228,3 +243,17 @@ async def verify_data_service(
     if result.redis is not None:
         out["redis"] = result.redis
     return out
+
+
+mount_owner_routes(
+    router,
+    OwnedKind(
+        kind=KIND,
+        id_param="ds_id",
+        read=Depends(require_scope("mcp:read")),
+        load=lambda request, tenant, ds_id: _get_or_404(
+            request.app.state.data_services, tenant, ds_id
+        ),
+        store=lambda request: request.app.state.data_services,
+    ),
+)

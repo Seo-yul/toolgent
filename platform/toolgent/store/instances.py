@@ -19,7 +19,13 @@ from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
 from toolgent.store.auth_reapply import stale_mark_expr
-from toolgent.store.base import Document, fields_of, guarded_filter, set_fields_where
+from toolgent.store.base import (
+    Document,
+    fields_of,
+    guarded_filter,
+    save_by_seq,
+    set_fields_where,
+)
 
 # draft 를 뺀 다섯. 클러스터에 무엇인가 있거나 있으려 하는 상태다
 DEPLOY_STATES: tuple[str, ...] = ("deploying", "deployed", "failed", "undeploying", "deleting")
@@ -147,6 +153,12 @@ class MongoInstanceStore[D: Document]:
             self.coll, doc_id, fields, expect_state=expect_state, also=also, push=push
         )
 
+    async def save_edit(self, doc: D, names: Collection[str]) -> bool:
+        """사람의 저장 (P68 2절). 서버가 읽은 `seq` 이고 살아 있는 편집 클레임이 없을 때만 names
+        칸만 쓰고 `seq` 를 올린다. 맞지 않으면 False 다. 소유자와 접근 기록(P91 5.3절)이 쓰고,
+        `EditClaimStore.save_edit` 과 같은 꼴이다."""
+        return await save_by_seq(self.coll, doc, fields_of(doc, names))
+
     async def mark_stale(
         self,
         doc_id: str,
@@ -204,6 +216,14 @@ class MongoInstanceStore[D: Document]:
             return {}
         cursor = self.coll.find(self._scoped({"_id": {"$in": list(ids)}}))
         return {d["_id"]: self.model.from_doc(d) for d in await cursor.to_list()}
+
+    async def owners_of(self, ids: Collection[str]) -> dict[str, str | None]:
+        """id → 소유자. 게시한 허브 항목이 원본의 소유자를 읽는다 (P91 5.1절). 소유자 칸 하나만
+        읽는다. 없는 id 는 결과에 없다."""
+        if not ids:
+            return {}
+        cursor = self.coll.find(self._scoped({"_id": {"$in": list(ids)}}), {"owner": 1})
+        return {d["_id"]: d.get("owner") async for d in cursor}
 
     async def existing_ids(self, ids: Collection[str]) -> set[str]:
         """ids 가운데 이 보기에 있는 문서의 id. 문서를 읽지 않고 있는지만 본다."""

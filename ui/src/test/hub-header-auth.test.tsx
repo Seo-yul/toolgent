@@ -18,7 +18,7 @@ function headerItem(check: "ok" | "header_refused" | "unreachable" = "ok") {
     k8s: { kind: null, name: "hub-outside", namespace: "toolgent-default", group: null, tool_config: null },
     access: { view: { tenants: ["*"], roles: [], groups: [] }, consume: { tenants: ["*"], roles: [], groups: [] }, manage: { tenants: [], roles: [], groups: [] } },
     auth: { kind: "header", header_name: "X-API-Key", set: true, rev: "r1", created_by: "admin", check: { outcome: check, at: "2026-11-15T00:00:00Z" } },
-    permissions: { view: true, consume: true, manage: true, replace_header: true, replace_secret_env: false },
+    permissions: { view: true, consume: true, manage: true, replace_header: true, replace_secret_env: false, owner: true },
   };
 }
 
@@ -94,7 +94,7 @@ describe("hub header auth (P86)", () => {
   });
 
   it("hides the replace button without permissions.replace_header", async () => {
-    hubState.items = [{ ...headerItem(), permissions: { view: true, consume: true, manage: true, replace_header: false, replace_secret_env: false } }];
+    hubState.items = [{ ...headerItem(), permissions: { view: true, consume: true, manage: true, replace_header: false, replace_secret_env: false, owner: true } }];
     render(<TestApp initialPath="/hub/hub-out" />);
     expect(await screen.findByTestId("hub-auth-card")).toBeInTheDocument();
     expect(screen.queryByTestId("replace-header-button")).not.toBeInTheDocument();

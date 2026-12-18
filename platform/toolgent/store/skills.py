@@ -24,7 +24,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from toolgent.auth.hub_access import Access
 from toolgent.store.access import boundary_candidates, create_access_indexes
-from toolgent.store.base import Document, UtcDatetime, new_id, utcnow
+from toolgent.store.base import Document, UtcDatetime, new_id, save_by_seq, utcnow
 
 SKILLS = "skills"
 SKILL_REVISIONS = "skill_revisions"
@@ -84,6 +84,8 @@ class Skill(Document):
     created_at: UtcDatetime = Field(default_factory=utcnow)
     updated_at: UtcDatetime = Field(default_factory=utcnow)
     updated_by: str | None = None
+    # 소유자 (P91 5.1절). 정책과 소유자를 바꾸는 사람이다(5.3절). 앞 판은 모르는 칸으로 버린다
+    owner: str | None = None
 
 
 class SkillCloneSource(BaseModel):
@@ -181,6 +183,11 @@ class MongoSkillStore:
         않게 동작마다 제 필드만 쓴다. 리비전은 `advance` 만 올린다."""
         doc = skill.to_doc()
         await self.skills.update_one({"_id": skill.id}, {"$set": {f: doc[f] for f in fields}})
+
+    async def save_owner(self, skill: Skill) -> bool:
+        """소유자 저장 (P91 5.3절, P68 2절). 서버가 읽은 `seq` 일 때만 소유자 칸만 쓰고 `seq` 를
+        올린다. 맞지 않으면 False 다."""
+        return await save_by_seq(self.skills, skill, {"owner": skill.owner})
 
     async def advance(self, skill: Skill, revision: SkillRevision, *, expect: int) -> bool:
         """`skills.revision` 이 아직 expect 일 때만 최신을 revision 으로 올린다. 졌으면 False 다."""

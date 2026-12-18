@@ -7,11 +7,12 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from toolgent.api.schemas import REQUIRED_DEFAULTS, DeleteResponse
+from toolgent.api.schemas.owners import OwnedFields
 from toolgent.api.schemas.tenancy import PlainRedisConsumerOut
 from toolgent.store.data_services import DataService
 
 
-class DataServiceOut(DataService):
+class DataServiceOut(OwnedFields, DataService):
     model_config = REQUIRED_DEFAULTS
 
 

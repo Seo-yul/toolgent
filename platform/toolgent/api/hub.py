@@ -15,6 +15,14 @@ from toolgent.api._common import (
     not_found,
     references_out,
 )
+from toolgent.api._owners import (
+    HubOwners,
+    HubOwnersDep,
+    People,
+    checked_owner,
+    item_owner_permission,
+    owner_follows_source,
+)
 from toolgent.api.deps import Tenant, User, require_scope
 from toolgent.api.schemas import ERROR_RESPONSES, DeleteResponse
 from toolgent.api.schemas.hub import (
@@ -33,6 +41,7 @@ from toolgent.auth.hub_access import (
     permissions_dict,
     scope_of,
 )
+from toolgent.auth.object_access import OwnerIn
 from toolgent.auth.principal import Principal
 from toolgent.names import validate_display_name, validate_name
 from toolgent.services.hub import CREATABLE_KINDS, HubService
@@ -160,6 +169,7 @@ def item_out(
     *,
     principal: Principal,
     tenant: str,
+    owner: dict[str, Any] | None,
     resolved: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """허브 항목 응답. 다른 라우터의 publish 응답도 이 모양이다 (HubItemWithStatus).
@@ -169,6 +179,8 @@ def item_out(
     저장된 값을 쓰지 않는다. 계산에 실패한 것(`None`)은 빈 목록으로 내보내고 `tool_names_at` 을
     null 로 두어 지금까지 "아직 모름" 이던 것과 같은 길로 간다. `tool_names_at` 은 베낀 시각이라
     계산한 값에는 뜻이 없고, 그래서 그 둘에서는 늘 null 이다.
+
+    `owner` 는 `HubOwners.refs` 가 찾은 소유자 줄이다 (P91 5.1절).
     """
     d = item.model_dump(mode="json")
     origin = resolved.get(item.id) if resolved else None
@@ -190,12 +202,17 @@ def item_out(
     d["permissions"]["replace_secret_env"] = HubService.may_replace_secret_env(
         item, principal=principal, tenant=tenant
     )
+    # 소유자를 넘기고 정책을 고치는 것 (P91 5.3절)
+    d["permissions"]["owner"] = item_owner_permission(
+        principal, tenant, item, owner["sub"] if owner else None
+    )
+    d["owner"] = owner
     d["scope"] = scope_of(item)
     return d
 
 
 async def item_out_live(
-    hub: HubService, item: HubItem, *, principal: Principal, tenant: str
+    hub: HubService, item: HubItem, *, principal: Principal, tenant: str, owners: HubOwners
 ) -> dict[str, Any]:
     """항목 하나의 응답. 원본을 해석하고 상태를 읽어 `item_out` 으로 만든다. 상태는 해석이 읽은
     원본 문서를 받는다. 목록은 원본을 한 번에 해석하고 상태를 모아 읽으므로 `item_out` 을 바로
@@ -206,6 +223,7 @@ async def item_out_live(
         await hub.status(item, server=origin_server(resolved, item)),
         principal=principal,
         tenant=tenant,
+        owner=await owners.one(item),
         resolved=resolved,
     )
 
@@ -246,7 +264,7 @@ async def unpublish_item(
     dependencies=[WRITE],
 )
 async def create_item(
-    tenant: Tenant, service: Service, body: HubCreate, user: User
+    tenant: Tenant, service: Service, body: HubCreate, user: User, owners: HubOwnersDep
 ) -> dict[str, Any]:
     name = validate_name(body.name)
     display_name = validate_display_name(body.display_name, default=name)
@@ -280,7 +298,7 @@ async def create_item(
         catalog=body.catalog,
         secret_values=secret_values,
     )
-    return await item_out_live(service, item, principal=user, tenant=tenant)
+    return await item_out_live(service, item, principal=user, tenant=tenant, owners=owners)
 
 
 @router.get(
@@ -289,7 +307,9 @@ async def create_item(
     response_model_exclude_unset=True,
     dependencies=[READ],
 )
-async def list_items(tenant: Tenant, service: Service, user: User) -> list[dict[str, Any]]:
+async def list_items(
+    tenant: Tenant, service: Service, user: User, owners: HubOwnersDep
+) -> list[dict[str, Any]]:
     """view 로 거른 목록."""
     items = await service.visible(user, tenant)
     # 항목마다 해석하면 N+1 이다. 목록 전체를 한 번에 계산한다 (D49)
@@ -301,8 +321,9 @@ async def list_items(tenant: Tenant, service: Service, user: User) -> list[dict[
     states = await asyncio.gather(
         *(service.status(i, server=origin_server(resolved, i), settings=settings) for i in items)
     )
+    refs = await owners.refs(items)
     return [
-        item_out(i, st, principal=user, tenant=tenant, resolved=resolved)
+        item_out(i, st, principal=user, tenant=tenant, owner=refs[i.id], resolved=resolved)
         for i, st in zip(items, states, strict=True)
     ]
 
@@ -320,9 +341,11 @@ async def get_catalog(service: Service) -> dict[str, Any]:
     response_model_exclude_unset=True,
     dependencies=[READ],
 )
-async def get_item(tenant: Tenant, service: Service, item_id: str, user: User) -> dict[str, Any]:
+async def get_item(
+    tenant: Tenant, service: Service, item_id: str, user: User, owners: HubOwnersDep
+) -> dict[str, Any]:
     item = await _visible_or_404(service, user, tenant, item_id)
-    return await item_out_live(service, item, principal=user, tenant=tenant)
+    return await item_out_live(service, item, principal=user, tenant=tenant, owners=owners)
 
 
 @router.get("/{item_id}/references", response_model=ReferencesResponse, dependencies=[READ])
@@ -354,7 +377,7 @@ async def delete_item(
     dependencies=[WRITE],
 )
 async def refresh_tools(
-    tenant: Tenant, service: Service, item_id: str, user: User
+    tenant: Tenant, service: Service, item_id: str, user: User, owners: HubOwnersDep
 ) -> dict[str, Any]:
     item = await _visible_or_404(service, user, tenant, item_id)
     require_hub_permission(user, tenant, item, "manage")
@@ -376,6 +399,7 @@ async def refresh_tools(
         item.status,
         principal=user,
         tenant=tenant,
+        owner=await owners.one(item),
         resolved=await service.resolve_origins([item]),
     )
 
@@ -387,7 +411,13 @@ async def refresh_tools(
     dependencies=[WRITE],
 )
 async def set_access(
-    tenant: Tenant, service: Service, item_id: str, body: Access, user: User, request: Request
+    tenant: Tenant,
+    service: Service,
+    item_id: str,
+    body: Access,
+    user: User,
+    request: Request,
+    owners: HubOwnersDep,
 ) -> dict[str, Any]:
     """정책 저장 (D23). manage 가 없으면 403, 경계를 넓히면 hub:share, internal·published 에
     다른 테넌트를 넣으면 422 cross_tenant_unsupported. header 항목의 consume 경계에서 테넌트를
@@ -399,7 +429,41 @@ async def set_access(
     item = await service.set_access(item, body, user)
     if item.header_auth is not None and narrowed(before, item.access, item.tenant, "consume"):
         request.state.audit_action = "set_access_drop_header_copies"
-    return await item_out_live(service, item, principal=user, tenant=tenant)
+    return await item_out_live(service, item, principal=user, tenant=tenant, owners=owners)
+
+
+@router.put(
+    "/{item_id}/owner",
+    response_model=HubItemWithStatus,
+    response_model_exclude_unset=True,
+    dependencies=[READ],
+)
+async def set_item_owner(
+    tenant: Tenant,
+    service: Service,
+    item_id: str,
+    body: OwnerIn,
+    user: User,
+    people: People,
+    owners: HubOwnersDep,
+) -> dict[str, Any]:
+    """항목을 다른 멤버에게 넘긴다 (P91 5.3절). 그 항목의 테넌트에서 소유자(hub:write 를 가진
+    동안)와 tenant-admin 만 되고(403 forbidden, `action: owner`), 받는 사람은 그 테넌트의 developer
+    이상인 멤버다(422 invalid_owner). 게시한 MCP Server·Gateway·Agent 의 항목은 원본의 소유자를
+    따르므로 원본을 넘긴다(409 owner_follows_source). header 항목은 값을 바꿀 사람도 함께 바뀐다."""
+    item = await _visible_or_404(service, user, tenant, item_id)
+    owner_follows_source(item)
+    sub = await checked_owner(
+        people,
+        user,
+        body,
+        tenant=tenant,
+        obj_tenant=item.tenant,
+        owner=item.recorded_owner,
+        kind="hub_item",
+    )
+    item = await service.set_owner(item, sub)
+    return await item_out_live(service, item, principal=user, tenant=tenant, owners=owners)
 
 
 @router.put(
@@ -409,14 +473,19 @@ async def set_access(
     dependencies=[WRITE],
 )
 async def set_header_value(
-    tenant: Tenant, service: Service, item_id: str, body: HubHeaderValue, user: User
+    tenant: Tenant,
+    service: Service,
+    item_id: str,
+    body: HubHeaderValue,
+    user: User,
+    owners: HubOwnersDep,
 ) -> dict[str, Any]:
     """header 항목의 값을 바꾼다 (P86 6.1절). 그 항목의 테넌트에서 만든 사람과 tenant-admin 만
     되고(403 forbidden), 헤더 판이 올라 그 항목을 쓰는 Gateway 가 재적용의 속도로 다시 렌더된다.
     값은 응답·감사·Mongo 에 남지 않는다. 감사 action 은 핸들러 이름이다."""
     item = await _visible_or_404(service, user, tenant, item_id)
     item = await service.set_header_value(item, body.value, principal=user, tenant=tenant)
-    return await item_out_live(service, item, principal=user, tenant=tenant)
+    return await item_out_live(service, item, principal=user, tenant=tenant, owners=owners)
 
 
 @router.put(
@@ -426,7 +495,12 @@ async def set_header_value(
     dependencies=[WRITE],
 )
 async def set_secret_env(
-    tenant: Tenant, service: Service, item_id: str, body: HubSecretEnvValues, user: User
+    tenant: Tenant,
+    service: Service,
+    item_id: str,
+    body: HubSecretEnvValues,
+    user: User,
+    owners: HubOwnersDep,
 ) -> dict[str, Any]:
     """image 항목의 Secret env 값을 바꾼다 (P55 5절). 그 항목의 테넌트에서 만든 사람(hub:write 를
     가진 동안)과 tenant-admin 만 되고(403 forbidden), 보낸 이름만 바뀌며 그 항목의 백엔드 파드가
@@ -434,7 +508,7 @@ async def set_secret_env(
     남지 않는다."""
     item = await _visible_or_404(service, user, tenant, item_id)
     item = await service.set_secret_env(item, body.values, principal=user, tenant=tenant)
-    return await item_out_live(service, item, principal=user, tenant=tenant)
+    return await item_out_live(service, item, principal=user, tenant=tenant, owners=owners)
 
 
 class HubToolRulesBody(BaseModel):
@@ -458,6 +532,7 @@ async def set_tool_rules(
     body: HubToolRulesBody,
     user: User,
     request: Request,
+    owners: HubOwnersDep,
 ) -> dict[str, Any]:
     """image 항목의 Tool 규칙을 통째로 저장하고 항목을 다시 적용한다 (P52 1절). manage 가 없으면
     403 이다. 역할만 받고, 키는 지금 항목이 내놓는 Tool 이어야 한다(422
@@ -466,7 +541,7 @@ async def set_tool_rules(
     require_hub_permission(user, tenant, item, "manage")
     oidc = request.app.state.settings.auth_mode == "oidc"
     item, notice = await service.set_tool_rules(item, body.rules, oidc=oidc)
-    out = await item_out_live(service, item, principal=user, tenant=tenant)
+    out = await item_out_live(service, item, principal=user, tenant=tenant, owners=owners)
     out["rules_notice"] = notice.to_dict()
     return out
 

@@ -58,6 +58,13 @@ from toolgent.api._agent_proxy import (
     turn_attachments,
 )
 from toolgent.api._common import audit_read, error, forbidden, not_found, references_out
+from toolgent.api._owners import (
+    HubOwnersDep,
+    OwnedKind,
+    Owners,
+    mount_owner_routes,
+    owners_for,
+)
 from toolgent.api.deps import Tenant, User, bearer_token, require_scope
 from toolgent.api.hub import item_out_live, unpublish_item
 from toolgent.api.schemas import ERROR_RESPONSES, DeleteResponse
@@ -132,7 +139,7 @@ from toolgent.store.agents import (
     ServiceSettings,
 )
 from toolgent.store.base import iso_utc
-from toolgent.store.hub import AGENT_DESCRIPTION_MAX
+from toolgent.store.hub import AGENT_DESCRIPTION_MAX, HubItem
 
 logger = logging.getLogger("toolgent.api.agents")
 
@@ -197,6 +204,8 @@ CHAT = Depends(require_scope("agent:chat"))
 APPROVE = Depends(require_scope(APPROVE_SCOPE))
 INSPECT = Depends(require_scope(INSPECT_SCOPE))
 HUB_WRITE = Depends(require_scope("hub:write"))
+KIND = "agent"
+AgentOwners = owners_for(KIND)
 
 
 class AgentGraphBody(BaseModel):
@@ -316,11 +325,14 @@ def _skip(skip: SkipEvaluation | None) -> str | None:
     return skip.reason if skip is not None else None
 
 
-async def _deployed_out(service: AgentService, doc: Agent, warnings: list[str]) -> dict[str, Any]:
+async def _deployed_out(
+    service: AgentService, owners: Owners, doc: Agent, warnings: list[str]
+) -> dict[str, Any]:
     """배포, 재배포, 되돌리기의 답. 클러스터 preflight 경고를 동작의 경고 앞에 붙인다."""
     cluster = await service.tenancy.clusters.get(doc.cluster_id)
     preflight = preflight_warnings(cluster.status.preflight if cluster else None)
-    return _out(doc, await service.status(doc), warnings=preflight + warnings)
+    out = _out(doc, await service.status(doc), warnings=preflight + warnings)
+    return await owners.one(out, doc)
 
 
 def _revision_out(rev: AgentRevision) -> dict[str, Any]:
@@ -377,7 +389,7 @@ async def list_agent_summaries(tenant: Tenant, store: Agents) -> list[dict[str, 
     dependencies=[WRITE],
 )
 async def create_agent(
-    tenant: Tenant, service: Service, body: AgentBody, user: User
+    tenant: Tenant, service: Service, body: AgentBody, user: User, owners: AgentOwners
 ) -> dict[str, Any]:
     """정의만 받아 draft 로 저장한다. 배포는 `POST /{id}/deploy` 다."""
     name = validate_name(body.name)
@@ -390,28 +402,31 @@ async def create_agent(
         layout=body.layout,
         principal=user,
     )
-    return _out(doc, issues=issues, revision_created=True)
+    return await owners.one(_out(doc, issues=issues, revision_created=True), doc)
 
 
 @router.get(
     "", response_model=list[AgentOut], response_model_exclude_unset=True, dependencies=[READ]
 )
-async def list_agents(tenant: Tenant, store: Agents, service: Service) -> list[dict[str, Any]]:
+async def list_agents(
+    tenant: Tenant, store: Agents, service: Service, owners: AgentOwners
+) -> list[dict[str, Any]]:
     """draft 를 포함한 전부. status 는 배포된 것만 매 요청 Deployment 를 왕복하고, 런타임 수치는
     직행 경로에서만 싣는다(원격 클러스터에서 에이전트 수만큼 터널을 열지 않는다)."""
     docs = await store.list(tenant, include_draft=True)
     states = await asyncio.gather(*(service.status(d, listing=True) for d in docs))
-    return [_out(d, st) for d, st in zip(docs, states, strict=True)]
+    outs = [_out(d, st) for d, st in zip(docs, states, strict=True)]
+    return await owners.many(outs, docs)
 
 
 @router.get(
     "/{agent_id}", response_model=AgentOut, response_model_exclude_unset=True, dependencies=[READ]
 )
 async def get_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str
+    tenant: Tenant, store: Agents, service: Service, agent_id: str, owners: AgentOwners
 ) -> dict[str, Any]:
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return _out(doc, await service.status(doc))
+    return await owners.one(_out(doc, await service.status(doc)), doc)
 
 
 @router.get("/{agent_id}/references", response_model=ReferencesResponse, dependencies=[READ])
@@ -437,6 +452,7 @@ async def put_agent(
     agent_id: str,
     body: AgentUpdateBody,
     user: User,
+    owners: AgentOwners,
 ) -> dict[str, Any]:
     """전체 교체. graph·service 가 바뀌면 새 리비전이고 layout 만 바뀌면 리비전 없이 저장된다.
     배포 핀은 그대로라 "r5 저장됨, r2 배포됨" 이 된다. name 은 바꿀 수 없다 (422 name_immutable).
@@ -455,7 +471,8 @@ async def put_agent(
         principal=user,
         expect_revision=body.expect_revision,
     )
-    return _out(doc, await service.status(doc), issues=issues, revision_created=created)
+    out = _out(doc, await service.status(doc), issues=issues, revision_created=created)
+    return await owners.one(out, doc)
 
 
 @router.delete("/{agent_id}", response_model=AgentDeleteResponse, dependencies=[WRITE])
@@ -513,7 +530,13 @@ async def get_revision(tenant: Tenant, store: Agents, agent_id: str, n: int) -> 
     dependencies=[WRITE],
 )
 async def clone_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, body: CloneRequest, user: User
+    tenant: Tenant,
+    store: Agents,
+    service: Service,
+    agent_id: str,
+    body: CloneRequest,
+    user: User,
+    owners: AgentOwners,
 ) -> dict[str, Any]:
     """현재 리비전의 정의를 베낀 draft. exposure 를 주면 배포 설정으로 남는다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
@@ -522,7 +545,7 @@ async def clone_agent(
     copy, issues = await service.clone(
         doc, name=name, display_name=display_name, exposure=body.exposure, principal=user
     )
-    return _out(copy, issues=issues, revision_created=True)
+    return await owners.one(_out(copy, issues=issues, revision_created=True), copy)
 
 
 # -- 배포 --------------------------------------------------------------------------------
@@ -536,7 +559,13 @@ async def clone_agent(
     dependencies=[DEPLOY],
 )
 async def deploy_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, body: DeployRequest, user: User
+    tenant: Tenant,
+    store: Agents,
+    service: Service,
+    agent_id: str,
+    body: DeployRequest,
+    user: User,
+    owners: AgentOwners,
 ) -> dict[str, Any]:
     """현재 리비전을 핀해 런타임을 띄운다. 클러스터 객체가 새로 생기므로 201 이다. draft 가
     아니면 409 already_deployed."""
@@ -555,7 +584,7 @@ async def deploy_agent(
         skip_evaluation=_skip(body.skip_evaluation),
     )
     doc = await service.provision(doc)
-    return await _deployed_out(service, doc, issue_lines(issues))
+    return await _deployed_out(service, owners, doc, issue_lines(issues))
 
 
 @router.post(
@@ -570,6 +599,7 @@ async def redeploy_agent(
     service: Service,
     agent_id: str,
     user: User,
+    owners: AgentOwners,
     body: RedeployRequest | None = None,
 ) -> dict[str, Any]:
     """핀을 현재 리비전으로 옮기고 provider 키를 다시 복사해 재적용한다. 본문에 exposure·replicas·
@@ -587,7 +617,7 @@ async def redeploy_agent(
         principal=user,
         skip_evaluation=_skip(body.skip_evaluation if body is not None else None),
     )
-    return await _deployed_out(service, doc, warnings)
+    return await _deployed_out(service, owners, doc, warnings)
 
 
 @router.post(
@@ -603,6 +633,7 @@ async def rollback_agent(
     agent_id: str,
     body: RollbackRequest,
     user: User,
+    owners: AgentOwners,
 ) -> dict[str, Any]:
     """리비전 `revision` 의 정의를 새 리비전으로 저장하고 그것을 재배포한다 (P45 6절). 그 내용이
     현재 리비전과 같으면 리비전을 만들지 않는다. 배포됐거나 실패한 Agent 에서만 된다. 없는 리비전은
@@ -617,7 +648,7 @@ async def rollback_agent(
         principal=user,
         skip_evaluation=_skip(body.skip_evaluation),
     )
-    return await _deployed_out(service, doc, warnings)
+    return await _deployed_out(service, owners, doc, warnings)
 
 
 @router.post(
@@ -627,12 +658,12 @@ async def rollback_agent(
     dependencies=[DEPLOY],
 )
 async def undeploy_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str
+    tenant: Tenant, store: Agents, service: Service, agent_id: str, owners: AgentOwners
 ) -> dict[str, Any]:
     """클러스터에서 내리고 정의는 남긴다. 장기 기억은 남는다 (같은 id 로 다시 배포된다)."""
     doc = await get_agent_or_404(store, tenant, agent_id)
     doc = await service.undeploy(doc)
-    return _out(doc, None)
+    return await owners.one(_out(doc, None), doc)
 
 
 @router.post(
@@ -642,14 +673,14 @@ async def undeploy_agent(
     dependencies=[DEPLOY],
 )
 async def sleep_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str
+    tenant: Tenant, store: Agents, service: Service, agent_id: str, owners: AgentOwners
 ) -> dict[str, Any]:
     """쓰지 않는 Agent 를 지금 0 으로 줄인다 (P44 7절). 쉬는 창과 상관없고, 0 으로 줄이기를
     적용한 뒤 상태로 답한다. 잠들 수 없으면 409 agent_sleep_ineligible 이고 `ineligible` 이 그
     까닭이다. 턴이 리스를 쥐고 있으면 409 agent_busy 다. 이미 잠들었으면 그대로 답한다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
     await service.sleep.sleep_now(doc)
-    return _out(doc, await service.status(doc))
+    return await owners.one(_out(doc, await service.status(doc)), doc)
 
 
 @router.post(
@@ -660,7 +691,7 @@ async def sleep_agent(
     dependencies=[CHAT],
 )
 async def wake_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str
+    tenant: Tenant, store: Agents, service: Service, agent_id: str, owners: AgentOwners
 ) -> dict[str, Any]:
     """잠든 Agent 의 파드를 다시 띄운다 (P44 8절). 파드가 뜨기를 기다리지 않고 상태로 답한다.
     깨어 있는 Agent 도 같은 답이고 활동만 적힌다. 홈 챗이 사람이 잠든 Agent 를 고를 때 한 번
@@ -668,7 +699,7 @@ async def wake_agent(
     doc = await get_agent_or_404(store, tenant, agent_id)
     service.proxy.require_deployed(doc, action="wake")
     await service.sleep.wake(doc)
-    return _out(doc, await service.status(doc))
+    return await owners.one(_out(doc, await service.status(doc)), doc)
 
 
 # -- 허브 게시 (P46 6.1절) ----------------------------------------------------------------------
@@ -704,6 +735,7 @@ async def publish_agent(
     body: AgentPublishBody,
     response: Response,
     user: User,
+    hub_owners: HubOwnersDep,
 ) -> dict[str, Any]:
     """허브에 `agent` 항목으로 게시한다. 같은 테넌트의 다른 Agent 가 캔버스에서 이 항목을 Tool 로
     붙인다. 이미 게시돼 있으면 200 으로 그 항목을 돌려준다. 턴을 받는 Agent 만 되고(409
@@ -728,7 +760,9 @@ async def publish_agent(
     )
     if not created:
         response.status_code = status.HTTP_200_OK
-    return await item_out_live(service.publishing.hub, item, principal=user, tenant=tenant)
+    return await item_out_live(
+        service.publishing.hub, item, principal=user, tenant=tenant, owners=hub_owners
+    )
 
 
 @router.delete(
@@ -1317,3 +1351,24 @@ async def read_agent_skill(
     그 이름으로 붙인 Skill 리비전 하나를 준다. 핀에 없는 이름은 404 다."""
     doc = await _pinned_agent(store, tokens, agent_id, request)
     return await service.skill_bundle(doc, name)
+
+
+async def _published_items(request: Request, doc: Agent) -> list[HubItem]:
+    item = await request.app.state.hub_items.get_by_agent(doc.id)
+    return [item] if item is not None else []
+
+
+mount_owner_routes(
+    router,
+    OwnedKind(
+        kind=KIND,
+        id_param="agent_id",
+        read=READ,
+        load=lambda request, tenant, agent_id: get_agent_or_404(
+            request.app.state.agents, tenant, agent_id
+        ),
+        store=lambda request: request.app.state.agents,
+        deleting=lambda doc: doc.state == "deleting",
+        published=_published_items,
+    ),
+)

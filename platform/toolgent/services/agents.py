@@ -33,6 +33,7 @@ import anyio
 from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
+from toolgent.auth.object_access import person_owner
 from toolgent.auth.principal import Principal
 from toolgent.config import Settings
 from toolgent.config.resolve import EffectiveConfig, ProfileRuntime, resolve_effective
@@ -736,6 +737,8 @@ class AgentService(ExposureValidationMixin, AgentRollbackMixin, BaseInstanceServ
             # 입력을 통째로 버리므로 빈 Exposure() 를 넘기면 켜서 보낸 노출도 같이 사라진다
             exposure=agent_exposure_from(exposure_from_input(exposure), exposure),
             updated_by=principal.sub,
+            # 만든 사람이 소유자다. 복제본도 이 길로 와서 복제한 사람이 소유자이고 기록은 빈다
+            owner=person_owner(principal.sub),
         )
         await self.agents.create(doc)
         return doc, issues

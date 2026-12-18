@@ -429,6 +429,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backend-apis/{api_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Backend Api Owner */
+        put: operations["set_backend_api_owner_api_backend_apis__api_id__owner_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backend-apis/{api_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Backend Api Access */
+        put: operations["set_backend_api_access_api_backend_apis__api_id__access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clusters": {
         parameters: {
             query?: never;
@@ -676,6 +710,40 @@ export interface paths {
         put?: never;
         /** Verify Data Service */
         post: operations["verify_data_service_api_data_services__ds_id__verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data-services/{ds_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Data Service Owner */
+        put: operations["set_data_service_owner_api_data_services__ds_id__owner_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data-services/{ds_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Data Service Access */
+        put: operations["set_data_service_access_api_data_services__ds_id__access_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1039,6 +1107,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp-servers/{server_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Mcp Server Owner */
+        put: operations["set_mcp_server_owner_api_mcp_servers__server_id__owner_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-servers/{server_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Mcp Server Access */
+        put: operations["set_mcp_server_access_api_mcp_servers__server_id__access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/hub": {
         parameters: {
             query?: never;
@@ -1157,6 +1259,29 @@ export interface paths {
          *     6.4절).
          */
         put: operations["set_access_api_hub__item_id__access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hub/{item_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Item Owner
+         * @description 항목을 다른 멤버에게 넘긴다 (P91 5.3절). 그 항목의 테넌트에서 소유자(hub:write 를 가진
+         *     동안)와 tenant-admin 만 되고(403 forbidden, `action: owner`), 받는 사람은 그 테넌트의 developer
+         *     이상인 멤버다(422 invalid_owner). 게시한 MCP Server·Gateway·Agent 의 항목은 원본의 소유자를
+         *     따르므로 원본을 넘긴다(409 owner_follows_source). header 항목은 값을 바꿀 사람도 함께 바뀐다.
+         */
+        put: operations["set_item_owner_api_hub__item_id__owner_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1576,6 +1701,40 @@ export interface paths {
         put?: never;
         /** Drift Action */
         post: operations["drift_action_api_gateways__gateway_id__drift__action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/gateways/{gateway_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Gateway Owner */
+        put: operations["set_gateway_owner_api_gateways__gateway_id__owner_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/gateways/{gateway_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Gateway Access */
+        put: operations["set_gateway_access_api_gateways__gateway_id__access_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2235,6 +2394,40 @@ export interface paths {
          */
         get: operations["read_agent_skill_api_agents__agent_id__skills__name__get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Agent Owner */
+        put: operations["set_agent_owner_api_agents__agent_id__owner_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Agent Access */
+        put: operations["set_agent_access_api_agents__agent_id__access_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3669,6 +3862,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge-bases/{kb_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Knowledge Base Owner */
+        put: operations["set_knowledge_base_owner_api_knowledge_bases__kb_id__owner_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge-bases/{kb_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Knowledge Base Access */
+        put: operations["set_knowledge_base_access_api_knowledge_bases__kb_id__access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/skills": {
         parameters: {
             query?: never;
@@ -3796,6 +4023,28 @@ export interface paths {
          *     테넌트를 넣으면 422 cross_tenant_manage_unsupported 다.
          */
         put: operations["set_skill_access_api_skills__skill_id__access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/{skill_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Skill Owner
+         * @description Skill 을 다른 멤버에게 넘긴다 (P91 5.3절). 그 Skill 의 테넌트에서 소유자(skill:write 를
+         *     가진 동안)와 tenant-admin 만 되고(403 forbidden, `action: owner`), 받는 사람은 그 테넌트의
+         *     developer 이상인 멤버다(422 invalid_owner).
+         */
+        put: operations["set_skill_owner_api_skills__skill_id__owner_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4529,6 +4778,28 @@ export interface paths {
          *     UI 테넌트 선택기가 쓴다.
          */
         get: operations["list_my_tenants_api_tenants_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tenants/{tenant}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tenant People
+         * @description 테넌트 멤버 [{sub, name, role}] (이름순).
+         *
+         *     소유자와 편집·대화 대상을 고르는 사람 선택기가 쓴다.
+         */
+        get: operations["list_tenant_people_api_tenants__tenant__people_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5313,6 +5584,11 @@ export interface components {
          *     세션 경고다.
          */
         AgentDeployed: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -5848,6 +6124,11 @@ export interface components {
          *     r2 배포됨" 이다.
          */
         AgentOut: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -6167,6 +6448,11 @@ export interface components {
          *     늘었는가다.
          */
         AgentSaved: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -7232,6 +7518,11 @@ export interface components {
          * @description 목록·단건·PATCH 응답. kind 이하 4개는 버전이 있을 때만 들어간다(없으면 키가 없다).
          */
         BackendAPISummary: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -8469,6 +8760,8 @@ export interface components {
          * @description POST 응답에만 namespace(테넌트 네임스페이스) 가 붙는다.
          */
         DataServiceCreated: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -8526,6 +8819,9 @@ export interface components {
             updated_at: string;
             /** Updated By */
             updated_by: string | null;
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Namespace */
             namespace: string;
         };
@@ -8540,6 +8836,8 @@ export interface components {
         };
         /** DataServiceOut */
         DataServiceOut: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -8597,6 +8895,9 @@ export interface components {
             updated_at: string;
             /** Updated By */
             updated_by: string | null;
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
         };
         /** DataServicePatch */
         DataServicePatch: {
@@ -9656,6 +9957,11 @@ export interface components {
          * @description deploy/redeploy/PATCH 응답에는 검증 경고(prefix 폴백 등)가 붙는다.
          */
         GatewayDeployed: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -9775,6 +10081,11 @@ export interface components {
          *     `backends`·`conflict_resolution` 과 나란히 산다.
          */
         GatewayOut: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -9949,6 +10260,11 @@ export interface components {
          *     알림(P57 6.2절)도 붙는다.
          */
         GatewaySaved: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -10636,6 +10952,8 @@ export interface components {
             replace_header: boolean;
             /** Replace Secret Env */
             replace_secret_env: boolean;
+            /** Owner */
+            owner: boolean;
         };
         /**
          * HubItemRef
@@ -10724,6 +11042,7 @@ export interface components {
             /** Calls Trusted */
             calls_trusted?: boolean | null;
             permissions: components["schemas"]["HubItemPermissionsOut"];
+            owner: components["schemas"]["PersonRefOut"] | null;
             /**
              * Scope
              * @enum {string}
@@ -10962,6 +11281,7 @@ export interface components {
             /** Calls Trusted */
             calls_trusted?: boolean | null;
             permissions: components["schemas"]["HubItemPermissionsOut"];
+            owner: components["schemas"]["PersonRefOut"] | null;
             /**
              * Scope
              * @enum {string}
@@ -11221,6 +11541,8 @@ export interface components {
          * @description 목록·상세·생성·수정 응답. `status` 는 문서 컬렉션 집계다.
          */
         KnowledgeBaseOut: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -11260,6 +11582,9 @@ export interface components {
             updated_at: string;
             /** Updated By */
             updated_by: string | null;
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
         };
         /**
          * KnowledgeBasePatch
@@ -11818,6 +12143,11 @@ export interface components {
          *     `redis_tls_binding`, P61)가 붙는다.
          */
         MCPServerDeployed: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -11884,6 +12214,11 @@ export interface components {
          *     r2 배포됨" 이다.
          */
         MCPServerOut: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -11961,6 +12296,11 @@ export interface components {
          * @description PUT 의 답. 정의에 더해 규칙 저장의 알림이 붙는다.
          */
         MCPServerSaved: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
             /** Id */
             id: string;
             /** Tenant */
@@ -12450,6 +12790,53 @@ export interface components {
              */
             dormant: boolean;
         };
+        /**
+         * ObjectAccessIn
+         * @description `PUT /api/{kind}/{id}/access` 의 본문. 보낸 목록 전체로 기록을 바꾼다.
+         */
+        ObjectAccessIn: {
+            manage?: components["schemas"]["ObjectSubjectsIn"];
+            use?: components["schemas"]["ObjectSubjectsIn"];
+        };
+        /**
+         * ObjectAccessOut
+         * @description 여섯 종류의 접근 기록. 입력(`ObjectAccessIn`)과 같은 모양이라 화면이 받은 그대로 고쳐
+         *     보낸다. people 은 sub 이고 이름은 응답의 `people` 에 있다.
+         */
+        ObjectAccessOut: {
+            manage: components["schemas"]["ObjectSubjectsOut"];
+            use: components["schemas"]["ObjectSubjectsOut"];
+        };
+        /**
+         * ObjectPermissionsOut
+         * @description 요청 주체가 이 객체에 할 수 있는 것. owner 는 소유자를 넘기고 기록을 고치는 것이다.
+         */
+        ObjectPermissionsOut: {
+            /** Manage */
+            manage: boolean;
+            /** Use */
+            use: boolean;
+            /** Owner */
+            owner: boolean;
+        };
+        /** ObjectSubjectsIn */
+        ObjectSubjectsIn: {
+            /** Roles */
+            roles?: string[];
+            /** Groups */
+            groups?: string[];
+            /** People */
+            people?: string[];
+        };
+        /** ObjectSubjectsOut */
+        ObjectSubjectsOut: {
+            /** Roles */
+            roles: string[];
+            /** Groups */
+            groups: string[];
+            /** People */
+            people: string[];
+        };
         /** Observability */
         Observability: {
             /**
@@ -12611,6 +12998,27 @@ export interface components {
             /** Note */
             note: string;
         };
+        /**
+         * OwnerIn
+         * @description `PUT /api/{kind}/{id}/owner` 의 본문. 받는 사람의 sub 다.
+         */
+        OwnerIn: {
+            /** Sub */
+            sub: string;
+        };
+        /**
+         * OwnershipOut
+         * @description `PUT /{kind}/{id}/owner` 와 `PUT /{kind}/{id}/access` 의 답.
+         */
+        OwnershipOut: {
+            owner: components["schemas"]["PersonRefOut"] | null;
+            access: components["schemas"]["ObjectAccessOut"];
+            /** People */
+            people: components["schemas"]["PersonRefOut"][];
+            permissions: components["schemas"]["ObjectPermissionsOut"];
+            /** Id */
+            id: string;
+        };
         /** PasswordChangeIn */
         PasswordChangeIn: {
             /** Current Password */
@@ -12650,6 +13058,19 @@ export interface components {
             consume: boolean;
             /** Manage */
             manage: boolean;
+        };
+        /**
+         * PersonRefOut
+         * @description 소유자나 목록에 든 사람. name 은 지금 이름이고 찾지 못하면 sub 다. member 가 거짓이면 그
+         *     사람은 테넌트에서 나갔다.
+         */
+        PersonRefOut: {
+            /** Sub */
+            sub: string;
+            /** Name */
+            name: string;
+            /** Member */
+            member: boolean;
         };
         /**
          * PersonalTokenConfig
@@ -13880,7 +14301,8 @@ export interface components {
             updated_at: string;
             /** Updated By */
             updated_by: string | null;
-            permissions: components["schemas"]["PermissionsOut"];
+            owner: components["schemas"]["PersonRefOut"] | null;
+            permissions: components["schemas"]["SkillPermissionsOut"];
             /**
              * Scope
              * @enum {string}
@@ -13953,7 +14375,8 @@ export interface components {
             updated_at: string;
             /** Updated By */
             updated_by: string | null;
-            permissions: components["schemas"]["PermissionsOut"];
+            owner: components["schemas"]["PersonRefOut"] | null;
+            permissions: components["schemas"]["SkillPermissionsOut"];
             /**
              * Scope
              * @enum {string}
@@ -13964,6 +14387,20 @@ export interface components {
         SkillPatch: {
             /** Display Name */
             display_name?: string | null;
+        };
+        /**
+         * SkillPermissionsOut
+         * @description Skill 의 동작에 소유자를 넘기고 정책을 고치는 것(P91 5.3절)을 더한 것.
+         */
+        SkillPermissionsOut: {
+            /** View */
+            view: boolean;
+            /** Consume */
+            consume: boolean;
+            /** Manage */
+            manage: boolean;
+            /** Owner */
+            owner: boolean;
         };
         /**
          * SkillRevisionCreate
@@ -14550,6 +14987,18 @@ export interface components {
             labels?: {
                 [key: string]: string;
             } | null;
+        };
+        /**
+         * TenantPersonOut
+         * @description `GET /tenants/{tenant}/people` 의 한 줄. 목록에 사람을 고르는 자리다 (5.4절).
+         */
+        TenantPersonOut: {
+            /** Sub */
+            sub: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
         };
         /** TenantSettingsOut */
         TenantSettingsOut: {
@@ -18394,6 +18843,202 @@ export interface operations {
             };
         };
     };
+    set_backend_api_owner_api_backend_apis__api_id__owner_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                api_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_backend_api_access_api_backend_apis__api_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                api_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectAccessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_clusters_api_clusters_get: {
         parameters: {
             query?: never;
@@ -20118,6 +20763,202 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataServiceVerifyResponse"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_data_service_owner_api_data_services__ds_id__owner_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ds_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_data_service_access_api_data_services__ds_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ds_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectAccessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
                 };
             };
             /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
@@ -22302,6 +23143,202 @@ export interface operations {
             };
         };
     };
+    set_mcp_server_owner_api_mcp_servers__server_id__owner_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_mcp_server_access_api_mcp_servers__server_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectAccessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_items_api_hub_get: {
         parameters: {
             query?: never;
@@ -22970,6 +24007,104 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Access"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HubItemWithStatus"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_item_owner_api_hub__item_id__owner_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerIn"];
             };
         };
         responses: {
@@ -25281,6 +26416,202 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManifestResponse"] | components["schemas"]["DriftAbsorbResponse"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_gateway_owner_api_gateways__gateway_id__owner_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gateway_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_gateway_access_api_gateways__gateway_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gateway_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectAccessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
                 };
             };
             /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
@@ -28564,6 +29895,202 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillBundleOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_agent_owner_api_agents__agent_id__owner_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_agent_access_api_agents__agent_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectAccessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
                 };
             };
             /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
@@ -37073,6 +38600,202 @@ export interface operations {
             };
         };
     };
+    set_knowledge_base_owner_api_knowledge_bases__kb_id__owner_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kb_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_knowledge_base_access_api_knowledge_bases__kb_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kb_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectAccessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_skills_api_skills_get: {
         parameters: {
             query?: never;
@@ -37854,6 +39577,104 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Access"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillOut"];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_skill_owner_api_skills__skill_id__owner_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerIn"];
             };
         };
         responses: {
@@ -41944,6 +43765,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenantMembership"][];
+                };
+            };
+            /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰 없음·검증 실패 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 소속 아님(not_member) 또는 scope 부족(forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 없는 리소스 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 이름 충돌·참조 중·상태 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 입력 검증 실패 {code, detail} 또는 본문 스키마 오류(목록) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 클러스터 접속 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IdP·home 클러스터 사용 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_tenant_people_api_tenants__tenant__people_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantPersonOut"][];
                 };
             };
             /** @description 잘못된 테넌트 이름 또는 테넌트 미선택(tenant_required) */

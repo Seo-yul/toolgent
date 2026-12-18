@@ -25,6 +25,7 @@ import psycopg
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
+from toolgent.auth.object_access import person_owner
 from toolgent.config import Settings
 from toolgent.documents.formats import (
     CONTENT_TYPES,
@@ -204,6 +205,7 @@ class KnowledgeService:
             chunking=chunking or Chunking(),
             limits=limits or Limits(),
             updated_by=user_sub,
+            owner=person_owner(user_sub),
         )
         target = f"{ds.host}:{ds.port}"
         conn = await self._connect(ds, password)

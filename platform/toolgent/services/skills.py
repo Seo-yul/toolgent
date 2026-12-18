@@ -21,12 +21,13 @@ from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
 from toolgent.auth.hub_access import Access, AccessError, Action, can, validate_access, visible
+from toolgent.auth.object_access import person_owner
 from toolgent.auth.principal import Principal
-from toolgent.errors import ServiceError
+from toolgent.errors import ServiceError, save_missed
 from toolgent.services.references import SKILL_DELETE, ReferenceService
 from toolgent.services.skill_format import SKILL_MD, RawFiles, ValidSkill, check_skill, renamed
 from toolgent.store.access import ACCESS_FIELDS, stamp_access
-from toolgent.store.base import new_id, utcnow
+from toolgent.store.base import new_id, read_after_miss, utcnow
 from toolgent.store.settings import MongoPlatformSettingsStore
 from toolgent.store.skills import (
     MongoSkillStore,
@@ -117,6 +118,8 @@ class SkillService:
             created_at=revision.created_at,
             updated_at=revision.created_at,
             updated_by=principal.sub,
+            # 만든 사람이 소유자다. 복제본도 이 길로 와서 복제한 사람이 소유자다 (P91 5.1절)
+            owner=person_owner(principal.sub),
         )
         # 리비전부터 넣어 Skill 이 리비전 없이 보이는 순간이 없게 한다
         await self.store.add_revision(revision)
@@ -191,6 +194,21 @@ class SkillService:
         skill.updated_at = utcnow()
         skill.updated_by = principal.sub
         await self.store.set_fields(skill, RENAME_FIELDS)
+        return skill
+
+    async def set_owner(self, skill: Skill, owner: str) -> Skill:
+        """소유자를 넘긴다 (P91 5.3절). 이미 그 사람이면 쓰지 않는다. 읽은 `seq` 가 아니면 다시
+        읽어 404 나 409 `revision_conflict` 다. 판정은 부르는 쪽 몫이다."""
+        if skill.owner == owner:
+            return skill
+        skill.owner = owner
+        if not await self.store.save_owner(skill):
+            fresh, _ = await read_after_miss(
+                lambda: self.store.get_unscoped(skill.id), lambda _skill: False
+            )
+            raise save_missed(
+                SkillError, "skill", skill.name, found=fresh is not None, deleting=False
+            )
         return skill
 
     async def set_access(self, skill: Skill, access: Access, principal: Principal) -> Skill:

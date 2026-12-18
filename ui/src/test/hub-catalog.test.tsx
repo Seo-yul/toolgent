@@ -327,7 +327,7 @@ function imageItem(over: Partial<ReturnType<typeof hubItemFixture>> = {}) {
       },
     },
     k8s: { kind: "MCPServer", name: "hub-osv", namespace: "toolgent-default", group: null, tool_config: null },
-    permissions: { view: true, consume: true, manage: true, replace_header: false, replace_secret_env: true },
+    permissions: { view: true, consume: true, manage: true, replace_header: false, replace_secret_env: true, owner: true },
     ...over,
   };
 }
@@ -421,7 +421,7 @@ describe("hub image item detail (P55 8절)", () => {
   });
 
   it("hides the replace button without permissions.replace_secret_env and shows no admission card for an item without one", async () => {
-    const item = imageItem({ permissions: { view: true, consume: true, manage: true, replace_header: false, replace_secret_env: false } });
+    const item = imageItem({ permissions: { view: true, consume: true, manage: true, replace_header: false, replace_secret_env: false, owner: true } });
     hubState.items = [{ ...item, source: { ...item.source, admission: undefined } }];
     render(<TestApp initialPath="/hub/hub-osv" />);
     expect(await screen.findByTestId("hub-image-card")).toBeInTheDocument();

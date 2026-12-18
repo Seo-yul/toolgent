@@ -357,10 +357,20 @@ def test_view_missing_is_404_and_manage_missing_is_403(client):
     with as_principal(client, "viewer-other", rbac.VIEWER, tenant=OTHER):
         [row] = client.get(SK, headers=T2).json()
         assert row["tenant"] == "default"
-        assert row["permissions"] == {"view": True, "consume": False, "manage": False}
+        assert row["permissions"] == {
+            "view": True,
+            "consume": False,
+            "manage": False,
+            "owner": False,
+        }
     with as_principal(client, "dev-other", rbac.DEVELOPER, tenant=OTHER):
         row = client.get(f"{SK}/{skill['id']}", headers=T2).json()
-        assert row["permissions"] == {"view": True, "consume": True, "manage": False}
+        assert row["permissions"] == {
+            "view": True,
+            "consume": True,
+            "manage": False,
+            "owner": False,
+        }
         r = client.patch(f"{SK}/{skill['id']}", json={"display_name": "x"}, headers=T2)
         assert r.status_code == 403 and r.json()["detail"]["action"] == "manage"
         assert revise_skill(client, skill, "# x\n", expect=1, headers=T2).status_code == 403

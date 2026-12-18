@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, Request, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api._common import error, not_null, or_404, patched_fields, references_out
+from toolgent.api._owners import OwnedKind, mount_owner_routes, owners_for
 from toolgent.api.deps import Tenant, User, require_scope
 from toolgent.api.schemas import ERROR_RESPONSES, too_large_response
 from toolgent.api.schemas.knowledge import (
@@ -37,6 +38,8 @@ from toolgent.store.knowledge import (
 )
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/knowledge-bases", tags=["knowledge-bases"])
+KIND = "knowledge_base"
+KnowledgeOwners = owners_for(KIND)
 TOO_LARGE_RESPONSE = too_large_response(f"문서가 {MAX_DOCUMENT_BYTES // (1024 * 1024)}MB 를 넘는다")
 
 
@@ -119,7 +122,7 @@ def _doc_out(doc: KnowledgeDocument) -> dict[str, Any]:
     dependencies=[Depends(require_scope("knowledge:write"))],
 )
 async def create_knowledge_base(
-    tenant: Tenant, user: User, service: Service, body: KnowledgeBaseCreate
+    tenant: Tenant, user: User, service: Service, body: KnowledgeBaseCreate, owners: KnowledgeOwners
 ) -> dict[str, Any]:
     """Database 에 접속해 pgvector 확장·벡터 테이블을 만들고 리소스를 저장한다. 어느 단계든 실패하면
     422 이고 리소스는 생기지 않는다."""
@@ -135,7 +138,7 @@ async def create_knowledge_base(
         limits=body.limits,
         user_sub=user.sub,
     )
-    return await service.summary(kb)
+    return await owners.one(await service.summary(kb), kb)
 
 
 @router.get(
@@ -144,9 +147,10 @@ async def create_knowledge_base(
     dependencies=[Depends(require_scope("knowledge:read"))],
 )
 async def list_knowledge_bases(
-    tenant: Tenant, store: KnowledgeBases, service: Service
+    tenant: Tenant, store: KnowledgeBases, service: Service, owners: KnowledgeOwners
 ) -> list[dict[str, Any]]:
-    return await service.summaries(await store.list(tenant))
+    kbs = await store.list(tenant)
+    return await owners.many(await service.summaries(kbs), kbs)
 
 
 @router.get(
@@ -155,9 +159,10 @@ async def list_knowledge_bases(
     dependencies=[Depends(require_scope("knowledge:read"))],
 )
 async def get_knowledge_base(
-    tenant: Tenant, store: KnowledgeBases, service: Service, kb_id: str
+    tenant: Tenant, store: KnowledgeBases, service: Service, kb_id: str, owners: KnowledgeOwners
 ) -> dict[str, Any]:
-    return await service.summary(await _get_or_404(store, tenant, kb_id))
+    kb = await _get_or_404(store, tenant, kb_id)
+    return await owners.one(await service.summary(kb), kb)
 
 
 @router.get(
@@ -185,6 +190,7 @@ async def patch_knowledge_base(
     service: Service,
     kb_id: str,
     patch: KnowledgeBasePatch,
+    owners: KnowledgeOwners,
 ) -> dict[str, Any]:
     """`chunking` 이 바뀌면 모든 문서가 `pending` 으로 돌아간다(`indexing` 문서가 있으면 409)."""
     kb = await _get_or_404(store, tenant, kb_id)
@@ -220,7 +226,7 @@ async def patch_knowledge_base(
         limits=patch.limits,
         user_sub=user.sub,
     )
-    return await service.summary(kb)
+    return await owners.one(await service.summary(kb), kb)
 
 
 @router.delete(
@@ -356,3 +362,16 @@ async def delete_knowledge_document(
     doc = await _doc_or_404(store, kb, doc_id)
     doc = await service.delete_document(kb, doc)
     return {"id": doc.id, "state": doc.state}
+
+
+mount_owner_routes(
+    router,
+    OwnedKind(
+        kind=KIND,
+        id_param="kb_id",
+        read=Depends(require_scope("knowledge:read")),
+        load=lambda request, tenant, kb_id: _get_or_404(request.app.state.knowledge, tenant, kb_id),
+        store=lambda request: request.app.state.knowledge,
+        deleting=lambda kb: kb.deleting_at is not None,
+    ),
+)

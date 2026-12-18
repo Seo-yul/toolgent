@@ -80,6 +80,7 @@ QUERIES: dict[str, tuple[str, Query]] = {
     "list": (VIEW, lambda s: _wrap(s.list(TENANT, include_draft=True))),
     "get_many": (VIEW, lambda s: _wrap(s.get_many([SOURCE_ID, PREVIEW_ID]))),
     "existing_ids": (VIEW, lambda s: _wrap(s.existing_ids([SOURCE_ID, PREVIEW_ID]))),
+    "owners_of": (VIEW, lambda s: _wrap(s.owners_of([SOURCE_ID, PREVIEW_ID]))),
     "live": (VIEW, lambda s: _wrap(s.live())),
     "live_on_host": (VIEW, lambda s: _wrap(s.live_on_host(HOST))),
     "live_on_cluster": (VIEW, lambda s: _wrap(s.live_on_cluster("c1"))),
@@ -124,6 +125,7 @@ WRITES = frozenset(
     {
         "create",
         "set_fields",
+        "save_edit",
         "mark_stale",
         "transition",
         "delete",

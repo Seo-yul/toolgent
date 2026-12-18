@@ -64,6 +64,8 @@ def test_role_scope_table():
         "knowledge:write",
         "skill:write",
         "audit:read",
+        # 목록에 사람을 고르는 멤버 이름 (P91 5.4절). viewer 는 목록을 고치지 않는다
+        "people:read",
     }
     assert rbac.scopes_for_role("developer") == dev
     # 사용량과 사람별 비용(P37 14절), 사유를 적고 남의 대화를 여는 것(P90 5.4절)은 tenant-admin
