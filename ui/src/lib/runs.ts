@@ -60,9 +60,12 @@ export function canWriteRuns(me: MeOut | null, tenant: string, mode: AuthMode): 
   return mode === "header" || (me?.memberships.some((m) => m.tenant === tenant) ?? false);
 }
 
-/** 실행의 대화를 열고 실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 agent:approve 다. */
-export function canFollowRun(run: Pick<AgentRun, "acts_as">, me: MeOut | null, tenant: string): boolean {
-  return (me !== null && run.acts_as.sub === me.sub) || hasScope(me, tenant, "agent:approve");
+/**
+ * 실행의 대화를 열고 실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 그 Agent 의 승인자다. 승인자는 agent:approve 와 그 Agent 의
+ * 편집 권한(manage)을 함께 가진 사람이다(P91 5.5절, 서버 session_readers.is_approver). manage 는 그 Agent 의 `permissions.manage` 다.
+ */
+export function canFollowRun(run: Pick<AgentRun, "acts_as">, me: MeOut | null, tenant: string, manage: boolean): boolean {
+  return (me !== null && run.acts_as.sub === me.sub) || (hasScope(me, tenant, "agent:approve") && manage);
 }
 
 export function runStatusText(t: Messages, run: Pick<AgentRun, "status" | "count">): string {

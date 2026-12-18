@@ -1,0 +1,54 @@
+/**
+ * 승인자의 화면이 편집 목록을 따르는가 (P91 5.5절). 승인자는 agent:approve 와 그 Agent 의 편집 권한(manage)을 함께 가진 사람이다.
+ * agent:approve 만 있고 편집 목록에 없으면 서버가 남의 평가와 대화를 403 으로 거절하므로, 화면은 묻지 않거나 오류 대신 그 까닭을
+ * 적는다. 편집 목록에 있으면 지금처럼 본다.
+ */
+import { render, screen, waitFor, within } from "@testing-library/react";
+
+import { TestApp } from "@/App";
+
+import { agentFixture, agentSessionState, agentState, apiError, http, othersSession, received, server } from "./msw";
+
+const LOCKED = {
+  owner: { sub: "u-alice", name: "Alice", member: true },
+  permissions: { manage: false, use: true, owner: false },
+};
+const LOCKED_LINE = "이 리소스의 편집할 수 있는 사람에 들어 있지 않습니다. 소유자: Alice";
+
+describe("approver views follow the edit list", () => {
+  it.each([
+    ["locked", true],
+    ["unlocked", false],
+  ])("피드백 탭: 편집 목록에 없으면 목록을 부르지 않는다 (%s)", async (_, locked) => {
+    agentState.items = [agentFixture(locked ? LOCKED : {})];
+    render(<TestApp initialPath="/agents/ag-support?tab=feedback" />);
+    if (locked) {
+      expect(await screen.findByTestId("feedback-forbidden")).toHaveTextContent("승인 권한이 있는 사람만 볼 수 있습니다.");
+      expect(screen.getByTestId("manage-locked")).toHaveTextContent(LOCKED_LINE);
+      expect(received.some((r) => r.path.startsWith("/api/agents/ag-support/feedback"))).toBe(false);
+    } else {
+      expect(await screen.findByTestId("feedback-table")).toBeInTheDocument();
+      expect(screen.queryByTestId("feedback-forbidden")).not.toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    ["locked", true],
+    ["unlocked", false],
+  ])("세션 탭: 남의 대화가 403 이면 오류 대신 편집 목록의 까닭을 적는다 (%s)", async (_, locked) => {
+    agentState.items = [agentFixture(locked ? LOCKED : {})];
+    agentSessionState.items.push(othersSession());
+    // 서버는 승인자가 아닌 사람에게 남의 대화를 not_session_owner 로 거절한다
+    if (locked) server.use(http.get("/agents/:id/sessions/s-4", () => apiError(403, "not_session_owner", "not your session")));
+    render(<TestApp initialPath="/agents/ag-support?tab=sessions&session=s-4" />);
+    const detail = await screen.findByTestId("session-detail");
+    if (locked) {
+      expect(await within(detail).findByTestId("session-locked")).toHaveTextContent(LOCKED_LINE);
+      expect(within(detail).queryByRole("alert")).not.toBeInTheDocument();
+    } else {
+      expect(await within(detail).findByTestId("session-not-readable")).toBeInTheDocument();
+      await waitFor(() => expect(within(detail).getByTestId("session-turns")).toBeInTheDocument());
+      expect(within(detail).queryByTestId("session-locked")).not.toBeInTheDocument();
+    }
+  });
+});

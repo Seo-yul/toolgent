@@ -354,10 +354,10 @@ export function AgentDetailPage() {
           </Card>
         </div>
       ) : null}
-      {tab === "sessions" && live ? <SessionsTab agentId={a.id} features={features} phase={st?.phase} /> : null}
-      {tab === "feedback" ? <FeedbackTab agentId={a.id} sessionsOpen={live} /> : null}
+      {tab === "sessions" && live ? <SessionsTab agentId={a.id} features={features} phase={st?.phase} approverLocked={canApprove ? manageLockedText(t, a) : null} /> : null}
+      {tab === "feedback" ? <FeedbackTab agentId={a.id} sessionsOpen={live} manage={!locked} /> : null}
       {tab === "evaluation" && canApprove ? <EvaluationTab agent={a} canWrite={canWrite} canDeploy={canDeploy} /> : null}
-      {tab === "approvals" && live ? <ApprovalInbox instanceId={a.id} phase={st?.phase} savedPending={st?.pending_approvals} /> : null}
+      {tab === "approvals" && live ? <ApprovalInbox instanceId={a.id} phase={st?.phase} savedPending={st?.pending_approvals} manage={!locked} /> : null}
       {tab === "runs" && runsOn ? <RunsTab agentId={a.id} live={live} locked={manageLockedText(t, a)} /> : null}
       {/* 머리에 이미 선 경고는 메트릭이 다시 세우지 않는다. 런타임과 상태가 같은 말을 할 때가 있다 */}
       {tab === "metrics" && live ? <MetricsTab agentId={a.id} shownWarnings={st?.warnings ?? []} /> : null}
