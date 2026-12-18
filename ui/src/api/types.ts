@@ -386,6 +386,22 @@ export type HubAccessInput = Schemas["Access"];
 export type HubPermissions = Schemas["PermissionsOut"];
 
 export type HubItem = Schemas["HubItemWithStatus"];
+
+// -- 소유자와 접근 기록 (P91 5.1~5.4절, D121) -------------------------------------------------
+
+/** 여섯 종류의 기록이 갖는 두 동작. use 는 Agent 만 받는다(422 use_unsupported). */
+export type ObjectAction = "manage" | "use";
+export const OBJECT_ACTIONS: readonly ObjectAction[] = ["manage", "use"] as const;
+/** 소유자, 목록에 이름 댄 사람. name 은 디렉터리의 이름이고 없으면 sub 다. member 가 거짓이면 테넌트에서 나간 사람이다. */
+export type PersonRef = Schemas["PersonRefOut"];
+export type ObjectSubjects = Schemas["ObjectSubjectsOut"];
+export type ObjectAccess = Schemas["ObjectAccessOut"];
+export type ObjectAccessInput = Schemas["ObjectAccessIn"];
+export type ObjectPermissions = Schemas["ObjectPermissionsOut"];
+/** 여섯 종류의 owner·access 라우트의 답. 상세와 목록의 같은 칸을 바꾼다. */
+export type Ownership = Schemas["OwnershipOut"];
+/** `GET /tenants/{tenant}/people` 의 한 줄. developer 이상만 읽는다(people:read). */
+export type TenantPerson = Schemas["TenantPersonOut"];
 export type HubManifestDoc = Schemas["HubManifestDocument"];
 /** 도구 하나가 스스로 말하는 것 (D48). 저장된 값이 아니라 도구 탭이 그때 물어본 값이다. */
 export type HubTool = Schemas["HubToolOut"];

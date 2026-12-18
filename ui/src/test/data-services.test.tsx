@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import { TestApp } from "@/App";
 import { submitConfirm } from "./confirm";
-import { HttpResponse, NOW, apiError, dsPostgres, dsRedis, http, lastRequest, reference, referencesState, server } from "./msw";
+import { HttpResponse, NOW, apiError, dsPostgres, dsRedis, http, lastRequest, ownedFixture, reference, referencesState, server } from "./msw";
 import { selectValue } from "./select";
 
 describe("data services", () => {
@@ -249,7 +249,7 @@ describe("data services", () => {
 
   it("verify 계정에 INFO·MODULE LIST 권한이 없으면 버전은 그렇게 말하고 모듈 부분은 뺀다", async () => {
     server.use(
-      http.get("/data-services/:id", () => HttpResponse.json({ id: "ds-redis", tenant: "default", name: "cache", display_name: "cache", cluster_id: "cl-home", kind: "redis", host: "redis.internal", port: 6379, database: null, db: 1, username: "limited", secret_name: "ds-ds-redis", has_password: true, capabilities: { checkpointer: "unknown" }, verified_at: NOW, created_at: NOW, updated_at: NOW, updated_by: null })),
+      http.get("/data-services/:id", () => HttpResponse.json({ ...ownedFixture(), id: "ds-redis", tenant: "default", name: "cache", display_name: "cache", cluster_id: "cl-home", kind: "redis", host: "redis.internal", port: 6379, database: null, db: 1, username: "limited", secret_name: "ds-ds-redis", has_password: true, capabilities: { checkpointer: "unknown" }, verified_at: NOW, created_at: NOW, updated_at: NOW, updated_by: null })),
       http.post("/data-services/:id/verify", () => HttpResponse.json({ id: "ds-redis", ok: true, verified_at: NOW, detail: "redis.internal:6379/0: connected", redis: { version: null, modules: null, checkpointer: "unknown" } })),
     );
     const user = userEvent.setup();

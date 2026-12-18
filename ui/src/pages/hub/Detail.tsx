@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tan
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { getHubItem, getHubManifest, getHubTools, refreshHubTools, setHubAccess } from "@/api/resources";
+import { getHubItem, getHubManifest, getHubTools, refreshHubTools, setHubAccess, setHubOwner } from "@/api/resources";
 import type { HubAccess, HubItem, HubTool, HubTools } from "@/api/types";
 import { AccessPolicyCard } from "@/components/AccessPolicyCard";
 import { ClusterLink } from "@/components/ClusterLink";
@@ -342,6 +342,8 @@ export function HubDetailPage() {
           item={item}
           testId="hub"
           save={(access) => setHubAccess(item.id, access)}
+          // 게시한 MCP Server·Gateway·Agent 의 항목은 원본의 소유자를 따른다. 넘기려면 원본을 넘긴다 (P91 5.1절, 409 owner_follows_source)
+          handOver={isDerivedHubItem(item.kind) || agent ? undefined : (sub) => setHubOwner(item.id, sub)}
           onSaved={async (updated) => {
             queryClient.setQueryData(hubItemKey(tenant, item.id), updated);
             await queryClient.invalidateQueries({ queryKey: hubItemsKey(tenant) });

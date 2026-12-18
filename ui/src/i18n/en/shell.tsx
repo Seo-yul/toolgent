@@ -48,6 +48,7 @@ export const shell: Messages["shell"] = {
       </>
     ),
     detailLink: "details",
+    noUsableAgent: "There is no Agent you can chat with.",
     emptyHome: {
       title: "Nothing to chat with yet",
       loadFailed: "Could not load the Agent list. Check your permissions or connection, then refresh the page. The options below still work.",

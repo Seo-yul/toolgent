@@ -40,7 +40,8 @@ export function KnowledgeDocumentsCard({
   kbId,
   docs,
   active,
-  writesLocked,
+  writesLocked: deleting,
+  locked,
   onNotice,
 }: {
   kbId: string;
@@ -48,11 +49,15 @@ export function KnowledgeDocumentsCard({
   /** pending·indexing·deleting 문서가 있어 폴링 중인가. */
   active: boolean;
   writesLocked: boolean;
+  /** 편집 목록에 없다 (P91 5.6절). 올리기·URL·다시 인덱싱에 더해 문서 삭제도 꺼진다. */
+  locked: boolean;
   onNotice: (notice: KnowledgeNotice) => void;
 }) {
   const t = useT();
   const text = t.knowledgeBases.documents;
   const queryClient = useQueryClient();
+  // 지우는 중인 Knowledge Base 도, 편집 목록에 없는 사람도 문서를 더하거나 다시 인덱싱하지 못한다
+  const writesLocked = deleting || locked;
   const [url, setUrl] = useState("");
   const [urlName, setUrlName] = useState("");
   const [docTarget, setDocTarget] = useState<KnowledgeDocument | null>(null);
@@ -252,7 +257,7 @@ export function KnowledgeDocumentsCard({
                           <Button size="sm" variant="outline" data-testid={`knowledge-doc-reindex-${i}`} disabled={busy(d) || writesLocked || reindexDoc.isPending} onClick={() => reindexDoc.mutate(d.id)}>
                             {text.reindex}
                           </Button>
-                          <Button size="sm" variant="ghost" className="text-err-fg" data-testid={`knowledge-doc-delete-${i}`} disabled={busy(d)} onClick={() => setDocTarget(d)}>
+                          <Button size="sm" variant="ghost" className="text-err-fg" data-testid={`knowledge-doc-delete-${i}`} disabled={busy(d) || locked} onClick={() => setDocTarget(d)}>
                             {d.state === "failed" ? text.deleteAgain : t.common.delete}
                           </Button>
                         </div>

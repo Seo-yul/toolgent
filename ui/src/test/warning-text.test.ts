@@ -206,6 +206,8 @@ describe("경고 코드", () => {
     "tools_source_newer",
     // SSE 로만 말하는 외부 서버로 그 전에 만든 허브 항목(services/hub.py OUTSIDE_SSE_UNSUPPORTED)
     "outside_sse_unsupported",
+    // 외부에 노출한 Agent 의 대화 목록이 비지 않음(P91 5.5절, services/agent_status.py EXPOSURE_IGNORES_USE)
+    "exposure_ignores_use",
   ])("%s 경고가 표에 있다", (code) => {
     expect(Object.hasOwn(ko.warnings.codes, code)).toBe(true);
   });

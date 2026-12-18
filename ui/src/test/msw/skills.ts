@@ -14,6 +14,7 @@ import { K8S_NAME_RE } from "@/lib/names";
 import { SKILL_MD, frontmatterName } from "@/lib/skills";
 
 import { NOW, apiError, docStore, downloadHeaders, http, record } from "./core";
+import { invalidOwner, ownerRef } from "./people";
 import { ALL_PERMISSIONS, deriveScope } from "./hub";
 
 const OWNER = "default";
@@ -233,6 +234,17 @@ export const skillHandlers: HttpHandler[] = [
     const access = normalizeAccess(r.body as HubAccessInput);
     if (access.manage.tenants.some((t) => t !== skill.tenant)) return apiError(422, "cross_tenant_manage_unsupported", "manage stays in the owner tenant");
     return HttpResponse.json(skillStore.replace({ ...skill, access, scope: deriveScope(access, skill.tenant), access_updated_by: "header-admin", access_updated_at: NOW }));
+  }),
+  // 소유자 넘기기 (P91 5.3절). 받는 사람은 developer 이상인 멤버다
+  http.put("/skills/:id/owner", async ({ request, params }) => {
+    const r = await record(request);
+    const skill = skillStore.findOr404(params.id);
+    if (skill instanceof Response) return skill;
+    if (!skill.permissions.owner) return apiError(403, "forbidden", "only the owner and tenant-admins can change this", { action: "owner" });
+    const { sub } = r.body as { sub: string };
+    const refused = invalidOwner(sub);
+    if (refused) return refused;
+    return HttpResponse.json(skillStore.replace({ ...skill, owner: ownerRef(sub) }));
   }),
   http.post("/skills/:id/clone", async ({ request, params }) => {
     const r = await record(request);

@@ -230,6 +230,10 @@ export const warnings: Messages["warnings"] = {
       label: "User identity unsupported",
       text: "This Agent's runtime image cannot pass the user who started the chat to its Tool calls, so it calls every Tool under the Agent's name. Upgrade the cluster's agent image and redeploy.",
     },
+    exposure_ignores_use: {
+      label: "Chat list not applied",
+      text: "The external address follows the exposure's allowed groups, not this chat list.",
+    },
     runtime_features_invalid: {
       label: "Invalid feature list",
       text: "The feature list from the init container has an invalid format, so it was ignored. The Agent keeps running, but feature checks treat the list as empty. Check that the image is a valid release.",

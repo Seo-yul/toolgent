@@ -14,6 +14,7 @@ import { HUB_ACTIONS } from "@/api/types";
 import { emptyAccess, normalizeAccess } from "@/lib/hubAccess";
 
 import { NOW, apiError, docStore, http, record } from "./core";
+import { invalidOwner, ownerRef } from "./people";
 import { mcpServerState } from "./mcp-servers";
 
 /** 응답의 scope 는 access 에서 파생한다. 다른 테넌트에 view 나 consume 이 열려 있으면 shared 다. */
@@ -303,7 +304,8 @@ export const hubHandlers: HttpHandler[] = [
     const r = await record(request);
     const item = hubStore.findOr404(params.id);
     if (item instanceof Response) return item;
-    if (!item.permissions.manage) return apiError(403, "forbidden", "manage is required", { action: "manage" });
+    // 정책은 소유자와 tenant-admin 만 바꾼다 (P91 5.3절)
+    if (!item.permissions.owner) return apiError(403, "forbidden", "only the owner and tenant-admins can change this", { action: "owner" });
     const access = normalizeAccess(r.body as HubAccessInput);
     for (const a of HUB_ACTIONS) {
       const bad = access[a].roles.filter((role) => !["viewer", "developer", "tenant-admin", "platform-admin"].includes(role));
@@ -314,6 +316,18 @@ export const hubHandlers: HttpHandler[] = [
       return apiError(422, "cross_tenant_unsupported", `${item.kind} items cannot be opened to other tenants`, { action: crossed, kind: item.kind });
     }
     return HttpResponse.json(hubStore.replace({ ...item, access, scope: deriveScope(access, item.tenant), access_updated_by: "header-admin", access_updated_at: NOW }));
+  }),
+  // 소유자 넘기기 (P91 5.3절). 게시한 MCP Server·Gateway·Agent 의 항목은 원본을 넘긴다(409 owner_follows_source)
+  http.put("/hub/:id/owner", async ({ request, params }) => {
+    const r = await record(request);
+    const item = hubStore.findOr404(params.id);
+    if (item instanceof Response) return item;
+    if (!item.permissions.owner) return apiError(403, "forbidden", "only the owner and tenant-admins can change this", { action: "owner" });
+    if (["internal", "published", "agent"].includes(item.kind)) return apiError(409, "owner_follows_source", "hand over the source instead");
+    const { sub } = r.body as { sub: string };
+    const refused = invalidOwner(sub);
+    if (refused) return refused;
+    return HttpResponse.json(hubStore.replace({ ...item, owner: ownerRef(sub) }));
   }),
   // Secret env 값 바꾸기 (P55 5절). 보낸 이름만 설정됨이 되고 값은 답에 없다
   http.put("/hub/:id/secret-env", async ({ request, params }) => {

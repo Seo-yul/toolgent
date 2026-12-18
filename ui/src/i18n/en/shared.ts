@@ -24,7 +24,6 @@ export const shared: Messages["shared"] = {
     preview: "Who gets access after you save",
     saved: (scope: string, hint: string): string => `Policy saved. Scope ${scope}: ${hint}.`,
     save: "Save policy",
-    manageRequired: "You need the manage permission to change the policy.",
     title: "Access policy",
     updated: "updated",
   },

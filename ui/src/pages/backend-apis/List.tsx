@@ -18,6 +18,7 @@ import { ActionTD, ActionTH, ListTR, NameTD, Table, TBody, TD, TH, THead } from 
 import { useT } from "@/i18n";
 import type { DeleteTarget } from "@/lib/deletion";
 import { nameSearchText } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { useTenant } from "@/lib/tenant";
 
 export function BackendApiListPage() {
@@ -89,7 +90,7 @@ export function BackendApiListPage() {
                   <TD className="max-w-xs truncate text-muted">{p.endpoint ?? "-"}</TD>
                   <TD>{p.auth}</TD>
                   <ActionTD>
-                    <RowDeleteButton name={p.name} onClick={() => setTarget({ id: p.id, name: p.name })} />
+                    <RowDeleteButton name={p.name} lockedReason={manageLockedText(t, p)} onClick={() => setTarget({ id: p.id, name: p.name })} />
                   </ActionTD>
                 </ListTR>
               ))

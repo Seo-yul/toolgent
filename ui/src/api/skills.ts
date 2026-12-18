@@ -59,6 +59,11 @@ export async function setSkillAccess(id: string, access: HubAccessInput): Promis
   return unwrap(await api.PUT("/skills/{skill_id}/access", { params: { path: { skill_id: id } }, body: access }));
 }
 
+/** Skill 을 다른 멤버에게 넘긴다 (P91 5.3절). 소유자와 tenant-admin 만 되고, 받는 사람은 그 테넌트의 developer 이상인 멤버다. */
+export async function setSkillOwner(id: string, sub: string): Promise<Skill> {
+  return unwrap(await api.PUT("/skills/{skill_id}/owner", { params: { path: { skill_id: id } }, body: { sub } }));
+}
+
 /** 요청 테넌트에 새 Skill 로 베낀다. consume 이 있어야 한다. */
 export async function cloneSkill(id: string, body: SkillCloneBody): Promise<Skill> {
   return unwrap(await api.POST("/skills/{skill_id}/clone", { params: { path: { skill_id: id } }, body }));

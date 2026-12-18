@@ -46,7 +46,6 @@ export const shared = {
     preview: "이대로 저장하면",
     saved: (scope: string, hint: string): string => `정책을 저장했습니다. scope ${scope}, ${hint}.`,
     save: "정책 저장",
-    manageRequired: "정책을 바꾸려면 manage 권한이 필요합니다.",
     title: "Access policy",
     updated: "updated",
   },

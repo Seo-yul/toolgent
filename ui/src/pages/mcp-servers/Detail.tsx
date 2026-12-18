@@ -43,6 +43,7 @@ import { ManifestTab } from "@/components/detail/ManifestTab";
 import { MissingResourceScreen } from "@/components/detail/MissingResource";
 import { McpMetricsTab } from "@/components/mcp/McpMetricsTab";
 import { DetailActions } from "@/components/DetailActions";
+import { ManageLockedNote, OwnerAccessCard } from "@/components/OwnerAccessCard";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { ExposureBadges } from "@/components/ExposureStatus";
 import { PageHeader } from "@/components/Layout";
@@ -140,6 +141,8 @@ export function McpServerDetailPage() {
   const st = s.status;
   const live = isLiveState(s.state);
   const busy = controls.busy(s.state);
+  // 편집 목록에 없으면 바꾸고 배포하고 게시하고 지우는 단추가 선 채로 꺼진다. 까닭은 머리 아래 한 줄이다 (P91 5.8절)
+  const locked = !s.permissions.manage;
   // 재배포 응답에는 경고가 없다(api/mcp_servers.py redeploy). 배포 응답으로 이미 보인 것만 상태 쪽에서 뺀다
   const statusWarnings = unshownWarnings(st?.warnings ?? [], deployWarnings);
 
@@ -168,23 +171,38 @@ export function McpServerDetailPage() {
             <PublishedBadge server={s} />
           </>
         }
-        primary={<DeployPrimaryButton controls={controls} state={s.state} canDeploy={canDeploy} />}
+        primary={<DeployPrimaryButton controls={controls} state={s.state} canDeploy={canDeploy} locked={locked} />}
         secondary={
           <>
             {publishAction ? (
-              <Button variant="secondary" data-testid={publishAction.testId} disabled={busy} onClick={publishAction.onClick}>
+              <Button variant="secondary" data-testid={publishAction.testId} disabled={busy || locked} onClick={publishAction.onClick}>
                 {publishAction.icon}
                 {publishAction.label}
               </Button>
             ) : null}
-            <Link to={`/mcp-servers/${s.id}/suggest`} className={buttonVariants({ variant: "secondary" })} data-testid="suggest-button">
-              {t.mcpServers.suggest.title}
-            </Link>
-            <Link to={`/mcp-servers/${s.id}/edit`} className={buttonVariants({ variant: "secondary" })} data-testid="edit-button">
-              {t.shared.detailActions.editRevision}
-            </Link>
+            {/* 제안은 적용하면 새 리비전이 되고, 편집은 새 리비전을 저장한다. 둘 다 편집 목록이 있어야 한다 */}
+            {locked ? (
+              <>
+                <Button variant="secondary" data-testid="suggest-button" disabled>
+                  {t.mcpServers.suggest.title}
+                </Button>
+                <Button variant="secondary" data-testid="edit-button" disabled>
+                  {t.shared.detailActions.editRevision}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Link to={`/mcp-servers/${s.id}/suggest`} className={buttonVariants({ variant: "secondary" })} data-testid="suggest-button">
+                  {t.mcpServers.suggest.title}
+                </Link>
+                <Link to={`/mcp-servers/${s.id}/edit`} className={buttonVariants({ variant: "secondary" })} data-testid="edit-button">
+                  {t.shared.detailActions.editRevision}
+                </Link>
+              </>
+            )}
             <DetailActions
               busy={busy}
+              locked={locked}
               onUndeploy={live && canDeploy ? () => controls.setConfirmingUndeploy(true) : undefined}
               onClone={() => setCloning(true)}
               onDelete={() => setDeletingOpen(true)}
@@ -192,6 +210,7 @@ export function McpServerDetailPage() {
           </>
         }
       />
+      <ManageLockedNote item={s} />
 
       <DeployDialog
         open={controls.deploying}
@@ -284,6 +303,7 @@ export function McpServerDetailPage() {
           onDeploy={() => setTab("deployment")}
         />
       ) : null}
+      {tab === "overview" ? <OwnerAccessCard kind="mcp-server" item={s} /> : null}
       {tab === "definition" ? (
         <DefinitionTab
           server={s}
@@ -299,6 +319,7 @@ export function McpServerDetailPage() {
         <DeploymentTab
           item={s}
           canDeploy={canDeploy}
+          locked={locked}
           onDeploy={() => controls.setDeploying(true)}
           onSaved={invalidate}
           emptyBody={text.deployHint(s.revision)}

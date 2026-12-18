@@ -1114,6 +1114,14 @@ export async function setHubAccess(id: string, access: HubAccessInput): Promise<
   );
 }
 
+/**
+ * 항목을 다른 멤버에게 넘긴다 (P91 5.3절). 소유자와 tenant-admin 만 되고(403 `forbidden`, `action: owner`), 받는 사람은 그 테넌트의
+ * developer 이상인 멤버다(422 `invalid_owner`). 게시한 MCP Server·Gateway·Agent 의 항목은 원본을 넘긴다(409 `owner_follows_source`).
+ */
+export async function setHubOwner(id: string, sub: string): Promise<HubItem> {
+  return unwrap(await api.PUT("/hub/{item_id}/owner", { params: { path: { item_id: id } }, body: { sub } }));
+}
+
 // -- gateways (P8 F2) --------------------------------------------------------------------
 
 export type GatewayBody = Schemas["GatewayBody"];
