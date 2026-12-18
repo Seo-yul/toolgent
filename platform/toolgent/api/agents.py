@@ -63,6 +63,7 @@ from toolgent.api._agent_proxy import (
 from toolgent.api._common import audit_read, error, forbidden, not_found, references_out
 from toolgent.api._owners import (
     HubOwnersDep,
+    HubSourcesDep,
     OwnedKind,
     Owners,
     judged,
@@ -793,14 +794,19 @@ async def publish_agent(
     "/{agent_id}/publish", response_model=DeleteResponse, dependencies=[WRITE, HUB_WRITE]
 )
 async def unpublish_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, user: User
+    tenant: Tenant,
+    store: Agents,
+    service: Service,
+    agent_id: str,
+    user: User,
+    sources: HubSourcesDep,
 ) -> dict[str, Any]:
     """게시 해제. `DELETE /hub/{id}` 와 같은 판정이다. 항목의 manage 가 없으면 403, 게시돼 있지
     않으면 404 not_published 다. 이 항목을 Tool 로 쓰는 Agent 가 있어도 해제되고, 그 Agent 의 저장과
     배포와 호출이 그때부터 거절된다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
     hub = service.publishing.hub
-    return await unpublish_item(hub, user, tenant, await hub.agent_item(doc))
+    return await unpublish_item(hub, sources, user, tenant, await hub.agent_item(doc))
 
 
 # -- Advanced 편집 (F7a 공통) -------------------------------------------------------------------

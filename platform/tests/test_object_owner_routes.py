@@ -11,16 +11,12 @@ from typing import Any
 
 import pytest
 
-from tests.helpers.agents import BASE_PROVIDERS, create_agent, template_for
 from tests.helpers.auth import as_principal, login, settle
-from tests.helpers.clusters import default_cluster
 from tests.helpers.consts import AG, BP, DS, GW, HUB, KB, MS, OTHER, SK, T2
-from tests.helpers.data_services import created_database
-from tests.helpers.gateways import gateway_up
-from tests.helpers.hub import hub_env, shared_image_env
+from tests.helpers.hub import shared_image_env
+from tests.helpers.owners import members, owned_database, six_kinds
 from tests.helpers.skills import created_skill
 from toolgent.auth import rbac
-from toolgent.store.base import utcnow
 from toolgent.store.data_services import MongoDataServiceStore
 from toolgent.store.hub import HubItem, HubK8s, HubSource, MongoHubStore
 from toolgent.store.instances import MongoInstanceStore
@@ -43,16 +39,6 @@ ROUTES = {
 }
 
 
-def _members(mongo, roles: dict[str, str], tenant: str = "default") -> None:
-    """tenant 의 소속 줄을 넣는다. 받는 사람과 목록의 사람은 멤버여야 한다."""
-    for sub, role in roles.items():
-        mongo["memberships"].update_one(
-            {"sub": sub, "tenant": tenant},
-            {"$set": {"role": role, "source": "manual", "updated_at": utcnow()}},
-            upsert=True,
-        )
-
-
 def _ref(sub: str, *, member: bool = True) -> dict[str, Any]:
     return {"sub": sub, "name": sub, "member": member}
 
@@ -71,43 +57,13 @@ class _Lister:
 @pytest.fixture
 def objects(client, fake_clusters, mongo, fake_pg) -> dict[str, tuple[str, str, str]]:
     """여섯 종류를 하나씩 만든다. 종류 → (경로 접두사, id, 컬렉션). MCP Server 는 게시돼 있다."""
-    _cid, items, calc, _orders, _remote, _fake = hub_env(client, fake_clusters)
-    bp = client.get(BP).json()[0]
-    gw = gateway_up(client, items, name="a")
-    assert client.patch("/settings", json={"llm_providers": BASE_PROVIDERS}).status_code == 200
-    pg = created_database(client, "pg", "postgres")
-    agent = create_agent(client, template_for(gw, pg))
-    assert agent.status_code == 201, agent.text
-    body = {"name": "faq", "data_service_id": pg["id"], "embedding": {"provider": "local-stub"}}
-    kb = client.post(KB, json=body)
-    assert kb.status_code == 201, kb.text
-    _members(mongo, {"alice": rbac.DEVELOPER, "bob": rbac.VIEWER, "dave": rbac.DEVELOPER})
-    return {
-        "agent": (AG, agent.json()["id"], "agents"),
-        "gateway": (GW, gw["id"], "gateways"),
-        "mcp_server": (MS, calc["id"], "mcp_servers"),
-        "backend_api": (BP, bp["id"], "backend_apis"),
-        "data_service": (DS, pg["id"], "data_services"),
-        "knowledge_base": (KB, kb.json()["id"], "knowledge_bases"),
-    }
+    return six_kinds(client, fake_clusters, mongo)
 
 
 @pytest.fixture
 def database(client, mongo) -> str:
     """규칙을 볼 Database. 소유자는 alice(developer)다."""
-    default_cluster(client)
-    ds = created_database(client, "pg", "postgres")
-    _members(
-        mongo,
-        {
-            "alice": rbac.DEVELOPER,
-            "bob": rbac.VIEWER,
-            "carol": rbac.DEVELOPER,
-            "ta": rbac.TENANT_ADMIN,
-        },
-    )
-    mongo.data_services.update_one({"_id": ds["id"]}, {"$set": {"owner": "alice"}})
-    return f"{DS}/{ds['id']}"
+    return owned_database(client, mongo)
 
 
 # -- 테넌트 멤버 목록 -------------------------------------------------------------------------
@@ -224,7 +180,7 @@ def test_owner_rule_on_a_database(client, database):
         assert client.get(url).json()["permissions"] == ALL
         r = client.put(f"{url}/access", json={"manage": {"roles": ["tenant-admin"]}})
         assert r.status_code == 200, r.text
-        # 목록이 아직 쓰기를 막지 않는다 (B1). 소유자는 계속 판정을 지난다
+        # 소유자는 목록과 상관없이 판정을 지난다
         assert r.json()["permissions"]["manage"] is True
         for sub in ("bob", "nobody"):
             r = client.put(f"{url}/owner", json={"sub": sub})
@@ -322,7 +278,8 @@ def test_hand_over_writes_published_items(client, mongo, objects):
         assert item["created_by"] == "dave", kind
         row = client.get(f"{HUB}/{item['_id']}").json()
         assert row["owner"] == _ref("dave")
-        assert row["permissions"]["owner"] is False
+        # platform-admin 은 정책을 고치지만 소유자는 원본의 라우트로만 넘긴다
+        assert row["permissions"]["owner"] is True
         r = client.put(f"{HUB}/{item['_id']}/owner", json={"sub": "alice"})
         assert _code(r) == (409, "owner_follows_source")
     # 두 저장 사이에서 멈췄어도 답은 원본을 읽고, 같은 요청을 다시 보내면 항목도 끝난다
@@ -359,7 +316,7 @@ def test_hub_item_owner_route(client, mongo, objects):
     """원본이 없는 항목은 그 항목의 소유자와 tenant-admin 이 넘긴다. header 항목은 값을 바꿀
     사람(`auth.created_by`)도 함께 바뀐다."""
     client.app.state.hub_service.tool_lister = _Lister()
-    _members(mongo, {"carol": rbac.DEVELOPER})
+    members(mongo, {"carol": rbac.DEVELOPER})
     body = {
         "name": "outside",
         "kind": "entry",
@@ -405,10 +362,10 @@ def test_shared_hub_item_hides_the_owner_from_other_tenants(client, mongo, fake_
     """다른 테넌트가 공유받은 항목의 소유자는 그 테넌트의 사람이라 null 이고, 그 테넌트의
     문맥에서는 platform-admin 도 넘기지 못한다."""
     item, _fake = shared_image_env(client, fake_clusters)
-    _members(mongo, {"alice": rbac.DEVELOPER})
+    members(mongo, {"alice": rbac.DEVELOPER})
     assert client.put(f"{HUB}/{item['id']}/owner", json={"sub": "alice"}).status_code == 200
     assert client.get(f"{HUB}/{item['id']}").json()["owner"] == _ref("alice")
-    _members(mongo, {"alice": rbac.DEVELOPER}, tenant=OTHER)
+    members(mongo, {"alice": rbac.DEVELOPER}, tenant=OTHER)
     row = client.get(f"{HUB}/{item['id']}", headers=T2).json()
     assert row["owner"] is None and row["permissions"]["owner"] is False
     [listed] = [i for i in client.get(HUB, headers=T2).json() if i["id"] == item["id"]]
@@ -421,7 +378,7 @@ def test_skill_owner_route(client, mongo):
     skill = created_skill(client)
     assert skill["owner"] == _ref(ME, member=False)
     assert skill["permissions"]["owner"] is True
-    _members(mongo, {"alice": rbac.DEVELOPER, "bob": rbac.VIEWER, "carol": rbac.DEVELOPER})
+    members(mongo, {"alice": rbac.DEVELOPER, "bob": rbac.VIEWER, "carol": rbac.DEVELOPER})
     url = f"{SK}/{skill['id']}/owner"
     with as_principal(client, "carol", rbac.DEVELOPER):
         assert client.get(f"{SK}/{skill['id']}").json()["permissions"]["owner"] is False
@@ -441,7 +398,7 @@ def test_skill_owner_route(client, mongo):
 
 def test_skill_owner_stale_save_is_409(client, mongo, monkeypatch):
     skill = created_skill(client)
-    _members(mongo, {"alice": rbac.DEVELOPER})
+    members(mongo, {"alice": rbac.DEVELOPER})
     monkeypatch.setattr(MongoSkillStore, "save_owner", _stale)
     r = client.put(f"{SK}/{skill['id']}/owner", json={"sub": "alice"})
     assert _code(r) == (409, "revision_conflict")
@@ -449,8 +406,8 @@ def test_skill_owner_stale_save_is_409(client, mongo, monkeypatch):
 
 def test_shared_skill_hides_the_owner_from_other_tenants(client, mongo):
     skill = created_skill(client)
-    _members(mongo, {"alice": rbac.DEVELOPER})
-    _members(mongo, {"alice": rbac.DEVELOPER}, tenant=OTHER)
+    members(mongo, {"alice": rbac.DEVELOPER})
+    members(mongo, {"alice": rbac.DEVELOPER}, tenant=OTHER)
     assert client.put(f"{SK}/{skill['id']}/owner", json={"sub": "alice"}).status_code == 200
     shared = {"view": {"tenants": [OTHER]}, "consume": {"tenants": [OTHER]}}
     assert client.put(f"{SK}/{skill['id']}/access", json=shared).status_code == 200

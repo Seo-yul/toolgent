@@ -20,7 +20,14 @@ from toolgent.api._common import (
     references_out,
     unauthorized,
 )
-from toolgent.api._owners import HubOwnersDep, OwnedKind, Owners, mount_owner_routes, owners_for
+from toolgent.api._owners import (
+    HubOwnersDep,
+    HubSourcesDep,
+    OwnedKind,
+    Owners,
+    mount_owner_routes,
+    owners_for,
+)
 from toolgent.api.deps import (
     BackendAPIs,
     Tenant,
@@ -29,7 +36,12 @@ from toolgent.api.deps import (
     bearer_token,
     require_scope,
 )
-from toolgent.api.hub import item_out_live, require_hub_permission, unpublish_item
+from toolgent.api.hub import (
+    item_out_live,
+    item_permissions,
+    require_hub_permission,
+    unpublish_item,
+)
 from toolgent.api.schemas import ERROR_RESPONSES, DeleteResponse
 from toolgent.api.schemas.hub import HubItemWithStatus
 from toolgent.api.schemas.mcp_metrics import McpMetricsOut, McpMetricsWindow
@@ -49,7 +61,7 @@ from toolgent.api.schemas.mcp_servers import (
 )
 from toolgent.api.schemas.references import ReferencesResponse
 from toolgent.api.usage import Tz, checked_zone
-from toolgent.auth.hub_access import Access, permissions_dict
+from toolgent.auth.hub_access import Access
 from toolgent.error_codes import status_of
 from toolgent.k8s.preflight import preflight_warnings
 from toolgent.names import check_name_unchanged, validate_display_name, validate_name
@@ -225,11 +237,13 @@ async def _hub_refs(
     service: MCPServerService, docs: list[MCPServer], *, principal: Any, tenant: str
 ) -> dict[str, dict[str, Any]]:
     """문서 id → 게시 항목 요약 (hub_item). 허브 항목은 한 번에 읽고 참조는 병렬로 센다
-    (docs/guide/hub-gateway.md 6절)."""
+    (docs/guide/hub-gateway.md 6절). 항목의 manage 는 원본인 그 문서의 manage 도 본다 (P91
+    5.2절)."""
     hub = service.hub
     if hub is None or not docs:
         return {}
-    items = await hub.store.by_instances([d.id for d in docs])
+    by_id = {d.id: d for d in docs}
+    items = await hub.store.by_instances(list(by_id))
     users = await asyncio.gather(
         *(service.references.gateway_ids_using_hub_item(item.id) for item in items.values())
     )
@@ -238,7 +252,7 @@ async def _hub_refs(
             "id": item.id,
             "name": item.name,
             "display_name": item.display_name,
-            "permissions": permissions_dict(principal, tenant, item),
+            "permissions": item_permissions(principal, tenant, item, by_id[doc_id]),
             "gateway_ids": used_by,
         }
         for (doc_id, item), used_by in zip(items.items(), users, strict=True)
@@ -379,7 +393,12 @@ async def put_server(
     dependencies=[Depends(require_scope("mcp:write"))],
 )
 async def delete_server(
-    tenant: Tenant, user: User, store: Servers, service: Service, server_id: str
+    tenant: Tenant,
+    user: User,
+    store: Servers,
+    service: Service,
+    server_id: str,
+    sources: HubSourcesDep,
 ) -> dict[str, Any]:
     """정의와 클러스터의 것을 모두 지운다. draft 는 mcp:write 로 되고, 배포 쪽이 있으면
     mcp:deploy 도 있어야 한다 (403 의 모양은 require_scope 와 같다). 게시 항목도 함께 지우므로
@@ -389,7 +408,7 @@ async def delete_server(
         raise forbidden("scope mcp:deploy required", scope="mcp:deploy", tenant=tenant)
     item = await service.hub_item(doc)
     if item is not None:
-        require_hub_permission(user, tenant, item, "manage")
+        await require_hub_permission(sources, user, tenant, item, "manage")
     state_before = doc.state
     token_ids = doc.token_ids
     k8s = doc.k8s.model_dump(mode="json") if doc.k8s is not None else None
@@ -684,13 +703,18 @@ async def publish_server(
     dependencies=[Depends(require_scope("hub:write"))],
 )
 async def unpublish_server(
-    tenant: Tenant, store: Servers, service: Service, server_id: str, user: User
+    tenant: Tenant,
+    store: Servers,
+    service: Service,
+    server_id: str,
+    user: User,
+    sources: HubSourcesDep,
 ) -> dict[str, Any]:
     """게시 해제. `DELETE /hub/{id}` 와 같은 판정이다. 항목의 manage 가 없으면 403, 참조 중이면
     409 in_use, 게시돼 있지 않으면 404 not_published."""
     doc = await _get_or_404(store, tenant, server_id)
     item = await service.hub.instance_item(doc)
-    return await unpublish_item(service.hub, user, tenant, item)
+    return await unpublish_item(service.hub, sources, user, tenant, item)
 
 
 @router.get(

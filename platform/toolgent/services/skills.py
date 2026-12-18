@@ -212,8 +212,9 @@ class SkillService:
         return skill
 
     async def set_access(self, skill: Skill, access: Access, principal: Principal) -> Skill:
-        """정책 저장. 경계 확장은 `skill:share`, 그 밖은 manage 만으로 된다(manage 는 호출부 몫).
-        manage 에 다른 테넌트를 넣으면 422 `cross_tenant_manage_unsupported` 다."""
+        """정책 저장. 경계 확장은 `skill:share` 이고, 누가 고치는지(소유자와 tenant-admin, P91
+        5.3절)는 호출부 몫이다. manage 에 다른 테넌트를 넣으면 422
+        `cross_tenant_manage_unsupported` 다."""
         try:
             validated = validate_access(
                 access,

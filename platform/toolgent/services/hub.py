@@ -723,7 +723,8 @@ class HubService:
         return item
 
     async def set_access(self, item: HubItem, access: Access, principal: Principal) -> HubItem:
-        """정책 저장. 경계 확장은 hub:share, 그 밖은 manage 만으로 된다 (manage 는 호출부 몫).
+        """정책 저장. 경계 확장은 hub:share 이고, 누가 고치는지(소유자와 tenant-admin, P91 5.3절)는
+        호출부 몫이다.
         플랫폼 항목은 manage 경계를 비운다(P39b 13절). 뒤 판이 쓴 항목은 422 `hub_item_newer`
         다(P55 9절). 이 판은 그 판이 다른 테넌트에 열지 못하게 하는 항목을 가리지 못한다."""
         refuse_newer(item)
