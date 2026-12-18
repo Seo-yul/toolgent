@@ -39,6 +39,16 @@ from toolgent.store.knowledge import (
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/knowledge-bases", tags=["knowledge-bases"])
 KIND = "knowledge_base"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="kb_id",
+    read=Depends(require_scope("knowledge:read")),
+    load=lambda request, tenant, kb_id: _get_or_404(request.app.state.knowledge, tenant, kb_id),
+    store=lambda request: request.app.state.knowledge,
+    deleting=lambda kb: kb.deleting_at is not None,
+)
 KnowledgeOwners = owners_for(KIND)
 TOO_LARGE_RESPONSE = too_large_response(f"문서가 {MAX_DOCUMENT_BYTES // (1024 * 1024)}MB 를 넘는다")
 
@@ -364,14 +374,4 @@ async def delete_knowledge_document(
     return {"id": doc.id, "state": doc.state}
 
 
-mount_owner_routes(
-    router,
-    OwnedKind(
-        kind=KIND,
-        id_param="kb_id",
-        read=Depends(require_scope("knowledge:read")),
-        load=lambda request, tenant, kb_id: _get_or_404(request.app.state.knowledge, tenant, kb_id),
-        store=lambda request: request.app.state.knowledge,
-        deleting=lambda kb: kb.deleting_at is not None,
-    ),
-)
+mount_owner_routes(router, OWNED)

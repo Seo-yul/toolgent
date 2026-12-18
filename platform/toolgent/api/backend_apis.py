@@ -86,6 +86,17 @@ logger = logging.getLogger("toolgent.backend_apis")
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/backend-apis", tags=["backend-apis"])
 KIND = "backend_api"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="api_id",
+    read=Depends(require_scope("backend:read")),
+    load=lambda request, tenant, api_id: _get_or_404(
+        request.app.state.backend_apis, tenant, api_id
+    ),
+    store=lambda request: request.app.state.backend_apis,
+)
 BackendAPIOwners = owners_for(KIND)
 
 
@@ -696,15 +707,4 @@ async def apply_draft(
     return JSONResponse(status_code=201, content=_version_out(new, full_report=False))
 
 
-mount_owner_routes(
-    router,
-    OwnedKind(
-        kind=KIND,
-        id_param="api_id",
-        read=Depends(require_scope("backend:read")),
-        load=lambda request, tenant, api_id: _get_or_404(
-            request.app.state.backend_apis, tenant, api_id
-        ),
-        store=lambda request: request.app.state.backend_apis,
-    ),
-)
+mount_owner_routes(router, OWNED)

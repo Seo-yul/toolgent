@@ -31,6 +31,15 @@ from toolgent.store.data_services import DataService, MongoDataServiceStore
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/data-services", tags=["data-services"])
 KIND = "data_service"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="ds_id",
+    read=Depends(require_scope("mcp:read")),
+    load=lambda request, tenant, ds_id: _get_or_404(request.app.state.data_services, tenant, ds_id),
+    store=lambda request: request.app.state.data_services,
+)
 DataServiceOwners = owners_for(KIND)
 
 
@@ -245,15 +254,4 @@ async def verify_data_service(
     return out
 
 
-mount_owner_routes(
-    router,
-    OwnedKind(
-        kind=KIND,
-        id_param="ds_id",
-        read=Depends(require_scope("mcp:read")),
-        load=lambda request, tenant, ds_id: _get_or_404(
-            request.app.state.data_services, tenant, ds_id
-        ),
-        store=lambda request: request.app.state.data_services,
-    ),
-)
+mount_owner_routes(router, OWNED)

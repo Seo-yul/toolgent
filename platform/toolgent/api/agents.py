@@ -205,6 +205,19 @@ APPROVE = Depends(require_scope(APPROVE_SCOPE))
 INSPECT = Depends(require_scope(INSPECT_SCOPE))
 HUB_WRITE = Depends(require_scope("hub:write"))
 KIND = "agent"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="agent_id",
+    read=READ,
+    load=lambda request, tenant, agent_id: get_agent_or_404(
+        request.app.state.agents, tenant, agent_id
+    ),
+    store=lambda request: request.app.state.agents,
+    deleting=lambda doc: doc.state == "deleting",
+    published=lambda request, doc: _published_items(request, doc),
+)
 AgentOwners = owners_for(KIND)
 
 
@@ -1358,17 +1371,4 @@ async def _published_items(request: Request, doc: Agent) -> list[HubItem]:
     return [item] if item is not None else []
 
 
-mount_owner_routes(
-    router,
-    OwnedKind(
-        kind=KIND,
-        id_param="agent_id",
-        read=READ,
-        load=lambda request, tenant, agent_id: get_agent_or_404(
-            request.app.state.agents, tenant, agent_id
-        ),
-        store=lambda request: request.app.state.agents,
-        deleting=lambda doc: doc.state == "deleting",
-        published=_published_items,
-    ),
-)
+mount_owner_routes(router, OWNED)

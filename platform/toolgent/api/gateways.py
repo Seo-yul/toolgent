@@ -72,6 +72,19 @@ READ = Depends(require_scope("gateway:read"))
 WRITE = Depends(require_scope("gateway:write"))
 DEPLOY = Depends(require_scope("gateway:deploy"))
 KIND = "gateway"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="gateway_id",
+    read=READ,
+    load=lambda request, tenant, gateway_id: _get_or_404(
+        request.app.state.gateways, tenant, gateway_id
+    ),
+    store=lambda request: request.app.state.gateways,
+    deleting=lambda doc: doc.state == "deleting",
+    published=lambda request, doc: _published_items(request, doc),
+)
 GatewayOwners = owners_for(KIND)
 
 
@@ -588,17 +601,4 @@ async def _published_items(request: Request, doc: Gateway) -> list[HubItem]:
     return await request.app.state.hub_items.published_of_instance(doc.id)
 
 
-mount_owner_routes(
-    router,
-    OwnedKind(
-        kind=KIND,
-        id_param="gateway_id",
-        read=READ,
-        load=lambda request, tenant, gateway_id: _get_or_404(
-            request.app.state.gateways, tenant, gateway_id
-        ),
-        store=lambda request: request.app.state.gateways,
-        deleting=lambda doc: doc.state == "deleting",
-        published=_published_items,
-    ),
-)
+mount_owner_routes(router, OWNED)

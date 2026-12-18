@@ -73,6 +73,19 @@ from toolgent.store.tenants import Binding
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/mcp-servers", tags=["mcp-servers"])
 KIND = "mcp_server"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="server_id",
+    read=Depends(require_scope("mcp:read")),
+    load=lambda request, tenant, server_id: _get_or_404(
+        request.app.state.mcp_servers, tenant, server_id
+    ),
+    store=lambda request: request.app.state.mcp_servers,
+    deleting=lambda doc: doc.state == "deleting",
+    published=lambda request, doc: _published_items(request, doc),
+)
 ServerOwners = owners_for(KIND)
 
 
@@ -786,17 +799,4 @@ async def _published_items(request: Request, doc: MCPServer) -> list[HubItem]:
     return [item] if item is not None and item.kind == "internal" else []
 
 
-mount_owner_routes(
-    router,
-    OwnedKind(
-        kind=KIND,
-        id_param="server_id",
-        read=Depends(require_scope("mcp:read")),
-        load=lambda request, tenant, server_id: _get_or_404(
-            request.app.state.mcp_servers, tenant, server_id
-        ),
-        store=lambda request: request.app.state.mcp_servers,
-        deleting=lambda doc: doc.state == "deleting",
-        published=_published_items,
-    ),
-)
+mount_owner_routes(router, OWNED)
