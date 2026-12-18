@@ -205,7 +205,8 @@ export interface paths {
         /**
          * Upload Spec
          * @description 스펙을 올려 새 버전을 만든다. 프로필이 없으면 접속 정보와 함께 만들고,
-         *     있으면 명시된 접속 정보 필드만 덮어쓴다. display_name 은 없으면 name 이다 (D24).
+         *     있으면 명시된 접속 정보 필드만 덮어쓴다. display_name 은 없으면 name 이다 (D24). 있는
+         *     프로필에 올리는 것은 그 프로필의 편집이라 편집할 수 있는 사람만 된다 (P91 5.6절).
          */
         post: operations["upload_spec_api_backend_apis_post"];
         delete?: never;
@@ -1196,7 +1197,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Item
-         * @description 삭제 = 게시 해제. manage 가 없으면 403, 참조 중이면 409 in_use. 게시한 Agent 의 항목이면
+         * @description 삭제 = 게시 해제. manage 가 없으면 403, 참조 중이면 409 in_use. 게시한 MCP Server·
+         *     Gateway·Agent 의 항목은 그 원본을 편집할 수 있어야 한다 (P91 5.2절). 게시한 Agent 의 항목이면
          *     감사 action 이 Agent 쪽 해제와 같은 `unpublish_agent` 다 (P46 6.8절).
          */
         delete: operations["delete_item_api_hub__item_id__delete"];
@@ -1253,10 +1255,12 @@ export interface paths {
         get?: never;
         /**
          * Set Access
-         * @description 정책 저장 (D23). manage 가 없으면 403, 경계를 넓히면 hub:share, internal·published 에
-         *     다른 테넌트를 넣으면 422 cross_tenant_unsupported. header 항목의 consume 경계에서 테넌트를
-         *     빼면 그 테넌트의 헤더 사본이 지워지므로 감사 action 이 `set_access_drop_header_copies` 다 (P86
-         *     6.4절).
+         * @description 정책 저장 (D23). 그 항목 테넌트의 소유자(hub:write 를 가진 동안)와 tenant-admin,
+         *     platform-admin 만 되고(403 forbidden, `action: owner`, P91 5.3절), 게시한 항목의 소유자는
+         *     원본의 것이다. 플랫폼 항목은 지금처럼 platform-admin 이다. 경계를 넓히면 hub:share,
+         *     internal·published 에 다른 테넌트를 넣으면 422 cross_tenant_unsupported. header 항목의 consume
+         *     경계에서 테넌트를 빼면 그 테넌트의 헤더 사본이 지워지므로 감사 action 이
+         *     `set_access_drop_header_copies` 다 (P86 6.4절).
          */
         put: operations["set_access_api_hub__item_id__access_put"];
         post?: never;
@@ -1795,7 +1799,8 @@ export interface paths {
         /**
          * List Agent Summaries
          * @description 상태 왕복 없는 가벼운 목록 (D35 F2). 홈 챗의 에이전트 고르개가 첫 요청으로 쓴다. 배포된
-         *     것만 든다(draft 는 부를 수 없다).
+         *     것만 든다(draft 는 부를 수 없다). 부른 사람이 대화할 수 있는(use) Agent 만 든다 (P91
+         *     5.5절).
          *
          *     경로가 `/{agent_id}` 보다 먼저 선언돼야 `summary` 가 문서 id 로 읽히지 않는다.
          */
@@ -2059,7 +2064,7 @@ export interface paths {
          * Wake Agent
          * @description 잠든 Agent 의 파드를 다시 띄운다 (P44 8절). 파드가 뜨기를 기다리지 않고 상태로 답한다.
          *     깨어 있는 Agent 도 같은 답이고 활동만 적힌다. 홈 챗이 사람이 잠든 Agent 를 고를 때 한 번
-         *     부른다.
+         *     부른다. 턴 앞의 일이라 그 Agent 와 대화할 수 있는 사람(use)만 부른다 (P91 5.5절).
          */
         post: operations["wake_agent_api_agents__agent_id__wake_post"];
         delete?: never;
@@ -2170,7 +2175,8 @@ export interface paths {
          *     사람의 턴 위임을 열어 싣는다(P53, `services/turn_person.py`). 실어야 할 토큰을 만들지 못하면
          *     런타임을 부르지 않고 503 turn_tokens_unavailable 이다. 그 사람이 세션 소유자로 턴을 열면 그가
          *     기억한 승인 선택을 싣는다(P43 5절). 잠든 Agent 는 위임과 업로드 전에 깨우고 503
-         *     agent_waking 이다(P44 8절).
+         *     agent_waking 이다(P44 8절). 그 Agent 와 대화할 수 없는 사람은 403 `forbidden`(`action:
+         *     use`)이다(P91 5.5절).
          */
         post: operations["chat_api_agents__agent_id__chat_post"];
         delete?: never;
@@ -2282,7 +2288,9 @@ export interface paths {
          * Post Agent Decisions
          * @description 보류 세션을 재개한다 (`/chat` 과 같은 SSE). 소유자 또는 agent:approve 가 결정하고 결정자의
          *     sub 가 런타임 이벤트에 남는다. 승인자가 입력 없이 결정하면 소유자의, 그 밖에는 결정자 자신의 턴
-         *     위임을 연다(P53 5.3절).
+         *     위임을 연다(P53 5.3절). 결정하는 사람은 그 Agent 와 대화할 수 있어야 하고(use), 승인자가
+         *     소유자의 이름으로 재개하는데 소유자가 그 Agent 와 대화할 수 없으면 403 `forbidden` 이다(P91
+         *     5.5절).
          *
          *     대기 요청을 먼저 읽어 결정자를 가른다(P90 5.5절). 대기 요청의 `user_sub` 인 사람만 통째의
          *     스트림을 받고, 나머지 결정자는 `interrupt`·`done`·`error` 만 남긴 줄인 스트림을 받는다. 대화를
@@ -2501,7 +2509,8 @@ export interface paths {
          * @description 마지막 턴의 답변을 다시 생성한다. 응답은 `/chat` 과 같은 SSE 다. `message` 가 있으면
          *     마지막 질문을 그 글로 바꿔 보낸다. 마지막 턴이 없으면 409 nothing_to_regenerate, 승인 대기
          *     중이면 409 session_pending 이다. 채팅처럼 부른 사람의 턴 위임을 열고 그가 기억한 승인 선택을
-         *     싣는다(P53, P43 5절). 잠든 Agent 는 위임 전에 깨우고 503 agent_waking 이다(P44 8절).
+         *     싣는다(P53, P43 5절). 잠든 Agent 는 위임 전에 깨우고 503 agent_waking 이다(P44 8절). 그
+         *     Agent 와 대화할 수 없는 사람은 403 `forbidden` 이다(P91 5.5절).
          */
         post: operations["regenerate_agent_turn_api_agents__agent_id__sessions__session_id__regenerate_post"];
         delete?: never;
@@ -2639,7 +2648,8 @@ export interface paths {
          * Upload Chat Attachment
          * @description 채팅에 붙일 파일 하나를 업로드한다(문서 10MiB, 이미지 2MiB). 문서는 지금 글을 뽑아 쪽 수와
          *     글자 수를 돌려주고, 보낼 때는 `id` 만 `/chat` 의 `attachments` 에 싣는다. 1시간 안에 보내지
-         *     않으면 사라진다.
+         *     않으면 사라진다. 파일은 턴에만 쓰이므로 그 Agent 와 대화할 수 있는 사람(use)만 올린다 (P91
+         *     5.5절).
          */
         post: operations["upload_chat_attachment_api_agents__agent_id__uploads_post"];
         delete?: never;
@@ -2661,6 +2671,7 @@ export interface paths {
         /**
          * Delete Chat Attachment
          * @description 보내지 않은 업로드를 지운다. 입력칸에서 칩을 지운 자리다. 이미 보냈거나 만료됐어도 204 다.
+         *     올리기와 같이 그 Agent 와 대화할 수 있는 사람(use)만 부른다 (P91 5.5절).
          */
         delete: operations["delete_chat_attachment_api_agents__agent_id__uploads__upload_id__delete"];
         options?: never;
@@ -3298,8 +3309,9 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description 실행을 멈춘다. 묶인 사람은 자기에게 묶인 실행을, `agent:approve` 는 테넌트의 모든 실행을
-         *     멈춘다. 이미 끝난 실행에는 아무것도 하지 않고 그 기록을 그대로 답한다.
+         * @description 실행을 멈춘다. 묶인 사람은 자기에게 묶인 실행을, 승인자(`agent:approve` 와 그 Agent 의
+         *     manage, P91 5.5절)는 그 Agent 의 모든 실행을 멈춘다. 이미 끝난 실행에는 아무것도 하지 않고
+         *     그 기록을 그대로 답한다.
          */
         post: operations["cancel_run_api_agents__agent_id__runs__run_id__cancel_post"];
         delete?: never;
@@ -4019,8 +4031,9 @@ export interface paths {
         get?: never;
         /**
          * Set Skill Access
-         * @description 정책 저장. manage 가 없으면 403, 경계를 넓히면 skill:share(platform-admin), manage 에 다른
-         *     테넌트를 넣으면 422 cross_tenant_manage_unsupported 다.
+         * @description 정책 저장. 그 Skill 테넌트의 소유자(skill:write 를 가진 동안)와 tenant-admin, platform-admin
+         *     만 되고(403 forbidden, `action: owner`, P91 5.3절), 경계를 넓히면 skill:share(platform-admin),
+         *     manage 에 다른 테넌트를 넣으면 422 cross_tenant_manage_unsupported 다.
          */
         put: operations["set_skill_access_api_skills__skill_id__access_put"];
         post?: never;
@@ -4717,7 +4730,8 @@ export interface paths {
          * Rotate Llm Token
          * @description Agent 의 LLM 게이트웨이 토큰을 새로 내고 파드를 굴린다 (P38 5절). 옛 토큰은 옛
          *     ReplicaSet 의 파드가 다 없어진 뒤에 회수하고, `immediate` 면 곧바로 회수한다. 게이트웨이
-         *     경로가 아닌 Agent 는 409 llm_token_missing 이다.
+         *     경로가 아닌 Agent 는 409 llm_token_missing 이다. 그 Agent 를 편집할 수 있는 사람만 부른다
+         *     (P91 5.6절).
          */
         post: operations["rotate_llm_token_api_agents__agent_id__llm_token_rotate_post"];
         delete?: never;
@@ -18259,8 +18273,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                api_id: string;
                 token_id: string;
+                api_id: string;
             };
             cookie?: never;
         };
@@ -18740,8 +18754,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                api_id: string;
                 version: number;
+                api_id: string;
             };
             cookie?: never;
         };
@@ -23053,8 +23067,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                server_id: string;
                 action: "reset" | "absorb";
+                server_id: string;
             };
             cookie?: never;
         };
@@ -26402,8 +26416,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                gateway_id: string;
                 action: "reset" | "absorb";
+                gateway_id: string;
             };
             cookie?: never;
         };
@@ -28790,8 +28804,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 action: "reset" | "absorb";
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -29479,8 +29493,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -30459,8 +30473,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -31255,8 +31269,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 upload_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -32122,8 +32136,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 set_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -32221,8 +32235,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 set_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -32409,8 +32423,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 set_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -32508,8 +32522,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 set_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -32607,9 +32621,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 set_id: string;
                 case_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -32707,9 +32721,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 set_id: string;
                 case_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -32896,8 +32910,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 set_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -33091,9 +33105,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 set_id: string;
                 run_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -33668,8 +33682,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 preview_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -33987,8 +34001,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 upload_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -34082,8 +34096,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -34177,8 +34191,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -34272,8 +34286,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -34381,8 +34395,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -34480,8 +34494,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -34589,8 +34603,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -34684,9 +34698,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
                 path: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -34780,9 +34794,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 session_id: string;
                 n: number;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -35453,8 +35467,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 schedule_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -35546,8 +35560,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 schedule_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -35645,8 +35659,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 schedule_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -35740,8 +35754,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 schedule_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -36027,8 +36041,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 trigger_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -36120,8 +36134,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 trigger_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -36219,8 +36233,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 trigger_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -36314,8 +36328,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 trigger_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -36409,8 +36423,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent_id: string;
                 trigger_id: string;
+                agent_id: string;
             };
             cookie?: never;
         };
@@ -38415,8 +38429,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kb_id: string;
                 doc_id: string;
+                kb_id: string;
             };
             cookie?: never;
         };
@@ -38510,8 +38524,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kb_id: string;
                 doc_id: string;
+                kb_id: string;
             };
             cookie?: never;
         };
