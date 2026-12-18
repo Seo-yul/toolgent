@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 
 import { TestApp } from "@/App";
 
-import { agentFeedbackState, agentFixture, agentSessionState, agentState, apiError, evaluationSetFixture, evaluationState, feedbackFixture, http, othersSession, received, server } from "./msw";
+import { NOW, agentFeedbackState, agentFixture, agentPendingFixture, agentSessionState, agentState, apiError, evaluationSetFixture, evaluationState, feedbackFixture, http, othersSession, received, server } from "./msw";
 
 const LOCKED = {
   owner: { sub: "u-alice", name: "Alice", member: true },
@@ -73,4 +73,20 @@ describe("approver views follow the edit list", () => {
       expect(await screen.findByTestId("session-turn-t-1-copy")).toBeInTheDocument();
     }
   });
+
+  it("승인함: 편집 목록에 없으면 다른 사람의 세션은 결정 카드가 꺼지고, 다른 사람의 자동 실행 줄을 묻지 않는다", async () => {
+    const user = userEvent.setup();
+    agentState.items = [agentFixture(LOCKED)];
+    // 다른 사람의 대화가 승인을 기다린다
+    agentSessionState.items.push(othersSession({ status: "pending", pending_since: NOW }));
+    agentSessionState.pending["s-4"] = { ...agentPendingFixture, session_id: "s-4" };
+    render(<TestApp initialPath="/agents/ag-support?tab=approvals" />);
+    await user.click(await screen.findByTestId("pending-session-s-4"));
+    expect(await screen.findByTestId("approval-forbidden")).toHaveTextContent(
+      "이 세션의 소유자이거나, agent:approve 권한이 있고 이 Agent 의 편집할 수 있는 사람에 들어 있어야 결정할 수 있습니다.",
+    );
+    expect(within(screen.getByTestId("approval-card")).getByTestId("decision-approve")).toBeDisabled();
+    expect(received.some((r) => r.path.includes("all_users"))).toBe(false);
+  });
 });
+

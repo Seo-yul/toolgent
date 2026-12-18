@@ -167,7 +167,7 @@ export const shared: Messages["shared"] = {
     count: (pending: number, seconds: number): string => `${pending} pending (refreshes every ${plural(seconds, "second", "seconds")})`,
     empty: "No pending approvals.",
     pick: "Select a session on the left to see its approval requests.",
-    forbidden: "Only the session owner or a user with the agent:approve permission can decide.",
+    forbidden: "Only the session's owner, or someone with agent:approve who is on this Agent's edit list, can decide.",
     outcome: { busy: "Resuming", failed: "Failed", done: "Resumed" },
     running: "running",
     turnDone: (turn: number, tokens: number): string => `Turn ${turn} done · ${plural(tokens, "token", "tokens")}`,
