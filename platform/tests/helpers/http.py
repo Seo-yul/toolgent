@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import socket
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -82,3 +83,26 @@ def detail_code(r: httpx.Response) -> tuple[int, str | None]:
     except (ValueError, AttributeError):
         detail = None
     return r.status_code, detail.get("code") if isinstance(detail, dict) else None
+
+
+def api_routes(routes: Any) -> Iterator[Any]:
+    """앱의 라우트를 평면으로 낸다. include_router 로 붙인 라우터는 이 FastAPI 판에서
+    `_IncludedRouter` 래퍼로 남는다. 래퍼 자신에는 path 도 methods 도 없으므로
+    `original_router.routes` 로 한 겹 들어가야 실제 라우트가 나온다. 평면으로 훑으면 빈 목록을 돌게
+    되고, 그러면 라우트 표를 도는 검사가 언제나 통과한다."""
+    for r in routes:
+        inner = getattr(r, "original_router", None)
+        if inner is not None:
+            yield from api_routes(inner.routes)
+        elif getattr(r, "methods", None):
+            yield r
+
+
+def write_routes(app: FastAPI) -> list[Any]:
+    """GET, HEAD, OPTIONS 말고 다른 메서드를 받는 라우트 모두. 경로에 /api 는 없다."""
+    return [r for r in api_routes(app.routes) if set(r.methods) - {"GET", "HEAD", "OPTIONS"}]
+
+
+def route_key(route: Any) -> str:
+    """`METHOD /path` 꼴의 라우트 이름. 표의 항목과 실패 메시지가 쓴다."""
+    return f"{sorted(set(route.methods) - {'HEAD', 'OPTIONS'})[0]} {route.path}"

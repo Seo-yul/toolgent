@@ -11,8 +11,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from toolgent.api._agent_proxy import get_agent_or_404
-from toolgent.api.deps import Tenant, require_scope
+from toolgent.api.agents import Managed
+from toolgent.api.deps import require_scope
 from toolgent.api.schemas import ERROR_RESPONSES, REQUIRED_DEFAULTS
 from toolgent.store.base import UtcDatetime
 
@@ -114,13 +114,13 @@ class LlmTokenRotateOut(BaseModel):
     dependencies=[Depends(require_scope("agent:deploy"))],
 )
 async def rotate_llm_token(
-    request: Request, tenant: Tenant, agent_id: str, body: LlmTokenRotateIn | None = None
+    request: Request, doc: Managed, body: LlmTokenRotateIn | None = None
 ) -> dict[str, Any]:
     """Agent 의 LLM 게이트웨이 토큰을 새로 내고 파드를 굴린다 (P38 5절). 옛 토큰은 옛
     ReplicaSet 의 파드가 다 없어진 뒤에 회수하고, `immediate` 면 곧바로 회수한다. 게이트웨이
-    경로가 아닌 Agent 는 409 llm_token_missing 이다."""
+    경로가 아닌 Agent 는 409 llm_token_missing 이다. 그 Agent 를 편집할 수 있는 사람만 부른다
+    (P91 5.6절)."""
     immediate = body is not None and body.immediate
-    doc = await get_agent_or_404(request.app.state.agents, tenant, agent_id)
     service = request.app.state.agent_service
     await service.agent_tokens.llm.rotate(
         doc, immediate=immediate, rerender=service.rotate_svc_token

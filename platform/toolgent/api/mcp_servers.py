@@ -25,6 +25,7 @@ from toolgent.api._owners import (
     HubSourcesDep,
     OwnedKind,
     Owners,
+    judged,
     mount_owner_routes,
     owners_for,
 )
@@ -99,6 +100,9 @@ OWNED = OwnedKind(
     published=lambda request, doc: _published_items(request, doc),
 )
 ServerOwners = owners_for(KIND)
+# 정의를 바꾸고 배포하고 게시하고 지우는 라우트는 이 MCP Server 를 편집할 수 있는 사람만 부른다
+# (P91 5.6절). 판정한 문서를 받으므로 핸들러가 다시 읽지 않는다
+Managed = Annotated[MCPServer, judged(OWNED, "manage")]
 
 
 def get_store(request: Request) -> MongoMCPServerStore:
@@ -367,15 +371,13 @@ async def server_metrics(
 async def put_server(
     tenant: Tenant,
     user: User,
-    store: Servers,
+    doc: Managed,
     service: Service,
-    server_id: str,
     body: MCPServerBody,
     owners: ServerOwners,
 ) -> dict[str, Any]:
     """전체 교체 = 새 리비전. 배포 핀은 그대로라 "r5 저장됨, r2 배포됨" 이 된다. name 은 바꿀 수
     없고 (422 name_immutable) display_name 은 바뀐다 (D24)."""
-    doc = await _get_or_404(store, tenant, server_id)
     check_name_unchanged(body.name, doc.name)
     display_name = validate_display_name(body.display_name, default=doc.display_name)
     before = spec_of_revision(doc.current)
@@ -393,17 +395,11 @@ async def put_server(
     dependencies=[Depends(require_scope("mcp:write"))],
 )
 async def delete_server(
-    tenant: Tenant,
-    user: User,
-    store: Servers,
-    service: Service,
-    server_id: str,
-    sources: HubSourcesDep,
+    tenant: Tenant, user: User, doc: Managed, service: Service, sources: HubSourcesDep
 ) -> dict[str, Any]:
     """정의와 클러스터의 것을 모두 지운다. draft 는 mcp:write 로 되고, 배포 쪽이 있으면
     mcp:deploy 도 있어야 한다 (403 의 모양은 require_scope 와 같다). 게시 항목도 함께 지우므로
     게시돼 있으면 그 항목의 manage 를 게시 해제와 같이 본다."""
-    doc = await _get_or_404(store, tenant, server_id)
     if doc.is_deployed and "mcp:deploy" not in user.scopes_in(tenant):
         raise forbidden("scope mcp:deploy required", scope="mcp:deploy", tenant=tenant)
     item = await service.hub_item(doc)
@@ -432,16 +428,14 @@ async def delete_server(
 async def apply_draft(
     tenant: Tenant,
     user: User,
-    store: Servers,
+    doc: Managed,
     service: Service,
-    server_id: str,
     body: ApplyDraftRequest,
     request: Request,
     owners: ServerOwners,
 ) -> JSONResponse:
     """overrides job 의 changes 중 accepted_ids(비면 전부) 를 심어 새 리비전을 만든다 (D37).
     채택 결과가 지금과 같으면 200 이고 리비전은 늘지 않는다."""
-    doc = await _get_or_404(store, tenant, server_id)
     job = await request.app.state.spec_jobs.get(body.job_id, tenant=tenant)
     if job is None:
         raise error(422, "job_not_found", f"spec job {body.job_id} not found")
@@ -590,15 +584,13 @@ async def read_profile_json(
 async def deploy_server(
     tenant: Tenant,
     user: User,
-    store: Servers,
+    doc: Managed,
     service: Service,
-    server_id: str,
     body: DeployRequest,
     owners: ServerOwners,
 ) -> dict[str, Any]:
     """현재 리비전을 핀해 클러스터에 띄운다. 클러스터 객체가 새로 생기므로 201 이다. draft 가
     아니면 409 already_deployed."""
-    doc = await _get_or_404(store, tenant, server_id)
     doc, warnings = await service.deploy(
         doc,
         cluster_id=body.cluster_id,
@@ -620,15 +612,9 @@ async def deploy_server(
     dependencies=[Depends(require_scope("mcp:deploy"))],
 )
 async def redeploy_server(
-    tenant: Tenant,
-    store: Servers,
-    service: Service,
-    server_id: str,
-    user: User,
-    owners: ServerOwners,
+    tenant: Tenant, doc: Managed, service: Service, user: User, owners: ServerOwners
 ) -> dict[str, Any]:
     """핀을 현재 리비전으로 옮기고 다시 적용한다."""
-    doc = await _get_or_404(store, tenant, server_id)
     before = doc.deployed_inputs
     doc = await service.redeploy(doc)
     out = await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
@@ -642,15 +628,9 @@ async def redeploy_server(
     dependencies=[Depends(require_scope("mcp:deploy"))],
 )
 async def undeploy_server(
-    tenant: Tenant,
-    store: Servers,
-    service: Service,
-    server_id: str,
-    user: User,
-    owners: ServerOwners,
+    tenant: Tenant, doc: Managed, service: Service, user: User, owners: ServerOwners
 ) -> dict[str, Any]:
     """클러스터에서 내리고 정의는 남긴다. 게시돼 있으면 409 published."""
-    doc = await _get_or_404(store, tenant, server_id)
     doc = await service.undeploy(doc)
     return await _out_with_hub(service, doc, principal=user, tenant=tenant, owners=owners)
 
@@ -676,9 +656,8 @@ class PublishBody(BaseModel):
 )
 async def publish_server(
     tenant: Tenant,
-    store: Servers,
+    doc: Managed,
     service: Service,
-    server_id: str,
     body: PublishBody,
     response: Response,
     user: User,
@@ -686,7 +665,6 @@ async def publish_server(
 ) -> dict[str, Any]:
     """허브에 `internal` 항목으로 게시한다. 이미 게시돼 있으면 200 으로 그 항목을 돌려준다.
     `deployed` 만 된다 (409 not_deployed)."""
-    doc = await _get_or_404(store, tenant, server_id)
     name = validate_name(body.name) if body.name is not None else None
     display_name = validate_display_name(body.display_name, default=doc.display_name)
     item, created = await service.publish(
@@ -703,16 +681,10 @@ async def publish_server(
     dependencies=[Depends(require_scope("hub:write"))],
 )
 async def unpublish_server(
-    tenant: Tenant,
-    store: Servers,
-    service: Service,
-    server_id: str,
-    user: User,
-    sources: HubSourcesDep,
+    tenant: Tenant, doc: Managed, service: Service, user: User, sources: HubSourcesDep
 ) -> dict[str, Any]:
     """게시 해제. `DELETE /hub/{id}` 와 같은 판정이다. 항목의 manage 가 없으면 403, 참조 중이면
     409 in_use, 게시돼 있지 않으면 404 not_published."""
-    doc = await _get_or_404(store, tenant, server_id)
     item = await service.hub.instance_item(doc)
     return await unpublish_item(service.hub, sources, user, tenant, item)
 
@@ -746,10 +718,7 @@ class OverridesBody(BaseModel):
     response_model=OverridesResponse,
     dependencies=[Depends(require_scope("mcp:deploy"))],
 )
-async def put_overrides(
-    tenant: Tenant, store: Servers, service: Service, server_id: str, body: OverridesBody
-) -> dict[str, Any]:
-    doc = await _get_or_404(store, tenant, server_id)
+async def put_overrides(doc: Managed, service: Service, body: OverridesBody) -> dict[str, Any]:
     return await service.set_overrides(doc, patch=body.patch, manifest=overrides_manifest(body))
 
 
@@ -771,16 +740,14 @@ class BasicPatch(BaseModel):
 )
 async def patch_server(
     tenant: Tenant,
-    store: Servers,
+    doc: Managed,
     service: Service,
-    server_id: str,
     patch: BasicPatch,
     user: User,
     owners: ServerOwners,
 ) -> dict[str, Any]:
     """배포 쪽 Basic 편집: 정의 필드는 새 리비전, 노출은 설정 갱신, 그 뒤 redeploy. draft 면
     409 not_deployed (정의는 PUT 으로 고친다)."""
-    doc = await _get_or_404(store, tenant, server_id)
     sent = patched_fields(patch)
     if "image" in sent and patch.image is not None and not patch.image.strip():
         raise error(422, "invalid_value", "image cannot be empty")
@@ -806,13 +773,8 @@ async def patch_server(
     dependencies=[Depends(require_scope("mcp:deploy"))],
 )
 async def drift_action(
-    tenant: Tenant,
-    store: Servers,
-    service: Service,
-    server_id: str,
-    action: Literal["reset", "absorb"],
+    doc: Managed, service: Service, action: Literal["reset", "absorb"]
 ) -> dict[str, Any]:
-    doc = await _get_or_404(store, tenant, server_id)
     if action == "reset":
         return await service.drift_reset(doc)
     return await service.drift_absorb(doc)

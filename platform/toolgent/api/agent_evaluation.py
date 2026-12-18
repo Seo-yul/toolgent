@@ -4,7 +4,8 @@
 목록은 대화에서 복사한 질문과 답을 담을 수 있어 인용 원문 내려받기처럼 읽기도 감사에 남는다
 (`audit/middleware.py` `AUDITED_READ_PATHS`). 실행의 시작과 취소는 `agent:deploy` 를 더하고, 실행
 하나의 읽기도 결과의 내용을 담을 수 있어 감사에 남는다. 미리 보기의 id 는 Agent 가 아니라 404 다.
-배포 게이트(12절)의 설정은 `agent:deploy` 와 `agent:approve` 다.
+배포 게이트(12절)의 설정은 `agent:deploy` 와 `agent:approve` 다. 쓰기와 실행, 게이트는 그 Agent 를
+편집할 수 있는 사람만 부른다 (P91 5.5절, 5.6절).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from fastapi import APIRouter, Depends, Request, status
 from starlette.responses import Response
 
 from toolgent.api._agent_proxy import get_agent_or_404, runtime_session
-from toolgent.api.agents import APPROVE, DEPLOY, WRITE, Agents, Service
+from toolgent.api.agents import APPROVE, DEPLOY, WRITE, Agents, Managed, Service
 from toolgent.api.deps import Tenant, User
 from toolgent.api.schemas import ERROR_RESPONSES
 from toolgent.api.schemas.agent_evaluation import (
@@ -99,9 +100,8 @@ async def list_evaluation_sets(
     dependencies=[APPROVE, WRITE],
 )
 async def create_evaluation_set(
-    tenant: Tenant, user: User, store: Agents, sets: Sets, agent_id: str, body: EvaluationSetBody
+    user: User, agent: Managed, sets: Sets, body: EvaluationSetBody
 ) -> dict[str, Any]:
-    agent = await get_agent_or_404(store, tenant, agent_id)
     item = await sets.create_set(agent, _set_input(body), user)
     return _set_out(*await sets.with_digest(item))
 
@@ -116,28 +116,18 @@ async def get_evaluation_set(
 
 @router.put(SET, response_model=EvaluationSetOut, dependencies=[APPROVE, WRITE])
 async def put_evaluation_set(
-    tenant: Tenant,
-    user: User,
-    store: Agents,
-    sets: Sets,
-    agent_id: str,
-    set_id: str,
-    body: EvaluationSetBody,
+    user: User, agent: Managed, sets: Sets, set_id: str, body: EvaluationSetBody
 ) -> dict[str, Any]:
     """이름, 채점 모델, 반복 수를 바꾼다. 사례 수 × 반복 수가 100 을 넘으면 422
     `evaluation_set_full`, 채점 기준이 있는 사례가 든 세트에서 채점 모델을 빼면 422
     `invalid_value` 다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     item = await sets.update_set(agent, set_id, _set_input(body), user)
     return _set_out(*await sets.with_digest(item))
 
 
 @router.delete(SET, status_code=204, response_class=Response, dependencies=[APPROVE, WRITE])
-async def delete_evaluation_set(
-    tenant: Tenant, store: Agents, sets: Sets, agent_id: str, set_id: str
-) -> Response:
+async def delete_evaluation_set(agent: Managed, sets: Sets, set_id: str) -> Response:
     """세트와 그 사례를 지운다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     await sets.delete_set(agent, set_id)
     return Response(status_code=204)
 
@@ -159,18 +149,11 @@ async def list_evaluation_cases(
     dependencies=[APPROVE, WRITE],
 )
 async def create_evaluation_case(
-    tenant: Tenant,
-    user: User,
-    store: Agents,
-    sets: Sets,
-    agent_id: str,
-    set_id: str,
-    body: EvaluationCaseBody,
+    user: User, agent: Managed, sets: Sets, set_id: str, body: EvaluationCaseBody
 ) -> dict[str, Any]:
     """사례 하나를 넣는다. 세트가 차면 422 `evaluation_set_full`, 개인정보로 보이는 것이 있으면
     422 `evaluation_case_pii`(손으로 쓴 사례는 `acknowledgeable: true` 이고 `pii_acknowledged` 로
     저장한다), 복사본의 평가가 동의하지 않으면 409 `evaluation_consent_missing` 이다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     value = CaseInput(
         content=body.content.to_stored(),
         origin=body.origin.to_stored() if body.origin is not None else None,
@@ -186,13 +169,11 @@ async def create_evaluation_case(
     dependencies=[APPROVE, WRITE],
 )
 async def copy_rated_turn(
-    tenant: Tenant,
     user: User,
-    store: Agents,
+    agent: Managed,
     service: Service,
     sets: Sets,
     copies: Copies,
-    agent_id: str,
     set_id: str,
     body: FromTurnBody,
 ) -> dict[str, Any]:
@@ -200,7 +181,6 @@ async def copy_rated_turn(
     않는다. 대화한 사람이 동의하지 않았으면 세션을 읽기 전에 409 `evaluation_consent_missing`, 다시
     생성으로 걷힌 턴이나 전사의 보존 기간이 지난 턴은 404 `turn_not_found` 다. 동의가 그 턴을 읽게
     하므로 세션은 공유 없이 플랫폼의 일로 읽는다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     await sets.get_set(agent, set_id)
     rating = await copies.rating_to_copy(agent, body.session_id, body.turn_id)
     session = await runtime_session(service, agent, body.session_id, user, approver=True)
@@ -209,27 +189,21 @@ async def copy_rated_turn(
 
 @router.put(CASE, response_model=EvaluationCaseOut, dependencies=[APPROVE, WRITE])
 async def put_evaluation_case(
-    tenant: Tenant,
     user: User,
-    store: Agents,
+    agent: Managed,
     sets: Sets,
-    agent_id: str,
     set_id: str,
     case_id: str,
     body: EvaluationCaseUpdateBody,
 ) -> dict[str, Any]:
     """사례의 내용을 바꾼다. 복사한 사례는 출처를 그대로 두고 동의를 다시 본다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     value = CaseInput(content=body.content.to_stored(), pii_acknowledged=body.pii_acknowledged)
     case = await sets.update_case(agent, set_id, case_id, value, user)
     return case.model_dump()
 
 
 @router.delete(CASE, status_code=204, response_class=Response, dependencies=[APPROVE, WRITE])
-async def delete_evaluation_case(
-    tenant: Tenant, store: Agents, sets: Sets, agent_id: str, set_id: str, case_id: str
-) -> Response:
-    agent = await get_agent_or_404(store, tenant, agent_id)
+async def delete_evaluation_case(agent: Managed, sets: Sets, set_id: str, case_id: str) -> Response:
     await sets.delete_case(agent, set_id, case_id)
     return Response(status_code=204)
 
@@ -270,19 +244,12 @@ def _run_out(run: EvaluationRun) -> dict[str, Any]:
     dependencies=[APPROVE, DEPLOY],
 )
 async def start_evaluation_run(
-    tenant: Tenant,
-    user: User,
-    store: Agents,
-    runs: Runs,
-    agent_id: str,
-    set_id: str,
-    body: EvaluationRunBody,
+    user: User, agent: Managed, runs: Runs, set_id: str, body: EvaluationRunBody
 ) -> dict[str, Any]:
     """그 세트로 리비전 하나를 평가한다. 실행기가 평가 미리 보기를 열어 사례마다 돌린다. 본
     지문과 지금 세트가 다르면 409 `evaluation_set_changed`, 도는 실행이 있으면 409
     `evaluation_run_active`, 테넌트의 오늘 실행을 다 썼으면 429 `evaluation_run_limit`, 평가나 미리
     보기를 껐으면 409 `evaluations_disabled`·`preview_disabled` 다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     run = await runs.start(agent, set_id, user, set_digest=body.set_digest, revision=body.revision)
     return _run_out(run)
 
@@ -332,16 +299,9 @@ async def get_evaluation_run(
 
 @router.delete(RUN, status_code=204, response_class=Response, dependencies=[APPROVE, DEPLOY])
 async def cancel_evaluation_run(
-    tenant: Tenant,
-    user: User,
-    store: Agents,
-    runs: Runs,
-    agent_id: str,
-    set_id: str,
-    run_id: str,
+    user: User, agent: Managed, runs: Runs, set_id: str, run_id: str
 ) -> Response:
     """도는 실행을 취소하고 그 미리 보기를 끝낸다. 끝난 실행이면 409 `state_conflict` 다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     await runs.cancel(agent, set_id, run_id, user)
     return Response(status_code=204)
 
@@ -355,16 +315,10 @@ async def cancel_evaluation_run(
     dependencies=[APPROVE, DEPLOY],
 )
 async def put_evaluation_gate(
-    tenant: Tenant,
-    user: User,
-    store: Agents,
-    gate: Gate,
-    agent_id: str,
-    body: EvaluationGateBody | None = None,
+    user: User, agent: Managed, gate: Gate, body: EvaluationGateBody | None = None
 ) -> dict[str, Any]:
     """배포 게이트를 켜거나 바꾸거나 끈다(본문이 null 이면 끄고 `gate` 가 null 이다). 리비전 밖의
     설정이라 리비전이 끌 수 없다.
     없는 세트는 404, 반복이 2 보다 적은 세트에 `no_worse_cases` 는 422 `invalid_value` 다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     saved = await gate.set_gate(agent, body.to_stored() if body is not None else None, user)
     return {"gate": saved.model_dump(mode="json") if saved is not None else None}

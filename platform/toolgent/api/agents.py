@@ -229,6 +229,11 @@ AgentOwners = owners_for(KIND)
 # 남의 대기 호출을 결정하는 승인자는 그 위에 `is_approver` 다
 USE = judged(OWNED, "use")
 Usable = Annotated[Agent, USE]
+# 정의를 바꾸고 배포하고 게시하고 지우는 라우트는 이 Agent 를 편집할 수 있는 사람만 부른다 (P91
+# 5.6절). 판정한 문서를 받으므로 핸들러가 다시 읽지 않는다. 다른 라우터(평가, 미리 보기, 실행)도
+# 이것을 쓴다
+MANAGE = judged(OWNED, "manage")
+Managed = Annotated[Agent, MANAGE]
 
 
 class AgentGraphBody(BaseModel):
@@ -471,10 +476,8 @@ async def agent_references(
     dependencies=[WRITE],
 )
 async def put_agent(
-    tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     body: AgentUpdateBody,
     user: User,
     owners: AgentOwners,
@@ -483,7 +486,6 @@ async def put_agent(
     배포 핀은 그대로라 "r5 저장됨, r2 배포됨" 이 된다. name 은 바꿀 수 없다 (422 name_immutable).
     `expect_revision` 이 최신 리비전이 아니면 409 revision_conflict{revision} 이다. layout 을 빼면
     지금 저장된 배치 가운데 남는 노드의 것을 그대로 둔다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     check_name_unchanged(body.name, doc.name)
     display_name = validate_display_name(body.display_name, default=doc.display_name)
     # 보내지 않은 layout 과 빈 layout 을 가른다. 빈 것은 배치를 모두 비운다
@@ -502,11 +504,10 @@ async def put_agent(
 
 @router.delete("/{agent_id}", response_model=AgentDeleteResponse, dependencies=[WRITE])
 async def delete_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, user: User
+    tenant: Tenant, doc: Managed, service: Service, user: User
 ) -> dict[str, Any]:
     """정의와 클러스터의 것을 모두 지운다. draft 는 agent:write 로 되고, 배포 쪽이 있으면
     agent:deploy 도 있어야 한다 (403 의 모양은 require_scope 와 같다)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     if doc.is_deployed and "agent:deploy" not in user.scopes_in(tenant):
         raise forbidden("scope agent:deploy required", scope="agent:deploy", tenant=tenant)
     state_before = doc.state
@@ -584,17 +585,14 @@ async def clone_agent(
     dependencies=[DEPLOY],
 )
 async def deploy_agent(
-    tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     body: DeployRequest,
     user: User,
     owners: AgentOwners,
 ) -> dict[str, Any]:
     """현재 리비전을 핀해 런타임을 띄운다. 클러스터 객체가 새로 생기므로 201 이다. draft 가
     아니면 409 already_deployed."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     doc, issues = await service.deploy(
         doc,
         cluster_id=body.cluster_id,
@@ -619,17 +617,14 @@ async def deploy_agent(
     dependencies=[DEPLOY],
 )
 async def redeploy_agent(
-    tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     user: User,
     owners: AgentOwners,
     body: RedeployRequest | None = None,
 ) -> dict[str, Any]:
     """핀을 현재 리비전으로 옮기고 provider 키를 다시 복사해 재적용한다. 본문에 exposure·replicas·
     resources 가 있으면 그것도 바꾼다. 보류 세션이 있는데 리비전이 바뀌면 warnings 에 적는다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     sent = body.model_fields_set if body is not None else set()
     doc, warnings = await service.redeploy(
         doc,
@@ -652,10 +647,8 @@ async def redeploy_agent(
     dependencies=[WRITE, DEPLOY],
 )
 async def rollback_agent(
-    tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     body: RollbackRequest,
     user: User,
     owners: AgentOwners,
@@ -666,7 +659,6 @@ async def rollback_agent(
     `invalid_graph` 만 아무것도 바꾸지 않는다. 저장 뒤 재배포의 검사(`cluster_mismatch`, 샌드박스,
     네임스페이스, 런타임 기능)가 막으면 새 리비전은 저장된 채 남는다. 배포는 오늘의 런타임 이미지,
     provider 설정, Tool 목록으로 돈다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     doc, warnings = await service.rollback(
         doc,
         revision=body.revision,
@@ -682,11 +674,8 @@ async def rollback_agent(
     response_model_exclude_unset=True,
     dependencies=[DEPLOY],
 )
-async def undeploy_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, owners: AgentOwners
-) -> dict[str, Any]:
+async def undeploy_agent(doc: Managed, service: Service, owners: AgentOwners) -> dict[str, Any]:
     """클러스터에서 내리고 정의는 남긴다. 장기 기억은 남는다 (같은 id 로 다시 배포된다)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     doc = await service.undeploy(doc)
     return await owners.one(_out(doc, None), doc)
 
@@ -697,13 +686,10 @@ async def undeploy_agent(
     response_model_exclude_unset=True,
     dependencies=[DEPLOY],
 )
-async def sleep_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, owners: AgentOwners
-) -> dict[str, Any]:
+async def sleep_agent(doc: Managed, service: Service, owners: AgentOwners) -> dict[str, Any]:
     """쓰지 않는 Agent 를 지금 0 으로 줄인다 (P44 7절). 쉬는 창과 상관없고, 0 으로 줄이기를
     적용한 뒤 상태로 답한다. 잠들 수 없으면 409 agent_sleep_ineligible 이고 `ineligible` 이 그
     까닭이다. 턴이 리스를 쥐고 있으면 409 agent_busy 다. 이미 잠들었으면 그대로 답한다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     await service.sleep.sleep_now(doc)
     return await owners.one(_out(doc, await service.status(doc)), doc)
 
@@ -751,9 +737,8 @@ class AgentPublishBody(BaseModel):
 )
 async def publish_agent(
     tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     body: AgentPublishBody,
     response: Response,
     user: User,
@@ -765,7 +750,6 @@ async def publish_agent(
     agent_source_runs_unmet), 이벤트 수집이 켜져 있고(409 runs_need_events) 런타임 이미지가
     `runs` 와 `turn_tokens` 를 알려야 한다(409 runtime_feature_missing). Agent 호출이 꺼져 있으면
     409 agent_calls_disabled 다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     name = validate_name(body.name) if body.name is not None else None
     display_name = validate_display_name(body.display_name, default=doc.display_name)
     description = body.description.strip()
@@ -791,17 +775,11 @@ async def publish_agent(
     "/{agent_id}/publish", response_model=DeleteResponse, dependencies=[WRITE, HUB_WRITE]
 )
 async def unpublish_agent(
-    tenant: Tenant,
-    store: Agents,
-    service: Service,
-    agent_id: str,
-    user: User,
-    sources: HubSourcesDep,
+    tenant: Tenant, doc: Managed, service: Service, user: User, sources: HubSourcesDep
 ) -> dict[str, Any]:
     """게시 해제. `DELETE /hub/{id}` 와 같은 판정이다. 항목의 manage 가 없으면 403, 게시돼 있지
     않으면 404 not_published 다. 이 항목을 Tool 로 쓰는 Agent 가 있어도 해제되고, 그 Agent 의 저장과
     배포와 호출이 그때부터 거절된다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     hub = service.publishing.hub
     return await unpublish_item(hub, sources, user, tenant, await hub.agent_item(doc))
 
@@ -820,9 +798,8 @@ async def get_agent_manifest(
 
 @router.put("/{agent_id}/overrides", response_model=OverridesResponse, dependencies=[DEPLOY])
 async def put_agent_overrides(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, body: OverridesBody
+    doc: Managed, service: Service, body: OverridesBody
 ) -> dict[str, Any]:
-    doc = await get_agent_or_404(store, tenant, agent_id)
     return await service.set_overrides(doc, patch=body.patch, manifest=overrides_manifest(body))
 
 
@@ -832,13 +809,8 @@ async def put_agent_overrides(
     dependencies=[DEPLOY],
 )
 async def agent_drift_action(
-    tenant: Tenant,
-    store: Agents,
-    service: Service,
-    agent_id: str,
-    action: Literal["reset", "absorb"],
+    doc: Managed, service: Service, action: Literal["reset", "absorb"]
 ) -> dict[str, Any]:
-    doc = await get_agent_or_404(store, tenant, agent_id)
     if action == "reset":
         return await service.drift_reset(doc)
     return await service.drift_absorb(doc)
