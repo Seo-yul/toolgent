@@ -40,7 +40,7 @@ export function runConversationSearch(sessionId: string): string {
   return new URLSearchParams({ tab: "sessions", session: sessionId }).toString();
 }
 
-export function RunHistoryCard({ agentId, canWrite, live }: RunsCardProps) {
+export function RunHistoryCard({ agentId, canWrite, live, locked }: RunsCardProps) {
   const t = useT();
   const text = t.runs.history;
   const tenant = useTenant();
@@ -73,7 +73,7 @@ export function RunHistoryCard({ agentId, canWrite, live }: RunsCardProps) {
       <CardHeader>
         <CardTitle>{text.title}</CardTitle>
         {canWrite && live ? (
-          <Button size="sm" className="ml-auto" data-testid="run-now" onClick={() => setComposing(true)}>
+          <Button size="sm" className="ml-auto" data-testid="run-now" disabled={locked != null} title={locked ?? undefined} onClick={() => setComposing(true)}>
             {text.runNow}
           </Button>
         ) : null}

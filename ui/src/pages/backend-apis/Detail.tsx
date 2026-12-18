@@ -34,6 +34,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { EmptyRow, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useT } from "@/i18n";
 import { AUTH_KINDS, displayName, secondaryName } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { queryGate } from "@/components/QueryGate";
 import { useTenant } from "@/lib/tenant";
 import { formatDate } from "@/lib/utils";
@@ -243,7 +244,7 @@ export function BackendApiDetailPage() {
                     <TD>{v.s2o_version}</TD>
                     <TD>{formatDate(t, v.created_at)}</TD>
                     <TD className="text-right">
-                      <GenerateMenu profileId={id} version={v.version} />
+                      <GenerateMenu profileId={id} version={v.version} locked={manageLockedText(t, p)} />
                     </TD>
                   </TR>
                 ))

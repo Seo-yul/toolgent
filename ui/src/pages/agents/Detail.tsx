@@ -75,6 +75,7 @@ import { PAT_ENV } from "@/lib/connectSnippets";
 import { shouldPoll } from "@/lib/deployment";
 import { exposureFieldErrors, exposureHostBlank, exposureInvalid, isExposureFieldError } from "@/lib/exposure";
 import { displayName, resolveName, secondaryName } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { AUTH_CONFIG_KEY, dataServicesKey } from "@/lib/queryKeys";
 import { referenceNames } from "@/lib/references";
 import { useRunsEnabled } from "@/lib/runs";
@@ -357,7 +358,7 @@ export function AgentDetailPage() {
       {tab === "feedback" ? <FeedbackTab agentId={a.id} sessionsOpen={live} /> : null}
       {tab === "evaluation" && canApprove ? <EvaluationTab agent={a} canWrite={canWrite} canDeploy={canDeploy} /> : null}
       {tab === "approvals" && live ? <ApprovalInbox instanceId={a.id} phase={st?.phase} savedPending={st?.pending_approvals} /> : null}
-      {tab === "runs" && runsOn ? <RunsTab agentId={a.id} live={live} /> : null}
+      {tab === "runs" && runsOn ? <RunsTab agentId={a.id} live={live} locked={manageLockedText(t, a)} /> : null}
       {/* 머리에 이미 선 경고는 메트릭이 다시 세우지 않는다. 런타임과 상태가 같은 말을 할 때가 있다 */}
       {tab === "metrics" && live ? <MetricsTab agentId={a.id} shownWarnings={st?.warnings ?? []} /> : null}
       {tab === "events" && live && canAudit ? <EventsTab agentId={a.id} /> : null}

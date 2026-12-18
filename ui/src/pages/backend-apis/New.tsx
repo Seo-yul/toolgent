@@ -8,6 +8,7 @@ import { convertSpec, getVersionSource, listBackendApis, patchBackendApi, upload
 import type { BackendAPI, ConvertResponse, Verdict, VerifyReport, VerifyResponse } from "@/api/types";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { PageHeader } from "@/components/Layout";
+import { ManageLockedNote } from "@/components/OwnerAccessCard";
 import { NameFields, isNameFieldError, nameFieldErrors, type NameValue } from "@/components/NameFields";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { PageWidth } from "@/components/PageWidth";
@@ -22,6 +23,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { useInlineEdit } from "@/components/ui/useInlineEdit";
 import { useT } from "@/i18n";
 import { AUTH_KINDS, displayName, validateDisplayName } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { prettyDoc } from "@/lib/prettyDoc";
 import { useTenant } from "@/lib/tenant";
 import { useDirty, useUnsavedGuard } from "@/lib/unsavedGuard";
@@ -184,6 +186,9 @@ export function BackendApiNewPage() {
   const name = editing ? (editTarget?.name ?? "") : names.name.trim();
   const existing: BackendAPI | undefined = editTarget ?? (name ? profiles.data?.find((p) => p.name === name) : undefined);
   const nextVersion = (existing?.latest_version ?? 0) + 1;
+  // 있는 프로필에 올리는 것은 그 프로필의 편집이라 편집할 수 있는 사람만 한다 (P91 5.6절). 주소로 편집에 들어오거나 만들기에서
+  // 있는 이름을 적어도 같다. 저장과 이름 고치기가 선 채로 꺼지고 머리 아래 한 줄이 소유자를 말한다
+  const locked = existing ? manageLockedText(t, existing) : null;
 
   // 편집이면 지금 무엇이 등록돼 있는지부터 보여 준다. 변환된 OpenAPI(`/spec`) 가 아니라 올린 원본이라야
   // WSDL 로 올린 백엔드에서도 사람이 올린 그 문서가 나온다
@@ -203,7 +208,7 @@ export function BackendApiNewPage() {
   const prettySource = pretty && canPretty ? prettified : null;
 
   const rename = useInlineRename({
-    enabled: editing,
+    enabled: editing && !locked,
     current: editTarget ? displayName(editTarget) : "",
     save: async (value) => {
       await patchBackendApi(editingId as string, { display_name: value });
@@ -575,7 +580,7 @@ export function BackendApiNewPage() {
           >
             {t.common.cancel}
           </Button>
-          <Button type="submit" data-testid="save-button" disabled={!canSave || busy}>
+          <Button type="submit" data-testid="save-button" disabled={!canSave || busy || Boolean(locked)}>
             {save.isPending ? t.shared.saving : existing ? text.saveVersion : t.shared.save}
           </Button>
         </div>
@@ -596,7 +601,7 @@ export function BackendApiNewPage() {
         /* 편집의 저장은 문서 하나뿐이라 폼 안이 아니라 화면 맨 위에 둔다 */
         primary={
           editing ? (
-            <Button data-testid="save-button" disabled={!canSave || busy} onClick={() => save.mutate()}>
+            <Button data-testid="save-button" disabled={!canSave || busy || Boolean(locked)} onClick={() => save.mutate()}>
               {save.isPending ? t.shared.saving : text.saveNewVersion}
             </Button>
           ) : undefined
@@ -616,6 +621,7 @@ export function BackendApiNewPage() {
         }
       />
       {rename.feedback}
+      {existing ? <ManageLockedNote item={existing} /> : null}
       {editing ? (
         <>
           {/* 칸마다 담긴 것의 길이가 달라 늘리지 않는다. 늘리면 짧은 쪽에 빈 바닥이 생긴다 */}

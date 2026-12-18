@@ -24,6 +24,11 @@ export interface RunsCardProps {
   agentId: string;
   canWrite: boolean;
   live: boolean;
+  /**
+   * 그 Agent 의 편집 목록에 없어 묶는 단추가 꺼진 까닭(P91 5.5절, lib/ownership.ts manageLockedText). 지금 실행, 일정과 트리거의
+   * 추가·편집·멈춤·다시 시작·지우기, 비밀 새로 만들기가 선 채로 꺼진다. 실행 멈추기는 묶인 사람과 승인자의 규칙 그대로다.
+   */
+  locked?: string | null;
 }
 
 /** 일정과 트리거를 바꾸면 그 Agent 의 자동 실행 전부와 나를 대신하는 목록을 다시 읽는다. 묶인 사람이 바뀔 수 있다. */

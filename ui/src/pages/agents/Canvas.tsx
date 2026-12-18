@@ -10,6 +10,10 @@
  * 검증 배지는 편집 중에는 클라이언트 규칙, 검증·저장 뒤에는 서버 응답을 보인다.
  * 단축키: ⌘Z 되돌리기, ⇧⌘Z 다시 하기, ⌘S 저장, Delete 선택 삭제(캔버스가 처리).
  *
+ * 그 Agent 의 편집 목록에 없는 사람(`permissions.manage` 가 거짓, P91 5.5절)에게는 읽기 전용이다. 캔버스는 고르기만 받고, 팔레트와
+ * 인스펙터의 칸과 저장·자동 배치·제안대로 저장이 선 채로 꺼지며, 저장 옆에 그 까닭(소유자)을 적는다. 내용과 리비전과 검증은 그대로
+ * 본다. 서버의 저장(PUT /agents/{id})이 같은 목록을 본다.
+ *
  * 주소에 어시스턴트의 제안(proposal·session)이 있으면 그 제안을 기준 위의 저장하지 않은 편집으로 올린다(P48 6.5절,
  * useCanvasProposal). 더하고 바꾸는 노드에 표시를 달고, 지우는 노드는 안내 줄(ProposalBar)에 적고, 바뀌는 글의 앞과 뒤
  * 전체는 인스펙터가 보인다. 좌표가 없는 노드는 자동 배치로 놓는다. 저장 길은 둘이다. "제안대로 저장" 은 어시스턴트의 호출을
@@ -65,6 +69,7 @@ import {
 } from "@/lib/agentGraph";
 import { canvasTarget, setCanvasUnsaved } from "@/lib/assistant";
 import { displayName } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { useTenant } from "@/lib/tenant";
 import { useTheme } from "@/lib/theme";
 import { useUnsavedGuard } from "@/lib/unsavedGuard";
@@ -158,6 +163,8 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
     return serializeGraph(nodes, edges);
   }, [state]);
   const { options, ctx, context, lookup, templates, agent } = useCanvasData(tenant, id, doc.graph);
+  // 편집 목록에 없으면 읽기 전용이다. 그 까닭(소유자)을 저장 옆과 꺼진 단추의 title 이 말한다
+  const locked = agent.data ? manageLockedText(t, agent.data) : null;
   const graphKey = useMemo(() => canonicalJson({ graph: doc.graph, service }), [doc.graph, service]);
   // 참조 목록을 아직 못 읽었으면 그 목록으로만 알 수 있는 표식은 보류한다. 빈 목록을 "참조가 지워졌다" 로 읽어
   // 거짓 오류를 내고 저장까지 잠그던 자리다 (서버는 이 검사를 저장 때 다시 한다)
@@ -401,6 +408,7 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
       const key = e.key.toLowerCase();
       if (key === "s") {
         e.preventDefault();
+        if (locked) return;
         // 이름이 비어 조용히 아무 일도 없던 자리다. 어디를 채워야 하는지 데려간다
         if (!save.isPending && !names.name.trim()) focusNameField();
         else if (!save.isPending && !hasErrors) save.mutate();
@@ -418,7 +426,7 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, save, names.name, hasErrors, focusNameField]);
+  }, [undo, redo, save, names.name, hasErrors, focusNameField, locked]);
 
   function focusIssue(issue: Issue) {
     if (issue.node_id) {
@@ -437,17 +445,19 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
    * 저장이 꺼진 이유. null 이면 저장할 수 있고, 버튼의 disabled 도 이 하나로 정한다.
    * 이름 칸은 노드를 고르면 인스펙터에서 사라지므로 어디를 채워야 하는지 자리까지 적는다.
    */
-  const saveDisabledReason = save.isPending
-    ? text.saveDisabled.saving
-    : !names.name.trim()
-      ? text.saveDisabled.noName
-      : !state.nodes.length
-        ? text.saveDisabled.noNodes
-        : hasErrors
-          ? text.saveDisabled.errors(errorCount)
-          : !isNew && !dirty
-            ? text.saveDisabled.unchanged
-            : null;
+  const saveDisabledReason = locked
+    ? locked
+    : save.isPending
+      ? text.saveDisabled.saving
+      : !names.name.trim()
+        ? text.saveDisabled.noName
+        : !state.nodes.length
+          ? text.saveDisabled.noNodes
+          : hasErrors
+            ? text.saveDisabled.errors(errorCount)
+            : !isNew && !dirty
+              ? text.saveDisabled.unchanged
+              : null;
   const canSave = saveDisabledReason === null;
 
   // 저장하지 않은 변경이 있으면 떠나기 전에 묻는다
@@ -489,6 +499,7 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
         onUndo={undo}
         onRedo={redo}
         onAutoLayout={runAutoLayout}
+        locked={locked}
         onValidate={() => validate.mutate()}
         validating={validate.isPending}
         onSave={() => save.mutate()}
@@ -529,6 +540,7 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
           proposal.approve();
         }}
         approving={proposal.approving}
+        locked={locked}
         approveError={proposal.approveError}
         onLoad={content.load}
         onLoadLatest={proposal.loadLatest}
@@ -536,9 +548,9 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
       <ErrorMessage error={loadRevision.error} testId="revision-error" />
 
       <div className="flex min-h-0 flex-1 gap-3">
-        <Palette templates={templates.list} templatesLoading={templates.isLoading} templatesError={templates.error} onAdd={(type) => addNode(type)} onTemplate={(template) => applyTemplate(template)} />
+        <Palette templates={templates.list} templatesLoading={templates.isLoading} templatesError={templates.error} onAdd={(type) => addNode(type)} onTemplate={(template) => applyTemplate(template)} disabled={locked !== null} />
         <div className="surface relative min-w-0 flex-1 overflow-hidden rounded-card">
-          <AgentCanvas state={state} onChange={onCanvasChange} issues={issues} lookup={lookup} colorMode={theme === "dark" ? "dark" : "light"} onDropNode={(type, pos) => addNode(type, pos)} onSelectionChange={setSelection} fitViewKey={fitViewKey} focusNodeId={focus.id} focusKey={focus.key} focusKeepZoom={focus.keepZoom} proposalMarks={content.marks} />
+          <AgentCanvas state={state} onChange={onCanvasChange} issues={issues} lookup={lookup} colorMode={theme === "dark" ? "dark" : "light"} onDropNode={(type, pos) => (locked ? undefined : addNode(type, pos))} onSelectionChange={setSelection} fitViewKey={fitViewKey} focusNodeId={focus.id} focusKey={focus.key} focusKeepZoom={focus.keepZoom} proposalMarks={content.marks} readOnly={locked !== null} />
           {/* 상자만 클릭을 받는다. 나머지는 캔버스가 받아야 끌어다 놓기가 막히지 않는다 */}
           {!state.nodes.length ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
@@ -554,6 +566,7 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
                         key={template.id}
                         type="button"
                         data-testid={`canvas-empty-template-${template.id}`}
+                        disabled={locked !== null}
                         onClick={() => applyTemplate(template)}
                         className="rounded-item border border-accent-line bg-accent-soft px-3 py-2 text-left text-[12.5px] font-semibold text-heading transition-colors hover:border-accent"
                       >
@@ -566,22 +579,25 @@ export function AgentCanvasPage({ embedded = false }: { embedded?: boolean } = {
             </div>
           ) : null}
         </div>
-        <Inspector
-          state={state}
-          selection={selection}
-          issues={issues}
-          options={inspectorOptions}
-          onChangeNodeData={changeNodeData}
-          onCommit={commit}
-          onDeleteSelection={deleteSelection}
-          service={service}
-          onChangeService={setService}
-          names={names}
-          onChangeNames={setNames}
-          readOnlyName={!isNew}
-          nameErrors={nameFieldErrors(save.error)}
-          proposalTexts={content.texts}
-        />
+        {/* 읽기 전용이면 인스펙터의 칸과 단추를 한꺼번에 끈다. 값은 그대로 보인다 */}
+        <fieldset disabled={locked !== null} className="contents" data-testid="canvas-inspector-fieldset">
+          <Inspector
+            state={state}
+            selection={selection}
+            issues={issues}
+            options={inspectorOptions}
+            onChangeNodeData={changeNodeData}
+            onCommit={commit}
+            onDeleteSelection={deleteSelection}
+            service={service}
+            onChangeService={setService}
+            names={names}
+            onChangeNames={setNames}
+            readOnlyName={!isNew}
+            nameErrors={nameFieldErrors(save.error)}
+            proposalTexts={content.texts}
+          />
+        </fieldset>
       </div>
 
       <TestChatDrawer isNew={isNew} agent={p} dirty={dirty} />

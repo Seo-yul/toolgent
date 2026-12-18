@@ -4,6 +4,9 @@
  * 위에서부터 평가 세트 목록, 고른 세트의 사례, 그 세트의 실행, Agent 의 배포 전 평가 카드다. 세트와 사례를 쓰는 단추는
  * `agent:write` 가, 실행의 시작과 취소, 게이트의 저장은 `agent:deploy` 가 있어야 선다. 서버가 같은 범위를 다시 본다.
  *
+ * 쓰는 단추는 그 Agent 의 편집 목록(`permissions.manage`, P91 5.5절)에도 매인다. 목록에 없으면 단추가 선 채로 꺼지고 그 까닭을
+ * title 로 말한다(머리의 ManageLockedNote 가 같은 말을 한 줄로 한다). 읽기는 그대로다.
+ *
  * 배포 대화상자의 "배포된 리비전 평가 실행" 은 주소의 `set`·`revision` 으로 이 탭을 연다. 그 세트를 고르고 그 리비전으로 시작 창을
  * 연 뒤 두 쿼리를 주소에서 지운다.
  */
@@ -27,6 +30,7 @@ import { useT } from "@/i18n";
 import { EVALUATION_MAX_CASE_RUNS, MAX_NAME_CHARS, MAX_REPEATS, caseLabel, graderChoices } from "@/lib/evaluation";
 import { effectiveModel } from "@/lib/providers";
 import { PLATFORM_SETTINGS_KEY, agentEvaluationKey } from "@/lib/queryKeys";
+import { manageLockedText } from "@/lib/ownership";
 import { useTenant } from "@/lib/tenant";
 import { useUserLabel } from "@/lib/userLabel";
 import { cn } from "@/lib/utils";
@@ -47,8 +51,10 @@ export function EvaluationTab({ agent, canWrite, canDeploy }: { agent: Agent; ca
   const sets = useQuery({ queryKey: agentEvaluationKey(tenant, agent.id), queryFn: () => listEvaluationSets(agent.id) });
   const [selected, setSelected] = useState<string | null>(linked.set);
   const [editing, setEditing] = useState<EvaluationSet | "new" | null>(null);
-  // 주소가 시작 창을 열어도 실행을 시작할 수 없는 사람(agent:deploy 가 없다)에게는 열지 않는다
-  const [startRevision, setStartRevision] = useState<number | null>(canDeploy ? linked.revision : null);
+  // 편집 목록에 없으면 쓰는 단추가 꺼진다. 그 까닭이다 (P91 5.5절)
+  const locked = manageLockedText(t, agent);
+  // 주소가 시작 창을 열어도 실행을 시작할 수 없는 사람(agent:deploy 가 없거나 편집 목록에 없다)에게는 열지 않는다
+  const [startRevision, setStartRevision] = useState<number | null>(canDeploy && !locked ? linked.revision : null);
   const gate = queryGate(sets, { testId: "evaluation-sets-error" });
   if (gate) return gate;
   const items = sets.data ?? [];
@@ -59,7 +65,7 @@ export function EvaluationTab({ agent, canWrite, canDeploy }: { agent: Agent; ca
         <CardHeader>
           <CardTitle>{text.sets.title}</CardTitle>
           {canWrite ? (
-            <Button size="sm" className="ml-auto" data-testid="evaluation-set-create" onClick={() => setEditing("new")}>
+            <Button size="sm" className="ml-auto" data-testid="evaluation-set-create" disabled={locked !== null} title={locked ?? undefined} onClick={() => setEditing("new")}>
               {text.sets.create}
             </Button>
           ) : null}
@@ -98,6 +104,7 @@ export function EvaluationTab({ agent, canWrite, canDeploy }: { agent: Agent; ca
           set={current}
           canWrite={canWrite}
           canDeploy={canDeploy}
+          locked={locked}
           startRevision={current.id === linked.set ? startRevision : null}
           onStartClosed={() => setStartRevision(null)}
           onEdit={() => setEditing(current)}
@@ -143,6 +150,7 @@ function SetView({
   set,
   canWrite,
   canDeploy,
+  locked,
   startRevision,
   onStartClosed,
   onEdit,
@@ -151,6 +159,8 @@ function SetView({
   set: EvaluationSet;
   canWrite: boolean;
   canDeploy: boolean;
+  /** 편집 목록에 없어 쓰는 단추가 꺼진 까닭. 쓸 수 있으면 null 이다. */
+  locked: string | null;
   startRevision: number | null;
   onStartClosed: () => void;
   onEdit: () => void;
@@ -176,16 +186,16 @@ function SetView({
           <CardTitle>{set.name}</CardTitle>
           {canWrite ? (
             <span className="ml-auto flex gap-2">
-              <Button size="sm" variant="outline" data-testid="evaluation-set-edit" onClick={onEdit}>
+              <Button size="sm" variant="outline" data-testid="evaluation-set-edit" disabled={locked !== null} title={locked ?? undefined} onClick={onEdit}>
                 {text.sets.edit}
               </Button>
-              <Button size="sm" variant="ghost" data-testid="evaluation-set-delete" onClick={() => setDeleting(true)}>
+              <Button size="sm" variant="ghost" data-testid="evaluation-set-delete" disabled={locked !== null} title={locked ?? undefined} onClick={() => setDeleting(true)}>
                 {t.common.delete}
               </Button>
             </span>
           ) : null}
         </CardHeader>
-        <CasesTable agentId={agent.id} setId={set.id} cases={items} loading={cases.isLoading} error={cases.error} canWrite={canWrite} />
+        <CasesTable agentId={agent.id} setId={set.id} cases={items} loading={cases.isLoading} error={cases.error} canWrite={canWrite} locked={locked} />
       </Card>
       <RunsCard agent={agent} set={set} cases={items} canDeploy={canDeploy} startRevision={cases.data ? startRevision : null} onStartClosed={onStartClosed} />
       <ConfirmDialog
@@ -214,6 +224,7 @@ function CasesTable({
   loading,
   error,
   canWrite,
+  locked,
 }: {
   agentId: string;
   setId: string;
@@ -221,6 +232,7 @@ function CasesTable({
   loading: boolean;
   error: unknown;
   canWrite: boolean;
+  locked: string | null;
 }) {
   const t = useT();
   const text = t.agents.evaluation.case;
@@ -262,10 +274,10 @@ function CasesTable({
                     </span>
                     {canWrite ? (
                       <span className="ml-auto flex shrink-0 gap-1">
-                        <Button size="sm" variant="ghost" data-testid={`evaluation-case-${c.id}-edit`} onClick={() => setTarget({ existing: c })}>
+                        <Button size="sm" variant="ghost" data-testid={`evaluation-case-${c.id}-edit`} disabled={locked !== null} title={locked ?? undefined} onClick={() => setTarget({ existing: c })}>
                           {text.edit}
                         </Button>
-                        <Button size="sm" variant="ghost" data-testid={`evaluation-case-${c.id}-delete`} onClick={() => setDeleting(c)}>
+                        <Button size="sm" variant="ghost" data-testid={`evaluation-case-${c.id}-delete`} disabled={locked !== null} title={locked ?? undefined} onClick={() => setDeleting(c)}>
                           {t.common.delete}
                         </Button>
                       </span>
@@ -287,7 +299,7 @@ function CasesTable({
       </Table>
       {canWrite ? (
         <div className="flex border-t border-line px-4 py-2">
-          <Button size="sm" variant="outline" data-testid="evaluation-case-add" onClick={() => setTarget({})}>
+          <Button size="sm" variant="outline" data-testid="evaluation-case-add" disabled={locked !== null} title={locked ?? undefined} onClick={() => setTarget({})}>
             {text.add}
           </Button>
         </div>

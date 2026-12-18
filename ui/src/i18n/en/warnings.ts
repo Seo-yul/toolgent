@@ -231,7 +231,7 @@ export const warnings: Messages["warnings"] = {
       text: "This Agent's runtime image cannot pass the user who started the chat to its Tool calls, so it calls every Tool under the Agent's name. Upgrade the cluster's agent image and redeploy.",
     },
     exposure_ignores_use: {
-      label: "Chat list not applied",
+      label: "Exposure: allowed groups only",
       text: "The external address follows the exposure's allowed groups, not this chat list.",
     },
     runtime_features_invalid: {

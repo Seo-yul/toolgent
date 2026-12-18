@@ -313,7 +313,7 @@ export const warnings = {
     },
     // 외부에 노출한 Agent 의 대화 목록이 누군가를 이름 댄다 (P91 5.5절). 외부 주소는 노출의 허용 그룹을 따른다(D27)
     exposure_ignores_use: {
-      label: "대화 목록 미적용",
+      label: "외부 노출은 허용 그룹만",
       text: "외부 주소는 대화할 수 있는 사람 목록이 아니라 외부 노출의 허용 그룹을 따릅니다.",
     },
     runtime_features_invalid: {
