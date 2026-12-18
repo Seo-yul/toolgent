@@ -22,6 +22,7 @@ from tests.helpers.runs import (
 )
 from toolgent.api.agent_runs import may_stop, router
 from toolgent.api.agents import CHAT, READ, WRITE
+from toolgent.auth.object_access import ObjectAccess, ObjectSubjects
 from toolgent.auth.principal import Membership, Principal
 from toolgent.config import Settings, settings_from_env
 from toolgent.services.runs.fire import MAX_BACKOFF, ScheduleFireWorker
@@ -374,12 +375,18 @@ def _principal(sub: str, role: str) -> Principal:
 
 def test_only_the_bound_person_or_an_approver_stops_a_run():
     run = run_of(acts_as=ActsAs(sub="alice"))
-    assert may_stop(run, _principal("alice", "viewer"), "acme")
-    assert may_stop(
-        run, _principal("bob", "developer"), "acme"
-    )  # developer 는 agent:approve 를 가진다
-    assert not may_stop(run, _principal("carol", "viewer"), "acme")
-    assert not may_stop(run, _principal("bob", "developer"), "other")
+    acme = FakeAgent(tenant="acme")
+    assert may_stop(run, _principal("alice", "viewer"), acme)  # type: ignore[arg-type]
+    # developer 는 agent:approve 를 가지고 편집 목록이 비면 그 Agent 를 고친다
+    assert may_stop(run, _principal("bob", "developer"), acme)  # type: ignore[arg-type]
+    assert not may_stop(run, _principal("carol", "viewer"), acme)  # type: ignore[arg-type]
+    other = FakeAgent(tenant="other")
+    assert not may_stop(run, _principal("bob", "developer"), other)  # type: ignore[arg-type]
+    # 승인자는 그 Agent 를 고칠 수 있어야 한다 (P91 5.5절). 묶인 사람은 그대로 멈춘다
+    edited = FakeAgent(tenant="acme", access=ObjectAccess(manage=ObjectSubjects(people=["dave"])))
+    assert not may_stop(run, _principal("bob", "developer"), edited)  # type: ignore[arg-type]
+    assert may_stop(run, _principal("dave", "developer"), edited)  # type: ignore[arg-type]
+    assert may_stop(run, _principal("alice", "viewer"), edited)  # type: ignore[arg-type]
 
 
 def test_writes_need_agent_write_and_chat_and_reads_need_agent_read():

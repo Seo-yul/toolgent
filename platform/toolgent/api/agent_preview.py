@@ -266,7 +266,7 @@ async def get_agent_preview_session(
     """미리 보기의 세션 상세. `GET /{agent_id}/sessions/{session_id}` 와 같다."""
     doc = await _mine(store, previews, tenant, user, agent_id)
     return await owned_session(
-        service, doc, session_id, user, approver=is_approver(user, tenant), view=view
+        service, doc, session_id, user, approver=is_approver(user, doc), view=view
     )
 
 

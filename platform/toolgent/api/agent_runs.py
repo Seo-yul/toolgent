@@ -14,12 +14,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, status
 
-from toolgent.api._agent_proxy import (
-    APPROVE_SCOPE,
-    get_agent_or_404,
-    get_run_service,
-    is_approver,
-)
+from toolgent.api._agent_proxy import get_agent_or_404, get_run_service, is_approver
 from toolgent.api._common import (
     audit_target,
     forbidden,
@@ -52,6 +47,7 @@ from toolgent.api.schemas.agent_runs import (
 from toolgent.auth.principal import Principal
 from toolgent.services.runs.service import PAUSED_BY_HAND, RunService, ScheduleInput
 from toolgent.services.runs.triggers import RunTriggers, TriggerInput
+from toolgent.services.session_readers import APPROVE_SCOPE
 from toolgent.services.telemetry.traces import AgentTraces
 from toolgent.store.agent_runs import AgentRun, RunStatus
 from toolgent.store.agent_schedules import AgentSchedule
@@ -89,9 +85,10 @@ me_router = APIRouter(
 )
 
 
-def may_stop(run: AgentRun, user: Principal, tenant: str) -> bool:
-    """실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 테넌트의 `agent:approve` 다 (2절)."""
-    return run.acts_as.sub == user.sub or is_approver(user, tenant)
+def may_stop(run: AgentRun, user: Principal, agent: Agent) -> bool:
+    """실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 그 Agent 의 승인자(`agent:approve` 와
+    manage, P91 5.5절)다 (2절)."""
+    return run.acts_as.sub == user.sub or is_approver(user, agent)
 
 
 async def _schedule(service: RunService, tenant: str, agent_id: str, sid: str) -> AgentSchedule:
@@ -187,12 +184,16 @@ async def run_now(
 async def cancel_run(
     tenant: Tenant, user: User, store: Agents, service: Runs, agent_id: str, run_id: str
 ) -> AgentRun:
-    """실행을 멈춘다. 묶인 사람은 자기에게 묶인 실행을, `agent:approve` 는 테넌트의 모든 실행을
-    멈춘다. 이미 끝난 실행에는 아무것도 하지 않고 그 기록을 그대로 답한다."""
-    await get_agent_or_404(store, tenant, agent_id)
+    """실행을 멈춘다. 묶인 사람은 자기에게 묶인 실행을, 승인자(`agent:approve` 와 그 Agent 의
+    manage, P91 5.5절)는 그 Agent 의 모든 실행을 멈춘다. 이미 끝난 실행에는 아무것도 하지 않고
+    그 기록을 그대로 답한다."""
+    agent = await get_agent_or_404(store, tenant, agent_id)
     run = await _run(service, tenant, agent_id, run_id)
-    if not may_stop(run, user, tenant):
-        raise forbidden(f"only the bound person or a holder of {APPROVE_SCOPE} stops this run")
+    if not may_stop(run, user, agent):
+        raise forbidden(
+            f"only the bound person or an approver ({APPROVE_SCOPE} and the right to edit this "
+            "agent) stops this run"
+        )
     return await service.stop(run)
 
 

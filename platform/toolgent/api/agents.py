@@ -6,10 +6,13 @@
 
 프록시는 D21 대로 플랫폼이 인바운드 인증을 하고 런타임에는 인스턴스 토큰을 Bearer 로 붙인다. 직행이
 아닌 경로는 pods/portforward 다(D41). SSE 응답은 끊기는 순간 본문을 닫는다.
-세션 소유자는 호출자의 `sub` 이고, `agent:approve` scope 가 있으면 런타임에 `X-Toolgent-Approver: 1`
-을 보내 소유자가 아니어도 보류 세션을 보고 결정하고 진행 중 턴을 멈출 수 있다. 런타임 능력에 기대는
-라우트(중지)는 이 에이전트의 기록에 그 이름이 있을 때만 런타임을 부른다(D65). 프록시 라우트가 함께
-쓰는 도우미(소유자·승인자 판정, 오류 형식, 능력 가르기, SSE 넘기기)는 `api/_agent_proxy.py` 에 있다.
+세션 소유자는 호출자의 `sub` 이다. 승인자(`agent:approve` 와 그 Agent 의 manage, P91 5.5절,
+`is_approver`)면 런타임에 `X-Toolgent-Approver: 1` 을 보내 소유자가 아니어도 보류 세션을 보고
+결정하고 진행 중 턴을 멈출 수 있다. 이 모듈의 `agent:approve` 는 이 승인자다. 채팅, 다시 생성,
+결정은 그 Agent 와 대화할 수 있는 사람(use)만 부르고, 홈 챗의 목록도 그런 Agent 만 든다.
+런타임 능력에 기대는 라우트(중지)는 이 에이전트의 기록에 그 이름이 있을 때만 런타임을
+부른다(D65). 프록시 라우트가 함께 쓰는 도우미(소유자·승인자 판정, 오류 형식, 능력 가르기, SSE
+넘기기)는 `api/_agent_proxy.py` 에 있다.
 채팅과 결정 재개는 런타임을 부르기 전에 턴 위임을 열어 싣고 답을 보고 끝낸다
 (`services/turn_person.py`, P53).
 
@@ -939,7 +942,7 @@ async def list_agent_sessions(
     st, body = await service.proxy.sessions(
         doc,
         user_sub=user.sub,
-        approver=is_approver(user, tenant),
+        approver=is_approver(user, doc),
         status=status,
         limit=limit,
         all_users=all_users,
@@ -1121,7 +1124,7 @@ async def pending_of(
     session_id: str,
 ) -> dict[str, Any]:
     """찾은 문서의 보류 승인 요청. Agent 라우트와 미리 보기 라우트가 함께 쓴다."""
-    body = await read_pending(service, doc, session_id, user, is_approver(user, tenant))
+    body = await read_pending(service, doc, session_id, user, is_approver(user, doc))
     if owner_of(body) != user.sub:
         audit_read(request)
     options = await choices.card_options(doc, session_id, user.sub, body)
@@ -1189,7 +1192,7 @@ async def decide_with(
     실행이 없어 run_service 가 None 이다. 대기 요청은 실행을 옮기기 전에 한 번 읽어 결정자를 가르고
     기억할 선택의 검사에도 쓴다."""
     await service.sleep.admit(doc, TURN)
-    approver = is_approver(user, tenant)
+    approver = is_approver(user, doc)
     approvals = run_service.approvals if run_service is not None else None
     answer = await decision_answer(
         service, readers, approvals, doc, session_id, user, approver, body.decisions
@@ -1289,7 +1292,7 @@ async def cancel_with(
         doc,
         session_id,
         user_sub=user.sub,
-        approver=is_approver(user, tenant),
+        approver=is_approver(user, doc),
         turn_id=body.turn_id if body is not None else None,
     )
     expect_status(st, out, ok=status.HTTP_202_ACCEPTED, feature=CANCEL)
