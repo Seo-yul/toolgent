@@ -54,7 +54,8 @@ export function FeedbackTab({ agentId, sessionsOpen, manage = true }: { agentId:
       </Card>
     );
   }
-  return <FeedbackList agentId={agentId} sessionsOpen={sessionsOpen} canCopy={hasScope(auth.me, tenant, WRITE_SCOPE)} />;
+  // 평가 사례로 복사는 평가 세트를 쓰는 일이라 그 Agent 의 편집 권한도 본다 (P91 5.5절). 위에서 manage 를 이미 걸렀지만 복사의 조건으로 둔다
+  return <FeedbackList agentId={agentId} sessionsOpen={sessionsOpen} canCopy={hasScope(auth.me, tenant, WRITE_SCOPE) && manage} />;
 }
 
 function FeedbackList({ agentId, sessionsOpen, canCopy }: { agentId: string; sessionsOpen: boolean; canCopy: boolean }) {

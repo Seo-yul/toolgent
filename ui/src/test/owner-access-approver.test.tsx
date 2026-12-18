@@ -4,10 +4,11 @@
  * 적는다. 편집 목록에 있으면 지금처럼 본다.
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { TestApp } from "@/App";
 
-import { agentFixture, agentSessionState, agentState, apiError, http, othersSession, received, server } from "./msw";
+import { agentFeedbackState, agentFixture, agentSessionState, agentState, apiError, evaluationSetFixture, evaluationState, feedbackFixture, http, othersSession, received, server } from "./msw";
 
 const LOCKED = {
   owner: { sub: "u-alice", name: "Alice", member: true },
@@ -49,6 +50,27 @@ describe("approver views follow the edit list", () => {
       expect(await within(detail).findByTestId("session-not-readable")).toBeInTheDocument();
       await waitFor(() => expect(within(detail).getByTestId("session-turns")).toBeInTheDocument());
       expect(within(detail).queryByTestId("session-locked")).not.toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    ["locked", true],
+    ["unlocked", false],
+  ])("세션 탭: 평가 사례로 복사는 그 Agent 의 편집 목록을 따른다 (%s)", async (_, locked) => {
+    const user = userEvent.setup();
+    agentState.items = [agentFixture(locked ? LOCKED : {})];
+    evaluationState.sets = [evaluationSetFixture()];
+    // 목의 턴 기록은 턴 t-1 하나다. 대화한 사람이 그 턴을 평가 사례로 쓰는 데 동의했다
+    agentFeedbackState.items = [feedbackFixture({ id: "fb-1", session_id: "s-1", turn_id: "t-1", evaluation_use: true })];
+    render(<TestApp initialPath="/agents/ag-support?tab=sessions" />);
+    await user.click(await screen.findByTestId("session-row-s-1"));
+    expect(await screen.findByTestId("session-turn-t-1")).toBeInTheDocument();
+    if (locked) {
+      expect(screen.queryByTestId("session-turn-t-1-copy")).not.toBeInTheDocument();
+      // 편집 목록에 없으면 동의를 읽으러 평가 목록도 부르지 않는다
+      expect(received.some((r) => r.path.startsWith("/api/agents/ag-support/feedback"))).toBe(false);
+    } else {
+      expect(await screen.findByTestId("session-turn-t-1-copy")).toBeInTheDocument();
     }
   });
 });
