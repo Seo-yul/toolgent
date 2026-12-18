@@ -553,13 +553,12 @@ async def delete_chat_attachment(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     uploads: Uploads,
-    agent_id: str,
     upload_id: str,
 ) -> Response:
-    """보내지 않은 업로드를 지운다. 입력칸에서 칩을 지운 자리다. 이미 보냈거나 만료됐어도 204 다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    """보내지 않은 업로드를 지운다. 입력칸에서 칩을 지운 자리다. 이미 보냈거나 만료됐어도 204 다.
+    올리기와 같이 그 Agent 와 대화할 수 있는 사람(use)만 부른다 (P91 5.5절)."""
     return await remove_upload(request, doc, tenant, user, uploads, upload_id)
 
 

@@ -1,9 +1,10 @@
 """P91 5.5절: 누가 Agent 와 대화하는가.
 
 홈 챗의 목록(`GET /agents/summary`)은 부른 사람이 대화할 수 있는(use) Agent 만 들고, 턴 라우트
-(채팅, 다시 생성, 결정)와 그 앞의 깨우기, 채팅 첨부는 그 Agent 의 use 를 판정한다. 대화 목록이
-비면 viewer 이상이고, 편집 목록(manage)에 든 사람과 소유자, tenant-admin 은 늘 대화한다. 남의 대기
-호출과 공유된 대화의 승인자는 `test_session_readers_routes.py` 가 본다.
+(채팅, 다시 생성, 결정)와 그 앞의 깨우기, 채팅 첨부 올리기와 지우기는 그 Agent 의 use 를
+판정한다. 대화 목록이 비면 viewer 이상이고, 편집 목록(manage)에 든 사람과 소유자, tenant-admin
+은 늘 대화한다. 남의 대기 호출과 공유된 대화의 승인자는 `test_session_readers_routes.py` 가,
+평가 목록과 내보내기의 승인자는 `test_agent_feedback.py` 가 본다.
 """
 
 from __future__ import annotations
@@ -79,13 +80,16 @@ def test_turn_routes_refuse_a_person_off_the_chat_list_before_the_runtime(
 
 def test_waking_and_uploading_follow_the_turn(client, fake_clusters, mongo):
     """깨우기와 채팅 첨부는 턴 앞의 일이라 같은 use 를 판정한다. 대화 목록 밖의 사람은 Agent 를
-    깨우지도 파일을 올리지도 못한다."""
+    깨우지도, 파일을 올리거나 지우지도 못한다. 잠재우기는 편집(manage)이라 여기에 없다."""
     agent = deployed_agent(client, fake_clusters, mongo)
     _lists(mongo, agent, use=["viewer-2"])
     with as_principal(client, "viewer-1", rbac.VIEWER):
         woke = client.post(f"{agent.url}/wake")
         uploaded = chat_upload(client, agent.id, "a.txt", b"hello")
-    for r in (woke, uploaded):
+        removed = client.delete(f"{agent.url}/uploads/up-1")
+    for r in (woke, uploaded, removed):
         assert detail_code(r) == (403, "forbidden") and r.json()["detail"]["action"] == "use"
     with as_principal(client, "viewer-2", rbac.VIEWER):
         assert client.post(f"{agent.url}/wake").status_code == 202
+        # 없는 업로드를 지워도 204 다. 이미 보냈거나 만료된 칩과 같다
+        assert client.delete(f"{agent.url}/uploads/up-1").status_code == 204
