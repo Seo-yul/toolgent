@@ -184,14 +184,18 @@ describe("hub item and Skill owner", () => {
     await waitFor(() => expect(screen.getByTestId("hub-owner-line")).toHaveTextContent("소유자: Carol"));
   });
 
-  it("허브 항목: 게시한 항목은 출처를 따르므로 넘기기가 없고, 편집은 permissions.owner 를 따른다", async () => {
-    hubState.items = [hubItemFixture(), { ...hubRemote, permissions: { ...hubRemote.permissions, owner: false } }];
-    const app = render(<TestApp initialPath="/hub/hub-calc?tab=access" />);
-    await screen.findByTestId("access-form");
-    expect(screen.getByTestId("hub-owner-line")).toBeInTheDocument();
-    expect(screen.queryByTestId("hub-hand-over")).not.toBeInTheDocument();
+  it("허브 항목: 게시한 항목과 platform 항목은 넘기기가 없고, 편집은 permissions.owner 를 따른다", async () => {
+    const platform = hubItemFixture({ id: "hub-web-search", tenant: "", name: "web-search", kind: "platform", cluster_id: "" });
+    hubState.items = [hubItemFixture(), { ...hubRemote, permissions: { ...hubRemote.permissions, owner: false } }, platform];
+    // 게시한 MCP Server 의 항목은 원본의 소유자를 따르고(409 owner_follows_source), platform 항목은 소유자가 없다(422 owner_unsupported)
+    for (const id of ["hub-calc", "hub-web-search"]) {
+      const app = render(<TestApp initialPath={`/hub/${id}?tab=access`} />);
+      await screen.findByTestId("access-form");
+      expect(screen.getByTestId("hub-owner-line")).toBeInTheDocument();
+      expect(screen.queryByTestId("hub-hand-over")).not.toBeInTheDocument();
+      app.unmount();
+    }
 
-    app.unmount();
     render(<TestApp initialPath="/hub/hub-weather?tab=access" />);
     await screen.findByTestId("access-readonly");
     // manage 가 있어도 소유자가 아니면 목록을 읽기만 한다

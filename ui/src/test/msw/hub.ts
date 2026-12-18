@@ -324,6 +324,7 @@ export const hubHandlers: HttpHandler[] = [
     if (item instanceof Response) return item;
     if (!item.permissions.owner) return apiError(403, "forbidden", "only the owner and tenant-admins can change this", { action: "owner" });
     if (["internal", "published", "agent"].includes(item.kind)) return apiError(409, "owner_follows_source", "hand over the source instead");
+    if (item.kind === "platform") return apiError(422, "owner_unsupported", "platform items have no owner");
     const { sub } = r.body as { sub: string };
     const refused = invalidOwner(sub);
     if (refused) return refused;
