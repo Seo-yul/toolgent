@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from tests.helpers.agents import template_spec
+from toolgent.auth.object_access import ObjectAccess
 from toolgent.config import Settings
 from toolgent.services.runs.person import BoundPersonCheck
 from toolgent.services.runs.service import RunService
@@ -597,6 +598,9 @@ class FakeAgent:
     # 배포 때의 Tool 핀 (P39b 14절 5부). 트리거 규칙이 읽는다
     tool_pins: dict[str, ToolPin] = field(default_factory=dict)
     tool_pins_revision: int | None = 3
+    # 소유자와 접근 기록 (P91 5.1·5.2절). 실행의 사람 확인이 읽는다
+    owner: str | None = None
+    access: ObjectAccess = field(default_factory=ObjectAccess)
 
     @property
     def is_deployed(self) -> bool:

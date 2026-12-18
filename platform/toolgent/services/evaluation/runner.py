@@ -9,11 +9,11 @@
 결과를 남기지 않는다.
 
 - **시작** (`queued`). 시작한 사람의 지금 소속과 시작할 때의 그룹으로 그 사람의 주체를 짓고(header
-  모드는 header 의 주체), 그 사람이 아직 그 테넌트의 `agent:deploy` 를 가졌는지 본다. 아니면
-  `acts_as_unavailable` 이다. 그 주체로 고른 리비전의 평가 미리 보기를 연다. 자리가 없으면 30분까지
-  `queued` 로 기다렸다가 `preview_limit` 로 끝난다. 하루 시작을 다 썼으면 `preview_start_limit`,
-  리비전이 지금 검증을 지나지 못하면 `invalid_graph`, 이름을 모르는 소스가 있으면
-  `evaluation_tools_unknown` 이다.
+  모드는 header 의 주체), 그 사람이 아직 그 테넌트의 `agent:deploy` 를 가졌고 원본 Agent 를 고칠 수
+  있는지(manage, P91 5.5절) 본다. 아니면 `acts_as_unavailable` 이다. 그 주체로 고른 리비전의
+  평가 미리 보기를 연다. 자리가 없으면 30분까지 `queued` 로 기다렸다가 `preview_limit` 로 끝난다.
+  하루 시작을 다 썼으면 `preview_start_limit`, 리비전이 지금 검증을 지나지 못하면 `invalid_graph`,
+  이름을 모르는 소스가 있으면 `evaluation_tools_unknown` 이다.
 - **준비** (`starting`). 미리 보기의 파드가 Ready 가 되면 `running` 이고 하루 상한의 자리를 남긴다.
   init 이 파드 안의 승인 기능을 모르는 이미지를 거절했으면 `runtime_image_too_old` 다(미리 보기의
   `last_error`). 미리 보기가 끝났거나 끝날 때가 지났으면 `preview_ended` 다.
@@ -54,6 +54,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from toolgent.auth.object_access import can_act
 from toolgent.auth.principal import Principal, header_principal
 from toolgent.config import Settings
 from toolgent.errors import ServiceError
@@ -335,7 +336,9 @@ class EvaluationRunner:
         if source is None or source.preview is not None:
             raise _Ended(PREVIEW_ENDED)
         starter = await self._starter(run)
-        if DEPLOY_SCOPE not in starter.scopes_in(run.tenant):
+        if DEPLOY_SCOPE not in starter.scopes_in(run.tenant) or not can_act(
+            starter, source, "manage"
+        ):
             raise _Ended(ACTS_AS_UNAVAILABLE)
         try:
             preview = await self.previews.start_evaluation(source, starter, run.revision, run.id)
