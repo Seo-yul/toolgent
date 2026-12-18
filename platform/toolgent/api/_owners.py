@@ -24,11 +24,13 @@ from toolgent.api.deps import Tenant, User
 from toolgent.api.schemas.owners import OwnershipOut
 from toolgent.auth.object_access import (
     ObjectAccessIn,
+    ObjectAction,
     Owned,
     OwnerIn,
     check_new_owner,
     may_change_owner,
     permissions,
+    require_act,
     require_owner_change,
     validate_record,
 )
@@ -281,6 +283,30 @@ async def _follow_source(
     hub: HubService = request.app.state.hub_service
     await hub.follow_source_owner(await published(request, fresh), fresh.owner)
     return fresh
+
+
+# `judged` 가 만든 의존에 다는 표시. 라우트 목록 시험이 쓰는 라우트마다 이것을 찾는다 (5.2절)
+JUDGED_MARK = "__object_judgment__"
+
+
+def judged(spec: OwnedKind, action: ObjectAction) -> params.Depends:
+    """라우트의 객체에 action 을 할 수 있는지 판정하는 의존 (5.2절, 5.5절, 5.6절).
+
+    경로 인자(`spec.id_param`)의 객체를 요청 테넌트에서 읽고(없으면 그 라우터의 404)
+    `require_act` 한다. 안 되면 403 `forbidden` 이고 `action` 을 싣는다. 판정한 문서를 돌려주므로
+    핸들러가 `doc: Annotated[Agent, judged(AGENT, "manage")]` 로 받아 다시 읽지 않을 수 있다.
+    미리 보기 라우트는 경로의 id 가 원본 Agent 라서 원본의 `manage` 를 이것으로 판정한다."""
+
+    async def judge(request: Request, tenant: Tenant, user: User, object_id: str) -> Any:
+        doc = await spec.load(request, tenant, object_id)
+        require_act(user, doc, action)
+        return doc
+
+    judge.__name__ = f"judge_{spec.kind}_{action}"
+    # 경로 인자를 라우터의 이름으로 받는다 (`mount_owner_routes` 와 같은 까닭)
+    judge.__annotations__["object_id"] = Annotated[str, Path(alias=spec.id_param)]
+    setattr(judge, JUDGED_MARK, (spec.kind, action))
+    return Depends(judge)
 
 
 def mount_owner_routes(router: APIRouter, spec: OwnedKind) -> None:
