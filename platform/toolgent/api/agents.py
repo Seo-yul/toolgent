@@ -65,6 +65,7 @@ from toolgent.api._owners import (
     HubOwnersDep,
     OwnedKind,
     Owners,
+    judged,
     mount_owner_routes,
     owners_for,
 )
@@ -107,6 +108,7 @@ from toolgent.api.schemas.mcp_servers import (
 from toolgent.api.schemas.references import ReferencesResponse
 from toolgent.api.schemas.skills import SkillBundleOut
 from toolgent.auth.hub_access import Access
+from toolgent.auth.object_access import can_act
 from toolgent.auth.principal import Principal
 from toolgent.errors import detail_of
 from toolgent.k8s.preflight import preflight_warnings
@@ -222,6 +224,10 @@ OWNED = OwnedKind(
     published=lambda request, doc: _published_items(request, doc),
 )
 AgentOwners = owners_for(KIND)
+# 턴 라우트(채팅, 다시 생성, 결정)는 이 Agent 와 대화할 수 있는 사람만 부른다 (P91 5.5절).
+# 남의 대기 호출을 결정하는 승인자는 그 위에 `is_approver` 다
+USE = judged(OWNED, "use")
+Usable = Annotated[Agent, USE]
 
 
 class AgentGraphBody(BaseModel):
@@ -386,14 +392,16 @@ async def validate_agent_graph(
 
 
 @router.get("/summary", response_model=list[AgentSummary], dependencies=[READ])
-async def list_agent_summaries(tenant: Tenant, store: Agents) -> list[dict[str, Any]]:
+async def list_agent_summaries(tenant: Tenant, user: User, store: Agents) -> list[dict[str, Any]]:
     """상태 왕복 없는 가벼운 목록 (D35 F2). 홈 챗의 에이전트 고르개가 첫 요청으로 쓴다. 배포된
-    것만 든다(draft 는 부를 수 없다).
+    것만 든다(draft 는 부를 수 없다). 부른 사람이 대화할 수 있는(use) Agent 만 든다 (P91
+    5.5절).
 
     경로가 `/{agent_id}` 보다 먼저 선언돼야 `summary` 가 문서 id 로 읽히지 않는다."""
     return [
         {"id": a.id, "name": a.name, "display_name": a.display_name, "phase": a.last_phase}
         for a in await store.list(tenant)
+        if can_act(user, a, "use")
     ]
 
 
@@ -838,14 +846,12 @@ async def agent_drift_action(
 
 @router.post("/{agent_id}/chat", responses=SSE_RESPONSES, dependencies=[CHAT])
 async def chat(
-    tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     service: Service,
     uploads: Uploads,
     turns: Turns,
     choices: Choices,
-    agent_id: str,
     body: AgentChatBody,
 ) -> StreamingResponse:
     """런타임 `/chat` 으로 SSE 프록시. `{session_id?, message, ephemeral?, attachments?}` 에
@@ -854,8 +860,8 @@ async def chat(
     사람의 턴 위임을 열어 싣는다(P53, `services/turn_person.py`). 실어야 할 토큰을 만들지 못하면
     런타임을 부르지 않고 503 turn_tokens_unavailable 이다. 그 사람이 세션 소유자로 턴을 열면 그가
     기억한 승인 선택을 싣는다(P43 5절). 잠든 Agent 는 위임과 업로드 전에 깨우고 503
-    agent_waking 이다(P44 8절)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    agent_waking 이다(P44 8절). 그 Agent 와 대화할 수 없는 사람은 403 `forbidden`(`action:
+    use`)이다(P91 5.5절)."""
     return await chat_with(doc, user, service, uploads, turns, choices, body)
 
 
@@ -1141,19 +1147,20 @@ async def pending_of(
 async def post_agent_decisions(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     service: Service,
     turns: Turns,
     choices: Choices,
     readers: Readers,
     run_service: EnabledRuns,
-    agent_id: str,
     session_id: str,
     body: AgentDecisionsBody,
 ) -> StreamingResponse:
     """보류 세션을 재개한다 (`/chat` 과 같은 SSE). 소유자 또는 agent:approve 가 결정하고 결정자의
     sub 가 런타임 이벤트에 남는다. 승인자가 입력 없이 결정하면 소유자의, 그 밖에는 결정자 자신의 턴
-    위임을 연다(P53 5.3절).
+    위임을 연다(P53 5.3절). 결정하는 사람은 그 Agent 와 대화할 수 있어야 하고(use), 승인자가
+    소유자의 이름으로 재개하는데 소유자가 그 Agent 와 대화할 수 없으면 403 `forbidden` 이다(P91
+    5.5절).
 
     대기 요청을 먼저 읽어 결정자를 가른다(P90 5.5절). 대기 요청의 `user_sub` 인 사람만 통째의
     스트림을 받고, 나머지 결정자는 `interrupt`·`done`·`error` 만 남긴 줄인 스트림을 받는다. 대화를
@@ -1170,7 +1177,6 @@ async def post_agent_decisions(
     받을 수 없으면 아무것도 보내기 전에 422 remember_refused 이고, 런타임이 결정을 받은 뒤에 적는다.
     재개가 세션 소유자의 이름으로 돌면 그가 기억한 선택을 싣고, 실행 세션에는 거부만 싣는다.
     잠든 Agent 는 실행을 옮기거나 위임을 열기 전에 깨우고 503 agent_waking 이다(P44 8절)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     return await decide_with(
         doc, tenant, user, service, turns, choices, readers, run_service, session_id, body
     )
