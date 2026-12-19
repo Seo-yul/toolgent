@@ -18,6 +18,7 @@ from typing import Any, ClassVar, Literal
 from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
+from toolgent.auth.object_access import OWNED_FIELDS, OwnedRecord
 from toolgent.store.auth_reapply import stale_mark_expr
 from toolgent.store.base import (
     Document,
@@ -37,6 +38,17 @@ DeployEnd = Literal["deployed", "failed"]
 # 배포 쪽 칸만 읽는 질의가 빼는 큰 칸. 리비전 이력과 저장된 overrides 다. 이 칸이 빠진 문서는
 # `current` 를 읽지 못한다
 DEPLOYED_ONLY: dict[str, int] = {"revisions": 0, "overrides": 0}
+
+
+class SourceRecord(OwnedRecord):
+    """게시한 허브 항목의 원본을 판정할 때 읽는 면 (P91 5.1절, 5.2절). 테넌트, 소유자, 접근
+    기록이라 `object_access.can_act` 가 그대로 판정한다."""
+
+    tenant: str
+
+
+# `records_of` 가 읽는 칸
+SOURCE_PROJECTION: dict[str, int] = {"tenant": 1, **dict.fromkeys(OWNED_FIELDS, 1)}
 
 
 def _expected(
@@ -217,13 +229,13 @@ class MongoInstanceStore[D: Document]:
         cursor = self.coll.find(self._scoped({"_id": {"$in": list(ids)}}))
         return {d["_id"]: self.model.from_doc(d) for d in await cursor.to_list()}
 
-    async def owners_of(self, ids: Collection[str]) -> dict[str, str | None]:
-        """id → 소유자. 게시한 허브 항목이 원본의 소유자를 읽는다 (P91 5.1절). 소유자 칸 하나만
-        읽는다. 없는 id 는 결과에 없다."""
+    async def records_of(self, ids: Collection[str]) -> dict[str, SourceRecord]:
+        """id → 테넌트, 소유자, 접근 기록. 게시한 허브 항목이 원본의 소유자를 읽고 원본의 manage 를
+        판정한다 (P91 5.1절, 5.2절). 그 세 칸만 읽는다. 없는 id 는 결과에 없다."""
         if not ids:
             return {}
-        cursor = self.coll.find(self._scoped({"_id": {"$in": list(ids)}}), {"owner": 1})
-        return {d["_id"]: d.get("owner") async for d in cursor}
+        cursor = self.coll.find(self._scoped({"_id": {"$in": list(ids)}}), SOURCE_PROJECTION)
+        return {d["_id"]: SourceRecord.model_validate(d) async for d in cursor}
 
     async def existing_ids(self, ids: Collection[str]) -> set[str]:
         """ids 가운데 이 보기에 있는 문서의 id. 문서를 읽지 않고 있는지만 본다."""

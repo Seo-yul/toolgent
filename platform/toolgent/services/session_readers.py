@@ -4,7 +4,7 @@
 읽는다. 허락은 두 가지다.
 
 - **공유(`share`).** 소유자가 그 세션 하나를 Agent 를 만드는 사람들에게 연다. `SHARE_LIFETIME` 동안
-  이고 다시 열면 그때부터 다시 센다. 열려 있는 동안 그 테넌트의 `agent:approve` 가 읽는다.
+  이고 다시 열면 그때부터 다시 센다. 열려 있는 동안 승인자(`is_approver`)가 읽는다.
 - **열람(`inspect`).** `agent:inspect` 를 가진 사람이 사유를 적고 자기에게만 `INSPECT_LIFETIME` 동안
   연다. scope 는 읽을 때마다 다시 보므로 역할을 잃으면 남은 시간도 잃는다.
 
@@ -18,6 +18,11 @@
 소유자에게는 열린 공유(끝과 읽은 사람)와 열람 기록(연 사람, 때, 사유)을 함께 준다. 세션이나
 Agent 를 지우면 그 허락도 지운다. 외부 주소에서 지운 세션처럼 플랫폼을 거치지 않은 지우기는
 런타임의 `session_deleted` 이벤트로 안다(`apply_runtime_events`).
+
+**승인자** (P91 5.5절)는 그 테넌트의 `agent:approve` 를 가지고 그 Agent 를 고칠 수 있는(manage)
+사람이다. 남의 대기 호출을 결정하거나 취소하고 공유된 대화를 읽는다. 편집 목록이 비면 manage 는
+developer 이상이라 승인자는 지금처럼 `agent:approve` 를 가진 사람이다(D122). 열람은 `agent:inspect`
+그대로다.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
+from toolgent.auth.object_access import Owned, can_act
 from toolgent.auth.principal import Principal
 from toolgent.services.telemetry.normalize import deleted_sessions
 from toolgent.store.agent_session_access import (
@@ -50,6 +56,12 @@ BY_SHARE: SessionAccess = "shared"
 BY_INSPECTION: SessionAccess = "inspect"
 NO_ACCESS: SessionAccess = "none"
 GRANTED: frozenset[SessionAccess] = frozenset({BY_SHARE, BY_INSPECTION})
+
+
+def is_approver(user: Principal, agent: Owned) -> bool:
+    """user 가 agent 의 승인자인가 (P91 5.5절). 그 테넌트의 `agent:approve` 와 그 Agent 의 manage
+    다."""
+    return APPROVE_SCOPE in user.scopes_in(agent.tenant) and can_act(user, agent, "manage")
 
 
 @dataclass(frozen=True)
@@ -147,7 +159,7 @@ class SessionReaders:
         """부른 사람이 그 세션에서 갖는 자격이다. owner_sub 는 런타임이 댄 소유자다."""
         now = self.now()
         grants = await self.store.for_sessions(agent.tenant, agent.id, [session_id])
-        standing = _standing(grants, owner_sub, user, agent.tenant, now)
+        standing = _standing(grants, owner_sub, user, agent, now)
         if standing.access != OWN:
             return standing
         mine = [g for g in grants if g.owner_sub == owner_sub]
@@ -165,7 +177,7 @@ class SessionReaders:
         grants = await self.store.for_sessions(agent.tenant, agent.id, [session_id])
         now = self.now()
         for owner_sub in dict.fromkeys(g.owner_sub for g in grants):
-            standing = _standing(grants, owner_sub, user, agent.tenant, now)
+            standing = _standing(grants, owner_sub, user, agent, now)
             if standing.by_grant:
                 return standing
         return SessionStanding(NO_ACCESS)
@@ -191,7 +203,7 @@ class SessionReaders:
             by_session.setdefault(grant.session_id, []).append(grant)
         now = self.now()
         return {
-            (sid, owner): _standing(by_session.get(sid, ()), owner, user, agent.tenant, now)
+            (sid, owner): _standing(by_session.get(sid, ()), owner, user, agent, now)
             for sid, owner in pairs
         }
 
@@ -216,20 +228,19 @@ def _standing(
     grants: Collection[SessionGrant],
     owner_sub: str | None,
     user: Principal,
-    tenant: str,
+    agent: Owned,
     now: datetime,
 ) -> SessionStanding:
-    """소유자, 열린 허락, 부른 사람의 scope 로 자격을 정한다. 허락으로 읽으면 그 허락의 끝을
-    싣는다. 공유가 열람보다 먼저다."""
+    """소유자, 열린 허락, 부른 사람의 자격으로 정한다. 공유는 승인자가, 열람은 `agent:inspect` 가
+    읽는다. 허락으로 읽으면 그 허락의 끝을 싣는다. 공유가 열람보다 먼저다."""
     if owner_sub is None:
         return SessionStanding(NO_ACCESS)
     if owner_sub == user.sub:
         return SessionStanding(OWN)
-    scopes = user.scopes_in(tenant)
     live = [g for g in grants if g.owner_sub == owner_sub and g.is_open(now)]
-    if APPROVE_SCOPE in scopes and (share := next((g for g in live if g.kind == SHARE), None)):
+    if is_approver(user, agent) and (share := next((g for g in live if g.kind == SHARE), None)):
         return SessionStanding(BY_SHARE, until=share.expires_at)
     mine = [g.expires_at for g in live if g.kind == INSPECT and g.reader_sub == user.sub]
-    if INSPECT_SCOPE in scopes and mine:
+    if INSPECT_SCOPE in user.scopes_in(agent.tenant) and mine:
         return SessionStanding(BY_INSPECTION, until=max(mine))
     return SessionStanding(NO_ACCESS)

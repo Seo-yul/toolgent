@@ -7,6 +7,7 @@
  *    카드 탐지). 끌기 시작하면 그 종류로 붙을 수 있는 노드만 밝아지고 나머지는 흐려진다.
  *  - 팔레트에서 끌어다 놓으면 onDropNode(type, 위치) 를 부른다. 위치는 흐름 좌표다.
  *  - Delete/Backspace 는 ReactFlow 가 선택된 노드·간선을 지운다.
+ *  - readOnly 면 옮기기·잇기·지우기·놓기를 받지 않고 고르기만 한다. 고른 노드는 인스펙터가 읽기 전용으로 보인다 (P91 5.5절).
  *  - fitViewKey 가 바뀌면 화면을 다시 맞춘다 (자동 배치·불러오기 뒤). 맞추는 줌에는 바닥이 있어(FIT_VIEW)
  *    큰 그래프는 다 들어오지 않는다.
  */
@@ -56,11 +57,13 @@ export interface AgentCanvasProps {
   focusKeepZoom?: boolean;
   /** 어시스턴트의 제안을 불러왔으면 노드마다의 표시(더함·바꿈). P48 6.5절. */
   proposalMarks?: ReadonlyMap<string, ProposalMark>;
+  /** 읽기 전용. 그 Agent 의 편집 목록에 없는 사람의 캔버스다(P91 5.5절). */
+  readOnly?: boolean;
   className?: string;
 }
 
 function CanvasInner(props: AgentCanvasProps) {
-  const { state, onChange, issues, lookup = EMPTY_LOOKUP, colorMode, onDropNode, onSelectionChange, fitViewKey, focusNodeId, focusKey, focusKeepZoom, className, proposalMarks = NO_MARKS } = props;
+  const { state, onChange, issues, lookup = EMPTY_LOOKUP, colorMode, onDropNode, onSelectionChange, fitViewKey, focusNodeId, focusKey, focusKeepZoom, className, proposalMarks = NO_MARKS, readOnly = false } = props;
   const rf = useReactFlow();
   const latest = useRef(state);
   latest.current = state;
@@ -179,7 +182,7 @@ function CanvasInner(props: AgentCanvasProps) {
 
   return (
     <CanvasContext.Provider value={ctxValue}>
-      <div className={cn("relative h-full w-full", className)} data-testid="agent-canvas" onDragOver={onDragOver} onDrop={onDrop}>
+      <div className={cn("relative h-full w-full", className)} data-testid="agent-canvas" data-readonly={readOnly ? "true" : undefined} onDragOver={onDragOver} onDrop={onDrop}>
         <ReactFlow<CanvasNode, CanvasEdge>
           nodes={state.nodes}
           edges={state.edges}
@@ -194,7 +197,7 @@ function CanvasInner(props: AgentCanvasProps) {
           connectionRadius={48}
           onSelectionChange={handleSelection}
           colorMode={colorMode}
-          deleteKeyCode={["Delete", "Backspace"]}
+          deleteKeyCode={readOnly ? null : ["Delete", "Backspace"]}
           multiSelectionKeyCode={["Meta", "Control"]}
           fitView
           fitViewOptions={FIT_VIEW}
@@ -202,7 +205,8 @@ function CanvasInner(props: AgentCanvasProps) {
           maxZoom={2}
           proOptions={{ hideAttribution: true }}
           defaultEdgeOptions={{ type: "kind" }}
-          nodesConnectable
+          nodesConnectable={!readOnly}
+          nodesDraggable={!readOnly}
           elevateEdgesOnSelect
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--ui-canvas-dot)" />

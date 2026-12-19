@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tan
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { getHubItem, getHubManifest, getHubTools, refreshHubTools, setHubAccess } from "@/api/resources";
+import { getHubItem, getHubManifest, getHubTools, refreshHubTools, setHubAccess, setHubOwner } from "@/api/resources";
 import type { HubAccess, HubItem, HubTool, HubTools } from "@/api/types";
 import { AccessPolicyCard } from "@/components/AccessPolicyCard";
 import { ClusterLink } from "@/components/ClusterLink";
@@ -24,7 +24,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Alert, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { queryGate } from "@/components/QueryGate";
 import { type Messages, useT } from "@/i18n";
-import { derivedHubSource, hubKindLabel, hubPollInterval, hubToolNames, isAgentHubItem, isDerivedHubItem, isPlatformHubItem } from "@/lib/hub";
+import { derivedHubSource, hubKindLabel, hubPollInterval, hubToolNames, isAgentHubItem, isDerivedHubItem, isExternalHubItem, isPlatformHubItem } from "@/lib/hub";
 import { TabBar } from "@/components/ui/tabs";
 import { useTabParam } from "@/lib/tabs";
 import { useAuthState } from "@/lib/auth";
@@ -342,6 +342,9 @@ export function HubDetailPage() {
           item={item}
           testId="hub"
           save={(access) => setHubAccess(item.id, access)}
+          // 게시한 MCP Server·Gateway·Agent 의 항목은 원본의 소유자를 따르고(409 owner_follows_source), 테넌트 없는 platform 항목은
+          // 소유자가 없다(422 owner_unsupported). 외부에서 등록한 항목만 넘긴다 (P91 5.1절)
+          handOver={isExternalHubItem(item.kind) ? (sub) => setHubOwner(item.id, sub) : undefined}
           onSaved={async (updated) => {
             queryClient.setQueryData(hubItemKey(tenant, item.id), updated);
             await queryClient.invalidateQueries({ queryKey: hubItemsKey(tenant) });

@@ -1,9 +1,10 @@
 """Agent 미리 보기 라우트 (P44b 6절, D107).
 
-모든 라우트는 원본 Agent 아래에 있고 요청마다 그 테넌트의 `agent:deploy` 를 본다. oidc 모드에서
-IdP 가 scope 를 거둬도 훅이 없으므로 이 검사가 막는다. 원본은 `get_agent_or_404` 로 찾으므로 미리
-보기의 id 로는 원본 자리에 올 수 없다. 미리 보기는 원본과 호출자의 `sub` 로 찾으므로 시작한 사람만
-자기 미리 보기를 쓴다. 다른 사람에게는 404 `preview_not_found` 다.
+모든 라우트는 원본 Agent 아래에 있고 요청마다 그 테넌트의 `agent:deploy` 와 원본의 `manage` 를
+본다 (P91 5.5절). 원본의 편집 목록에서 빠진 사람은 다음 요청부터 미리 보기를 쓰지 못한다. oidc
+모드에서 IdP 가 scope 를 거둬도 훅이 없으므로 이 검사가 막는다. 원본은 판정이 Agent 저장소에서
+찾으므로 미리 보기의 id 로는 원본 자리에 올 수 없다. 미리 보기는 원본과 호출자의 `sub` 로
+찾으므로 시작한 사람만 자기 미리 보기를 쓴다. 다른 사람에게는 404 `preview_not_found` 다.
 
 - `POST /preview` 는 시작하거나 저장한 최신 리비전으로 옮기고 202 다. `GET /preview` 는 그 상태다.
   없으면 404 이고 하루 안에 끝났으면 `ended` 가 까닭이다(`idle`, `max_age`, `ended_by_other`,
@@ -13,8 +14,8 @@ IdP 가 scope 를 거둬도 훅이 없으므로 이 검사가 막는다. 원본�
   `daily_budget_exceeded`). 세션 목록, 답변 피드백, 기억은 없다. 서랍이 새 세션을 열고 기억을
   남기지 않기 때문이다. 미리 보기에는 실행이 없다.
 - `GET /previews` 는 그 Agent 에 열린 미리 보기 모두이고 `DELETE /previews/{preview_id}` 는 그
-  가운데 하나를 끝낸다. 미리 보기는 원본으로서 쓰기 Tool 을 부르므로 `agent:deploy` 를 가진 누구나
-  보고 끝낼 수 있다.
+  가운데 하나를 끝낸다. 미리 보기는 원본으로서 쓰기 Tool 을 부르므로 `agent:deploy` 를 가지고
+  원본을 편집할 수 있는 사람이면 누구나 보고 끝낼 수 있다.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from fastapi import APIRouter, Depends, File, Path, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from starlette.responses import Response
 
-from toolgent.api._agent_proxy import get_agent_or_404, is_approver, owned_session
+from toolgent.api._agent_proxy import is_approver, owned_session
 from toolgent.api.agent_chat import (
     KNOWLEDGE_READ,
     SESSION_FILE_RESPONSES,
@@ -42,9 +43,10 @@ from toolgent.api.agent_chat import (
 from toolgent.api.agent_evaluation import Runs
 from toolgent.api.agents import (
     DEPLOY,
+    MANAGE,
     SSE_RESPONSES,
-    Agents,
     Choices,
+    Managed,
     Readers,
     Service,
     Turns,
@@ -70,10 +72,11 @@ from toolgent.api.schemas.agents import (
 from toolgent.api.schemas.chat_uploads import AgentUploadOut
 from toolgent.auth.principal import Principal
 from toolgent.services.agent_preview import AgentPreviews
-from toolgent.store.agents import Agent, MongoAgentStore
+from toolgent.store.agents import Agent
 
+# 경로의 `agent_id` 는 원본이다. 미리 보기 라우트는 모두 원본의 manage 를 판정한다 (P91 5.5절)
 router = APIRouter(
-    responses=ERROR_RESPONSES, prefix="/agents", tags=["agents"], dependencies=[DEPLOY]
+    responses=ERROR_RESPONSES, prefix="/agents", tags=["agents"], dependencies=[DEPLOY, MANAGE]
 )
 
 PREVIEW_PATH = "/{agent_id}/preview"
@@ -108,11 +111,8 @@ def get_previews(request: Request) -> AgentPreviews:
 Previews = Annotated[AgentPreviews, Depends(get_previews)]
 
 
-async def _mine(
-    store: MongoAgentStore, previews: AgentPreviews, tenant: str, user: Principal, agent_id: str
-) -> Agent:
-    """원본과 호출자로 찾은 미리 보기. 없으면 404 `preview_not_found` 다."""
-    source = await get_agent_or_404(store, tenant, agent_id)
+async def _mine(previews: AgentPreviews, source: Agent, user: Principal) -> Agent:
+    """판정한 원본과 호출자로 찾은 미리 보기. 없으면 404 `preview_not_found` 다."""
     return await previews.require_mine(source, user.sub)
 
 
@@ -125,31 +125,24 @@ async def _mine(
     response_model=AgentPreviewOut,
     responses=START_RESPONSES,
 )
-async def start_agent_preview(
-    tenant: Tenant, user: User, store: Agents, previews: Previews, agent_id: str
-) -> dict[str, Any]:
+async def start_agent_preview(user: User, source: Managed, previews: Previews) -> dict[str, Any]:
     """저장한 최신 리비전으로 내 미리 보기를 시작하거나, 이미 있으면 그 리비전으로 옮긴다. 옮기면
     파드가 굴러가 지금 대화가 사라지고 끝은 그대로다. 파드가 뜨기를 기다리지 않고 202 다.
     `memory` 없이 파드 하나에 상태를 두고 원본처럼 실제 Tool 을 부른다."""
-    source = await get_agent_or_404(store, tenant, agent_id)
     return await previews.view(await previews.start(source, user))
 
 
 @router.get(PREVIEW_PATH, response_model=AgentPreviewOut)
-async def get_agent_preview(
-    tenant: Tenant, user: User, store: Agents, previews: Previews, agent_id: str
-) -> dict[str, Any]:
+async def get_agent_preview(user: User, source: Managed, previews: Previews) -> dict[str, Any]:
     """내 미리 보기. 없으면 404 `preview_not_found` 이고, 하루 안에 끝났으면 `ended`(까닭, 때,
     끝낸 사람)를 싣는다."""
-    return await previews.view(await _mine(store, previews, tenant, user, agent_id))
+    return await previews.view(await _mine(previews, source, user))
 
 
 @router.delete(PREVIEW_PATH, response_model=AgentPreviewEndOut)
-async def end_agent_preview(
-    tenant: Tenant, user: User, store: Agents, previews: Previews, agent_id: str
-) -> dict[str, Any]:
+async def end_agent_preview(user: User, source: Managed, previews: Previews) -> dict[str, Any]:
     """내 미리 보기를 끝낸다. 턴을 멈추고 토큰을 회수하며 파드와 대화를 지운다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return {"id": doc.id, "ended": await previews.end(doc, "ended", by=user.sub)}
 
 
@@ -157,29 +150,19 @@ async def end_agent_preview(
 
 
 @router.get(PREVIEWS_PATH, response_model=AgentPreviewsOut)
-async def list_agent_previews(
-    tenant: Tenant, store: Agents, previews: Previews, agent_id: str
-) -> dict[str, Any]:
+async def list_agent_previews(source: Managed, previews: Previews) -> dict[str, Any]:
     """그 Agent 에 열린 미리 보기 모두. 시작한 사람, 리비전, 시작, 끝, 마지막 활동이고 평가 실행이
     띄운 것은 그 실행(`run`)도 싣는다."""
-    source = await get_agent_or_404(store, tenant, agent_id)
     return {"previews": [await previews.view(p) for p in await previews.of_source(source)]}
 
 
 @router.delete(f"{PREVIEWS_PATH}/{{preview_id}}", response_model=AgentPreviewEndOut)
 async def end_any_agent_preview(
-    tenant: Tenant,
-    user: User,
-    store: Agents,
-    previews: Previews,
-    runs: Runs,
-    agent_id: str,
-    preview_id: str,
+    user: User, source: Managed, previews: Previews, runs: Runs, preview_id: str
 ) -> dict[str, Any]:
     """그 Agent 의 미리 보기 하나를 끝낸다. 다른 사람의 것이면 그 사람의 서랍이 다른 사람이
     끝냈다고 말한다(`ended_by_other`). 평가 미리 보기면 그 실행을 취소한다. 없으면 404
     `preview_not_found` 다."""
-    source = await get_agent_or_404(store, tenant, agent_id)
     found = await previews.require_of_source(source, preview_id)
     assert found.preview is not None
     # 평가 미리 보기를 끝내면 그 실행을 취소한다 (P45 9절)
@@ -195,17 +178,16 @@ async def end_any_agent_preview(
 async def chat_with_agent_preview(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
     uploads: Uploads,
     turns: Turns,
     choices: Choices,
-    agent_id: str,
     body: AgentChatBody,
 ) -> StreamingResponse:
     """내 미리 보기와의 채팅. `POST /{agent_id}/chat` 과 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     await previews.check_budget(doc)
     return await chat_with(doc, user, service, uploads, turns, choices, body)
 
@@ -220,15 +202,14 @@ async def upload_to_agent_preview(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
     uploads: Uploads,
-    agent_id: str,
     file: Annotated[UploadFile, File()],
 ) -> AgentUploadOut:
     """내 미리 보기와의 채팅에 붙일 파일 하나. `POST /{agent_id}/uploads` 와 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return await upload_to(request, doc, tenant, user, service, uploads, file)
 
 
@@ -241,14 +222,13 @@ async def delete_agent_preview_upload(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     uploads: Uploads,
-    agent_id: str,
     upload_id: str,
 ) -> Response:
     """보내지 않은 업로드를 지운다. `DELETE /{agent_id}/uploads/{upload_id}` 와 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return await remove_upload(request, doc, tenant, user, uploads, upload_id)
 
 
@@ -256,17 +236,16 @@ async def delete_agent_preview_upload(
 async def get_agent_preview_session(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
-    agent_id: str,
     session_id: str,
     view: Literal["progress"] | None = None,
 ) -> dict[str, Any]:
     """미리 보기의 세션 상세. `GET /{agent_id}/sessions/{session_id}` 와 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return await owned_session(
-        service, doc, session_id, user, approver=is_approver(user, tenant), view=view
+        service, doc, session_id, user, approver=is_approver(user, doc), view=view
     )
 
 
@@ -275,15 +254,14 @@ async def get_agent_preview_pending(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
     choices: Choices,
-    agent_id: str,
     session_id: str,
 ) -> dict[str, Any]:
     """미리 보기 세션의 보류 승인 요청. `GET /{agent_id}/sessions/{session_id}/pending` 과 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return await pending_of(request, doc, tenant, user, service, choices, session_id)
 
 
@@ -291,19 +269,18 @@ async def get_agent_preview_pending(
 async def decide_in_agent_preview(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
     turns: Turns,
     choices: Choices,
     readers: Readers,
-    agent_id: str,
     session_id: str,
     body: AgentDecisionsBody,
 ) -> StreamingResponse:
     """미리 보기의 보류 세션을 재개한다. `POST /{agent_id}/sessions/{session_id}/decisions` 와
     같고 실행은 없다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     await previews.check_budget(doc)
     return await decide_with(
         doc, tenant, user, service, turns, choices, readers, None, session_id, body
@@ -318,15 +295,14 @@ async def decide_in_agent_preview(
 async def cancel_agent_preview_turn(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
-    agent_id: str,
     session_id: str,
     body: AgentCancelBody | None = None,
 ) -> dict[str, Any]:
     """미리 보기의 진행 중 턴을 멈춘다. `POST /{agent_id}/sessions/{session_id}/cancel` 과 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return await cancel_with(doc, tenant, user, service, session_id, body)
 
 
@@ -334,18 +310,17 @@ async def cancel_agent_preview_turn(
 async def regenerate_in_agent_preview(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
     turns: Turns,
     choices: Choices,
-    agent_id: str,
     session_id: str,
     body: AgentRegenerateBody,
 ) -> StreamingResponse:
     """미리 보기의 마지막 답변을 다시 생성한다. `POST /{agent_id}/sessions/{session_id}/regenerate`
     와 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     await previews.check_budget(doc)
     return await regenerate_with(doc, user, service, turns, choices, session_id, body)
 
@@ -355,15 +330,14 @@ async def list_agent_preview_session_files(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
     readers: Readers,
-    agent_id: str,
     session_id: str,
 ) -> dict[str, Any]:
     """미리 보기 세션의 파일 목록. `GET /{agent_id}/sessions/{session_id}/files` 와 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return await session_files_of(request, doc, user, service, readers, session_id)
 
 
@@ -376,16 +350,15 @@ async def download_agent_preview_session_file(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
     readers: Readers,
-    agent_id: str,
     session_id: str,
     path: str,
 ) -> Response:
     """미리 보기 세션의 파일 하나. `GET /{agent_id}/sessions/{session_id}/files/{path}` 와 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return await session_file_of(request, doc, user, service, readers, session_id, path)
 
 
@@ -399,16 +372,15 @@ async def download_agent_preview_citation_source(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    source: Managed,
     previews: Previews,
     service: Service,
     readers: Readers,
     sources: Sources,
-    agent_id: str,
     session_id: str,
     n: Annotated[int, Path(ge=1)],
 ) -> Response:
     """미리 보기 세션의 답이 인용한 원문.
     `GET /{agent_id}/sessions/{session_id}/citations/{n}/source` 와 같다."""
-    doc = await _mine(store, previews, tenant, user, agent_id)
+    doc = await _mine(previews, source, user)
     return await citation_source_of(request, doc, user, service, readers, sources, session_id, n)

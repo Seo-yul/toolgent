@@ -22,13 +22,16 @@ from fastapi import APIRouter, Depends, Path, Request, params
 
 from toolgent.api.deps import Tenant, User
 from toolgent.api.schemas.owners import OwnershipOut
+from toolgent.auth.hub_access import can
 from toolgent.auth.object_access import (
     ObjectAccessIn,
+    ObjectAction,
     Owned,
     OwnerIn,
     check_new_owner,
     may_change_owner,
     permissions,
+    require_act,
     require_owner_change,
     validate_record,
 )
@@ -38,6 +41,7 @@ from toolgent.services.hub import HubService
 from toolgent.services.people import PeopleDirectory
 from toolgent.store.base import read_after_miss
 from toolgent.store.hub import AGENT_KIND, OWNER_SOURCE_FIELDS, PUBLISHED_KIND, HubItem
+from toolgent.store.instances import SourceRecord
 
 
 class OwnedDoc(Owned, Protocol):
@@ -142,43 +146,75 @@ async def checked_owner(
 # -- 허브 항목의 소유자 ---------------------------------------------------------------------
 
 
-async def hub_owner_subs(
-    request: Request, tenant: str, items: Sequence[HubItem]
-) -> dict[str, str | None]:
-    """요청 테넌트 tenant 의 항목 id → 소유자 sub. 다른 테넌트의 항목은 없다. 게시한 MCP
-    Server·Gateway·Agent 의 항목은 원본의 소유자를 종류마다 한 번에 읽는다 (5.1절). 소유자를
-    넘기다 두 저장 사이에서 멈췄어도 답은 원본을 따른다. 원본이 없으면 항목에 적힌 소유자다."""
-    state = request.app.state
-    stores = {
-        "internal": state.mcp_servers,
-        PUBLISHED_KIND: state.gateways,
-        AGENT_KIND: state.agents,
-    }
-    own = [i for i in items if i.tenant == tenant]
-    wanted: dict[str, set[str]] = defaultdict(set)
-    for item in own:
-        if item.owner_source_id:
-            wanted[item.kind].add(item.owner_source_id)
-    sources = {kind: await stores[kind].owners_of(ids) for kind, ids in wanted.items()}
-    out: dict[str, str | None] = {}
-    for item in own:
-        found = sources.get(item.kind, {})
+class HubSources:
+    """요청 하나가 게시한 MCP Server·Gateway·Agent 의 항목(`OWNER_SOURCE_FIELDS`)이 가리키는
+    원본을 종류마다 한 번에 읽는다 (5.1절, 5.2절). 항목의 소유자 줄과 manage 판정이 같은 읽기를
+    쓴다. 같은 요청의 의존은 같은 사본을 받는다. 라우트가 `HubSourcesDep` 로 받는다."""
+
+    def __init__(self, request: Request):
+        state = request.app.state
+        self._stores = {
+            "internal": state.mcp_servers,
+            PUBLISHED_KIND: state.gateways,
+            AGENT_KIND: state.agents,
+        }
+        # (종류, 원본 id) → 원본. 원본이 없으면 None 이다
+        self._found: dict[tuple[str, str], SourceRecord | None] = {}
+
+    async def load(self, items: Iterable[HubItem]) -> None:
+        """items 가운데 아직 읽지 않은 원본을 종류마다 한 번에 읽는다."""
+        wanted: dict[str, set[str]] = defaultdict(set)
+        for item in items:
+            source_id = item.owner_source_id
+            if source_id and (item.kind, source_id) not in self._found:
+                wanted[item.kind].add(source_id)
+        for kind, ids in wanted.items():
+            found = await self._stores[kind].records_of(ids)
+            for source_id in ids:
+                self._found[(kind, source_id)] = found.get(source_id)
+
+    def of(self, item: HubItem) -> SourceRecord | None:
+        """`load` 로 읽은 item 의 원본. 게시한 항목이 아니거나 원본이 지워졌으면 None 이다. 읽지
+        않은 원본을 물으면 KeyError 다. 판정이 원본 없이 항목의 정책만 보고 넘어가지 않게 한다."""
         source_id = item.owner_source_id
-        out[item.id] = found[source_id] if source_id in found else item.recorded_owner
-    return out
+        return self._found[(item.kind, source_id)] if source_id else None
+
+    async def one(self, item: HubItem) -> SourceRecord | None:
+        await self.load([item])
+        return self.of(item)
+
+
+HubSourcesDep = Annotated[HubSources, Depends(HubSources)]
 
 
 class HubOwners:
-    """요청 하나가 허브 항목 응답에 소유자 줄을 붙인다. 라우트가 `HubOwnersDep` 로 받는다."""
+    """요청 하나가 허브 항목 응답에 소유자 줄을 붙인다. 라우트가 `HubOwnersDep` 로 받는다.
+    게시한 항목의 원본은 `sources` 로 읽으므로 응답의 manage 판정이 다시 읽지 않는다."""
 
-    def __init__(self, request: Request, people: People, tenant: Tenant):
-        self.request = request
+    def __init__(self, people: People, tenant: Tenant, sources: HubSourcesDep):
         self.people = people
         self.tenant = tenant
+        self.sources = sources
+
+    async def subs(self, items: Sequence[HubItem]) -> dict[str, str | None]:
+        """요청 테넌트의 항목 id → 소유자 sub. 다른 테넌트의 항목은 없다. 게시한 항목은 원본의
+        소유자다 (5.1절). 소유자를 넘기다 두 저장 사이에서 멈췄어도 답은 원본을 따른다. 원본이
+        없으면 항목에 적힌 소유자다. 원본은 다른 테넌트의 항목 것까지 읽어 둔다."""
+        await self.sources.load(items)
+        out: dict[str, str | None] = {}
+        for item in items:
+            if item.tenant != self.tenant:
+                continue
+            source = self.sources.of(item)
+            out[item.id] = source.owner if source is not None else item.recorded_owner
+        return out
+
+    async def sub(self, item: HubItem) -> str | None:
+        return (await self.subs([item])).get(item.id)
 
     async def refs(self, items: Sequence[HubItem]) -> dict[str, dict[str, Any] | None]:
         """항목 id → 소유자 줄. 소유자가 없거나 다른 테넌트의 항목이면 None 이다."""
-        subs = await hub_owner_subs(self.request, self.tenant, items)
+        subs = await self.subs(items)
         rows = [(i.tenant, subs.get(i.id)) for i in items]
         refs = await owner_refs(self.people, self.tenant, rows)
         return {i.id: ref for i, ref in zip(items, refs, strict=True)}
@@ -193,12 +229,24 @@ HubOwnersDep = Annotated[HubOwners, Depends(HubOwners)]
 def item_owner_permission(
     principal: Principal, tenant: str, item: HubItem, owner: str | None
 ) -> bool:
-    """허브 항목 응답의 `permissions.owner`. 소유자 owner 를 둔 항목에 소유자 규칙을 지나는가
-    (5.3절). 게시 항목과 테넌트 없는 항목은 소유자 라우트가 거절하므로(`owner_follows_source`)
-    거짓이다."""
-    if item.kind in OWNER_SOURCE_FIELDS or not item.tenant:
-        return False
+    """허브 항목 응답의 `permissions.owner`이자 정책 라우트(`PUT /hub/{id}/access`)의 판정 (5.3절).
+    그 항목 테넌트의 소유자 owner(hub:write 를 가진 동안)와 tenant-admin, platform-admin 이다.
+    게시한 항목의 소유자는 원본의 것이고, 그 항목을 넘기는 것은 원본의 소유자 라우트다
+    (`owner_follows_source`). 테넌트 없는 플랫폼 항목은 소유자가 없고 지금처럼 정책의 manage 를
+    지나는 platform-admin 이 고친다 (P39b 13절)."""
+    if not item.tenant:
+        return can(principal, tenant, item, "manage")
     return may_change_owner(
+        principal, tenant=tenant, obj_tenant=item.tenant, owner=owner, kind="hub_item"
+    )
+
+
+def require_item_owner(principal: Principal, tenant: str, item: HubItem, owner: str | None) -> None:
+    """`item_owner_permission` 이 아니면 소유자 규칙과 같은 403 `forbidden` 이고 `action` 은
+    `owner` 다. 플랫폼 항목에서 manage 가 없는 사람은 테넌트가 다르므로 그 규칙이 거절한다."""
+    if not item.tenant and can(principal, tenant, item, "manage"):
+        return
+    require_owner_change(
         principal, tenant=tenant, obj_tenant=item.tenant, owner=owner, kind="hub_item"
     )
 
@@ -281,6 +329,30 @@ async def _follow_source(
     hub: HubService = request.app.state.hub_service
     await hub.follow_source_owner(await published(request, fresh), fresh.owner)
     return fresh
+
+
+# `judged` 가 만든 의존에 다는 표시. 라우트 목록 시험이 쓰는 라우트마다 이것을 찾는다 (5.2절)
+JUDGED_MARK = "__object_judgment__"
+
+
+def judged(spec: OwnedKind, action: ObjectAction) -> params.Depends:
+    """라우트의 객체에 action 을 할 수 있는지 판정하는 의존 (5.2절, 5.5절, 5.6절).
+
+    경로 인자(`spec.id_param`)의 객체를 요청 테넌트에서 읽고(없으면 그 라우터의 404)
+    `require_act` 한다. 안 되면 403 `forbidden` 이고 `action` 을 싣는다. 판정한 문서를 돌려주므로
+    핸들러가 `doc: Annotated[Agent, judged(AGENT, "manage")]` 로 받아 다시 읽지 않을 수 있다.
+    미리 보기 라우트는 경로의 id 가 원본 Agent 라서 원본의 `manage` 를 이것으로 판정한다."""
+
+    async def judge(request: Request, tenant: Tenant, user: User, object_id: str) -> Any:
+        doc = await spec.load(request, tenant, object_id)
+        require_act(user, doc, action)
+        return doc
+
+    judge.__name__ = f"judge_{spec.kind}_{action}"
+    # 경로 인자를 라우터의 이름으로 받는다 (`mount_owner_routes` 와 같은 까닭)
+    judge.__annotations__["object_id"] = Annotated[str, Path(alias=spec.id_param)]
+    setattr(judge, JUDGED_MARK, (spec.kind, action))
+    return Depends(judge)
 
 
 def mount_owner_routes(router: APIRouter, spec: OwnedKind) -> None:

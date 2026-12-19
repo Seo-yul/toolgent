@@ -1,6 +1,7 @@
 /**
  * 승인함. pending 세션 목록에서 세션을 고르면 `GET /pending` 의 요청을 승인 카드로 보이고, 결정을 보내면 재개
- * 스트림을 그 자리에 이어 보인다. 결정 권한은 세션 소유자(sub 일치) 또는 agent:approve scope 다.
+ * 스트림을 그 자리에 이어 보인다. 결정 권한은 세션 소유자(sub 일치) 또는 그 Agent 의 승인자(agent:approve scope 와 그 Agent 의
+ * 편집 권한, P91 5.5절)다. 편집 권한이 없으면 서버가 다른 사람의 세션을 403 으로 거절하므로 그 줄을 묻지 않고 카드를 끈다.
  *
  * 다른 사람의 대화는 그 내용을 읽을 수 있을 때(공유나 사유를 입력한 열람, 줄의 `access`)만 사유나 고친 인자를 보낸다. 읽지
  * 못하면 카드는 승인과 거부만 세운다(P90). 대화한 사람이 아닌 사람에게 서버는 재개 스트림을 결과 상태(`interrupt`·`done`·`error`)
@@ -47,19 +48,22 @@ export function ApprovalInbox({
   instanceId,
   phase = null,
   savedPending = null,
+  manage = true,
 }: {
   instanceId: string;
   /** 상태의 phase. Sleeping·Waking 이면 런타임을 읽지 않는다 (P44 8절). */
   phase?: string | null;
   /** 잠들 때 남긴 승인 대기 수. 상태의 pending_approvals 다. */
   savedPending?: number | null;
+  /** 그 Agent 의 `permissions.manage`. 승인자는 agent:approve 와 이것을 함께 가진 사람이다. */
+  manage?: boolean;
 }) {
   const t = useT();
   const text = t.shared.approvalInbox;
   const tenant = useTenant();
   const queryClient = useQueryClient();
   const { me } = useAuthState();
-  const canApprove = hasScope(me, tenant, "agent:approve");
+  const canApprove = hasScope(me, tenant, "agent:approve") && manage;
   const [selected, setSelected] = useState<string | null>(null);
   const paused = pausesRuntimeReads(phase);
   // error 는 잡은 오류이고 문장은 그릴 때 describeChatError 로 만든다. waking 은 깨우는 동안 결정을 쥐고 기다리는 중이다

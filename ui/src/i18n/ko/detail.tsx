@@ -87,6 +87,31 @@ export const detail = {
     none: "없음",
     backend: "Backend",
   },
+  /**
+   * 여섯 종류 상세의 "소유자와 권한" 카드(OwnerAccessCard)와 소유자 줄·넘기기(OwnerLine, HandOverDialog), 편집 목록에 없는 사람의
+   * 버튼 옆 한 줄 (P91 12절). 허브 항목과 Skill 의 접근 정책 카드도 소유자 줄과 넘기기를 이것으로 그린다.
+   */
+  ownerAccessCard: {
+    title: "소유자와 권한",
+    owner: (name: string): string => `소유자: ${name}`,
+    /** 소유자나 목록의 사람이 테넌트를 나갔을 때. */
+    left: (name: string): string => `${name} (테넌트에서 나감)`,
+    handOver: "소유자 넘기기",
+    handOverBody: "이 리소스를 받을 멤버를 선택합니다. developer 이상의 역할이어야 합니다.",
+    handOverSubmit: "넘기기",
+    lists: { manage: "편집할 수 있는 사람", use: "대화할 수 있는 사람" },
+    people: "사람",
+    peoplePlaceholder: "이름으로 검색",
+    hint: "비워 두면 지금처럼 역할에 따릅니다. 소유자와 tenant-admin 은 언제나 포함됩니다.",
+    agentHint: "편집할 수 있는 사람은 대화도 할 수 있습니다.",
+    gatewayHint: "이 Gateway 를 호출할 수 있는 사람은 아직 정할 수 없습니다. 지금은 테넌트의 모든 멤버와 Agent 가 호출할 수 있습니다.",
+    ownerOnly: "소유자와 tenant-admin 만 바꿀 수 있습니다.",
+    /** 편집 목록에 없는 사람에게 버튼이 꺼진 까닭. 소유자가 없으면 owner 는 null 이고 소유자 부분을 뺀다. */
+    manageLocked: (owner: string | null): string =>
+      owner === null ? "이 리소스의 편집할 수 있는 사람에 들어 있지 않습니다." : `이 리소스의 편집할 수 있는 사람에 들어 있지 않습니다. 소유자: ${owner}`,
+    /** 외부에 노출한 Agent 의 대화 목록에 누군가를 넣었을 때. 외부 주소는 노출의 허용 그룹을 따른다(D27). */
+    exposureIgnoresUse: "외부 주소는 대화할 수 있는 사람 목록이 아니라 외부 노출의 허용 그룹을 따릅니다.",
+  },
   /** CR phase 의 점과 배지(PhaseBadge). 낭독기만 읽는 상태 문장이다. */
   phaseBadge: {
     unknown: "알 수 없음",

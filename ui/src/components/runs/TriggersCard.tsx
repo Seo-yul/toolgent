@@ -33,7 +33,7 @@ export function triggerUrl(trigger: Pick<RunTrigger, "path">): string {
   return `${window.location.origin}${trigger.path}`;
 }
 
-export function TriggersCard({ agentId, canWrite, live }: RunsCardProps) {
+export function TriggersCard({ agentId, canWrite, live, locked }: RunsCardProps) {
   const t = useT();
   const text = t.runs.triggers;
   const tenant = useTenant();
@@ -56,7 +56,7 @@ export function TriggersCard({ agentId, canWrite, live }: RunsCardProps) {
       <CardHeader>
         <CardTitle>{text.title}</CardTitle>
         {canWrite && live ? (
-          <Button size="sm" className="ml-auto" data-testid="trigger-add" onClick={() => setEditing("new")}>
+          <Button size="sm" className="ml-auto" data-testid="trigger-add" disabled={locked != null} title={locked ?? undefined} onClick={() => setEditing("new")}>
             {text.add}
           </Button>
         ) : null}
@@ -110,21 +110,21 @@ export function TriggersCard({ agentId, canWrite, live }: RunsCardProps) {
                   <TD className="text-right whitespace-nowrap">
                     <span className="inline-flex gap-1">
                       {live ? (
-                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-rotate`} disabled={busy} onClick={() => rotate.mutate(tr.id)}>
+                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-rotate`} disabled={busy || locked != null} title={locked ?? undefined} onClick={() => rotate.mutate(tr.id)}>
                           {text.rotate}
                         </Button>
                       ) : null}
                       {!tr.paused || live ? (
-                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-toggle`} disabled={busy} onClick={() => pause.mutate({ id: tr.id, paused: !tr.paused })}>
+                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-toggle`} disabled={busy || locked != null} title={locked ?? undefined} onClick={() => pause.mutate({ id: tr.id, paused: !tr.paused })}>
                           {tr.paused ? t.runs.resume : t.runs.pause}
                         </Button>
                       ) : null}
                       {live ? (
-                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-edit`} onClick={() => setEditing(tr)}>
+                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-edit`} disabled={locked != null} title={locked ?? undefined} onClick={() => setEditing(tr)}>
                           {t.runs.edit}
                         </Button>
                       ) : null}
-                      <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-delete`} onClick={() => remove.ask(tr)}>
+                      <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-delete`} disabled={locked != null} title={locked ?? undefined} onClick={() => remove.ask(tr)}>
                         {t.common.delete}
                       </Button>
                     </span>

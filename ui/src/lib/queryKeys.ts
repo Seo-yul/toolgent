@@ -235,6 +235,13 @@ export function referencesKey(tenant: string, segment: string, id: string): read
   return [segment, tenant, id, "references"];
 }
 
+/**
+ * GET /tenants/{tenant}/people (P91 5.4절). 소유자와 권한 카드, 허브 항목과 Skill 의 소유자 넘기기가 같은 디렉터리를 본다.
+ */
+export function tenantPeopleKey(tenant: string): readonly unknown[] {
+  return ["tenant-people", tenant];
+}
+
 /** 사용량 보고(P37)와 다시 계산의 진행. 가격표의 다시 계산이 끝나면 이 앞머리 전체를 무효화한다. */
 export const USAGE_KEY = ["usage"] as const;
 

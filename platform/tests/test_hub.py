@@ -449,13 +449,14 @@ def test_internal_items_follow_mcp_servers(client, fake_clusters, mongo):
         "group": "default",
         "tool_config": None,
     }
+    # 게시한 항목의 정책은 원본의 소유자와 관리자가 고친다 (P91 5.3절)
     assert it["permissions"] == {
         "view": True,
         "consume": True,
         "manage": True,
         "replace_header": False,
         "replace_secret_env": False,
-        "owner": False,
+        "owner": True,
     }
     assert (
         client.app.state.hub_service.backend_url(

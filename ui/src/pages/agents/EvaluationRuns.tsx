@@ -28,6 +28,7 @@ import { EmptyRow, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table
 import { type Messages, useT } from "@/i18n";
 import { useAuthState } from "@/lib/auth";
 import { errorText } from "@/lib/errorText";
+import { manageLockedText } from "@/lib/ownership";
 import { RUN_POLL_MS, activeRun, caseLabel, checksPassed, criteriaPassed, passRate } from "@/lib/evaluation";
 import { agentEvaluationKey } from "@/lib/queryKeys";
 import { useTenant } from "@/lib/tenant";
@@ -69,7 +70,8 @@ export function runReason(t: Messages, reason: string): string {
 }
 
 /**
- * 세트의 실행 목록과 시작 단추. canDeploy 는 시작과 취소의 권한(`agent:deploy`)이다. startRevision 을 주면(배포 대화상자의
+ * 세트의 실행 목록과 시작 단추. canDeploy 는 시작과 취소의 권한(`agent:deploy`)이다. 둘은 그 Agent 의 편집 목록에도 매여, 목록에
+ * 없으면 단추가 선 채로 꺼진다(P91 5.5절). startRevision 을 주면(배포 대화상자의
  * "배포된 리비전 평가 실행") 그 리비전으로 시작 창을 연 채 그린다.
  */
 export function RunsCard({
@@ -90,6 +92,7 @@ export function RunsCard({
   const t = useT();
   const text = t.agents.evaluation.run;
   const tenant = useTenant();
+  const locked = manageLockedText(t, agent);
   const queryClient = useQueryClient();
   const runs = useQuery({
     queryKey: agentEvaluationKey(tenant, agent.id, set.id, "runs"),
@@ -110,7 +113,7 @@ export function RunsCard({
       <CardHeader>
         <CardTitle>{text.title}</CardTitle>
         {canDeploy ? (
-          <Button size="sm" className="ml-auto" data-testid="evaluation-run-start" disabled={!runs.data || busy || !cases.length} onClick={() => setStarting(agent.revision)}>
+          <Button size="sm" className="ml-auto" data-testid="evaluation-run-start" disabled={!runs.data || busy || !cases.length || locked !== null} title={locked ?? undefined} onClick={() => setStarting(agent.revision)}>
             {text.start(agent.revision)}
           </Button>
         ) : null}
@@ -149,7 +152,7 @@ export function RunsCard({
                     {text.open}
                   </Button>
                   {canDeploy && activeRun(r.state) ? (
-                    <Button size="sm" variant="outline" data-testid={`evaluation-run-${r.id}-cancel`} disabled={cancel.isPending} onClick={() => cancel.mutate(r.id)}>
+                    <Button size="sm" variant="outline" data-testid={`evaluation-run-${r.id}-cancel`} disabled={cancel.isPending || locked !== null} title={locked ?? undefined} onClick={() => cancel.mutate(r.id)}>
                       {text.cancel}
                     </Button>
                   ) : null}

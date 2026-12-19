@@ -15,6 +15,7 @@ import { MINIFY_ENRICH, REFINE_PRESETS, type MinifyEnrich, type MinifyOptions, t
 import { ErrorMessage } from "@/components/ErrorMessage";
 import type { RefineMode } from "@/components/GenerateMenu";
 import { PageHeader } from "@/components/Layout";
+import { ManageLockedNote } from "@/components/OwnerAccessCard";
 import { PageWidth } from "@/components/PageWidth";
 import { SpecDiff } from "@/components/SpecDiff";
 import { CheckList, InstructionField, ProviderField, SpecJobProgress, useSpecJob, useSpecProvider, type CheckOption } from "@/components/SpecJobForm";
@@ -168,6 +169,9 @@ export function BackendApiRefinePage() {
   if (profile.isLoading) return <p className="text-sm text-muted">{t.common.loading}</p>;
   if (profile.error && !profile.data) return <ErrorMessage error={profile.error} />;
   const p = profile.data!;
+  // 고른 변경을 새 버전으로 적용하는 것은 편집할 수 있는 사람만 한다 (P91 5.6절). 주소로 들어와도 적용이 선 채로 꺼지고 머리 아래 한 줄이
+  // 소유자를 말한다. 제안을 받는 일은 서버가 막지 않으므로 그대로 둔다
+  const locked = !p.permissions.manage;
 
   function run() {
     setJobId(null);
@@ -190,6 +194,7 @@ export function BackendApiRefinePage() {
           </Link>
         }
       />
+      <ManageLockedNote item={p} />
 
       <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <Card data-testid="refine-form">
@@ -268,7 +273,7 @@ export function BackendApiRefinePage() {
               {fieldOf(apply.error) === null ? <ErrorMessage error={apply.error} testId="save-error" /> : null}
               <div className="flex items-center justify-end gap-3">
                 <span className="text-xs text-muted">{text.unaccepted}</span>
-                <Button data-testid="apply-draft" disabled={apply.isPending || accepted.size === 0} onClick={() => apply.mutate()}>
+                <Button data-testid="apply-draft" disabled={apply.isPending || accepted.size === 0 || locked} onClick={() => apply.mutate()}>
                   {apply.isPending ? specJob.applying : text.apply}
                 </Button>
               </div>

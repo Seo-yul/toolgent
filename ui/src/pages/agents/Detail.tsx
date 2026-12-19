@@ -41,6 +41,7 @@ import { ExposureBadges, ExternalUrl } from "@/components/ExposureStatus";
 import { ClusterLink } from "@/components/ClusterLink";
 import { PageHeader } from "@/components/Layout";
 import { DetailActions } from "@/components/DetailActions";
+import { ManageLockedNote, OwnerAccessCard } from "@/components/OwnerAccessCard";
 import { AddressCard } from "@/components/overview/AddressCard";
 import { ConditionsDetails } from "@/components/overview/ConditionsDetails";
 import { DefinitionSummaryCard } from "@/components/overview/DefinitionSummaryCard";
@@ -74,6 +75,7 @@ import { PAT_ENV } from "@/lib/connectSnippets";
 import { shouldPoll } from "@/lib/deployment";
 import { exposureFieldErrors, exposureHostBlank, exposureInvalid, isExposureFieldError } from "@/lib/exposure";
 import { displayName, resolveName, secondaryName } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { AUTH_CONFIG_KEY, dataServicesKey } from "@/lib/queryKeys";
 import { referenceNames } from "@/lib/references";
 import { useRunsEnabled } from "@/lib/runs";
@@ -183,6 +185,10 @@ export function AgentDetailPage() {
   const st = a.status;
   const live = isLiveState(a.state);
   const busy = isBusyState(a.state) || redeploy.isPending || undeploy.isPending;
+  // 편집 목록에 없으면 바꾸고 배포하고 게시하고 지우는 단추가 선 채로 꺼진다. 까닭은 머리 아래 한 줄이다 (P91 5.8절)
+  const locked = !a.permissions.manage;
+  // 대화할 수 있는 사람에 없으면 채팅 탭이 꺼진다. 세션 읽기는 그 사람의 것이라 그대로다 (P91 5.5절)
+  const usable = a.permissions.use;
   // 잠든 Agent 도 대화를 받는다. 보낸 턴이 깨우고 파드가 뜨기를 기다린다 (P44 8절)
   const ready = acceptsTurns(st?.phase);
   // 배포 응답의 "런타임 기능 미확인" 은 init 이 기능을 알리기 전의 말이다. 상태에 runtime 이 오면(알렸으면) 더 서 있지
@@ -228,11 +234,11 @@ export function AgentDetailPage() {
             primary={
               canDeploy ? (
                 a.state === "draft" ? (
-                  <Button data-testid="deploy-button" disabled={busy} onClick={() => setDeploying(true)}>
+                  <Button data-testid="deploy-button" disabled={busy || locked} onClick={() => setDeploying(true)}>
                     {t.shared.deployDialog.submit}
                   </Button>
                 ) : isRedeployableState(a.state) ? (
-                  <Button data-testid="redeploy-button" disabled={busy} onClick={() => setRedeploying(true)}>
+                  <Button data-testid="redeploy-button" disabled={busy || locked} onClick={() => setRedeploying(true)}>
                     {redeploy.isPending ? t.shared.detailActions.redeploying : t.shared.detailActions.redeploy}
                   </Button>
                 ) : null
@@ -243,12 +249,12 @@ export function AgentDetailPage() {
                 {/* 게시는 턴을 받는 Agent 에만 된다. 게시한 항목은 Agent 가 내려가 있어도 해제할 수 있다 */}
                 {hubItem ? (
                   canPublish && hubItem.permissions.manage ? (
-                    <Button variant="secondary" data-testid="unpublish-button" disabled={busy} onClick={() => setUnpublishing(true)}>
+                    <Button variant="secondary" data-testid="unpublish-button" disabled={busy || locked} onClick={() => setUnpublishing(true)}>
                       {t.detail.publishSection.unpublish}
                     </Button>
                   ) : null
                 ) : a.state === "deployed" && canPublish ? (
-                  <Button variant="secondary" data-testid="publish-button" disabled={busy} onClick={() => setPublishing(true)}>
+                  <Button variant="secondary" data-testid="publish-button" disabled={busy || locked} onClick={() => setPublishing(true)}>
                     {text.publish.action}
                   </Button>
                 ) : null}
@@ -256,6 +262,7 @@ export function AgentDetailPage() {
                     버튼을 따로 두지 않는다 (D42) */}
                 <DetailActions
                   busy={busy}
+                  locked={locked}
                   onUndeploy={live && canDeploy ? () => setConfirmingUndeploy(true) : undefined}
                   onClone={() => setCloning(true)}
                   onDelete={() => setDeletingOpen(true)}
@@ -263,6 +270,7 @@ export function AgentDetailPage() {
               </>
             }
           />
+          <ManageLockedNote item={a} />
           {deployWarnings.map((w) => {
             const d = describeWarning(t, w);
             return (
@@ -288,7 +296,7 @@ export function AgentDetailPage() {
             status={st}
             item={a}
             live={live}
-            canDeploy={canDeploy}
+            canDeploy={canDeploy && !locked}
             busy={busy}
             onRedeploy={() => setRedeploying(true)}
             onOpenAdvanced={() => setTab("advanced")}
@@ -310,8 +318,8 @@ export function AgentDetailPage() {
             ) : null}
           </>
         )}
-        disabled={(key) => LIVE_ONLY.has(key) && !live}
-        reason={live ? null : text.liveOnlyTabs}
+        disabled={(key) => (LIVE_ONLY.has(key) && !live) || (key === "chat" && !usable)}
+        reason={!live ? text.liveOnlyTabs : usable ? null : t.errors.forbiddenAction.use}
       />
 
       {tab === "overview" ? (
@@ -320,21 +328,22 @@ export function AgentDetailPage() {
           // 목록이 아직 오지 않았으면 "…", 온 뒤에도 없으면 삭제된 항목이다
           dataServiceName={(dsId) => resolveName(t, dataServices.data, dsId)}
           onDeploy={() => setTab("deployment")}
-          canDeploy={canDeploy}
+          canDeploy={canDeploy && !locked}
         />
       ) : null}
       {tab === "overview" && a.exposure.enabled ? <ExternalCallCard agent={a} /> : null}
+      {tab === "overview" ? <OwnerAccessCard kind="agent" item={a} exposed={a.exposure.enabled} /> : null}
       {/* 그 Agent 에 열린 미리 보기 (P44b 11절). 배포하지 않은 Agent 도 미리 보기를 띄우므로 개요의 두 모양 모두 아래에 둔다 */}
-      {tab === "overview" && canDeploy ? <OpenPreviewsCard agentId={a.id} /> : null}
+      {tab === "overview" && canDeploy && !locked ? <OpenPreviewsCard agentId={a.id} /> : null}
       {/* 캔버스가 Agent 의 정의다. 같은 라우트 안에 있으므로 useParams 로 같은 id 를 읽는다 */}
       {/* Agent 마다 새로 선다. 같은 탭에서 다른 Agent 로 옮겨도 앞 Agent 의 편집 상태(올린 제안의 기준 리비전 등)가 남지 않는다 */}
       {tab === "definition" ? <AgentCanvasPage key={a.id} embedded /> : null}
       {tab === "deployment" ? (
-        <AgentDeploymentTab agent={a} canDeploy={canDeploy} canWrite={canWrite} canApprove={canApprove} onDeploy={() => setDeploying(true)} onRedeploy={() => setRedeploying(true)} />
+        <AgentDeploymentTab agent={a} canDeploy={canDeploy} canWrite={canWrite} canApprove={canApprove} locked={locked} onDeploy={() => setDeploying(true)} onRedeploy={() => setRedeploying(true)} />
       ) : null}
       {/* 탭을 바꿔도 언마운트하지 않는다. 대화는 패널의 로컬 state 라 언마운트되면 사라지고,
           상태를 보러 개요 탭에 다녀온 사람이 방금 하던 대화를 잃는다 */}
-      {live ? (
+      {live && usable ? (
         <div hidden={tab !== "chat"} data-testid="chat-tabpanel">
           <Card data-testid="chat-card">
             <CardHeader>
@@ -345,11 +354,11 @@ export function AgentDetailPage() {
           </Card>
         </div>
       ) : null}
-      {tab === "sessions" && live ? <SessionsTab agentId={a.id} features={features} phase={st?.phase} /> : null}
-      {tab === "feedback" ? <FeedbackTab agentId={a.id} sessionsOpen={live} /> : null}
+      {tab === "sessions" && live ? <SessionsTab agentId={a.id} features={features} phase={st?.phase} approverLocked={canApprove ? manageLockedText(t, a) : null} /> : null}
+      {tab === "feedback" ? <FeedbackTab agentId={a.id} sessionsOpen={live} manage={!locked} /> : null}
       {tab === "evaluation" && canApprove ? <EvaluationTab agent={a} canWrite={canWrite} canDeploy={canDeploy} /> : null}
-      {tab === "approvals" && live ? <ApprovalInbox instanceId={a.id} phase={st?.phase} savedPending={st?.pending_approvals} /> : null}
-      {tab === "runs" && runsOn ? <RunsTab agentId={a.id} live={live} /> : null}
+      {tab === "approvals" && live ? <ApprovalInbox instanceId={a.id} phase={st?.phase} savedPending={st?.pending_approvals} manage={!locked} /> : null}
+      {tab === "runs" && runsOn ? <RunsTab agentId={a.id} live={live} locked={manageLockedText(t, a)} /> : null}
       {/* 머리에 이미 선 경고는 메트릭이 다시 세우지 않는다. 런타임과 상태가 같은 말을 할 때가 있다 */}
       {tab === "metrics" && live ? <MetricsTab agentId={a.id} shownWarnings={st?.warnings ?? []} /> : null}
       {tab === "events" && live && canAudit ? <EventsTab agentId={a.id} /> : null}
@@ -601,6 +610,7 @@ function AgentDeploymentTab({
   canDeploy,
   canWrite,
   canApprove,
+  locked,
   onDeploy,
   onRedeploy,
 }: {
@@ -608,6 +618,8 @@ function AgentDeploymentTab({
   canDeploy: boolean;
   canWrite: boolean;
   canApprove: boolean;
+  /** 편집 목록에 없다(P91 5.8절). 배포 단추가 꺼지고 되돌리기가 서지 않는다. */
+  locked: boolean;
   onDeploy: () => void;
   onRedeploy: () => void;
 }) {
@@ -617,7 +629,7 @@ function AgentDeploymentTab({
   if (agent.state === "draft") {
     return (
       <>
-        <DeploymentDraftCard canDeploy={canDeploy} onDeploy={onDeploy} body={text.emptyBody(agent.revision)} />
+        <DeploymentDraftCard canDeploy={canDeploy} onDeploy={onDeploy} body={text.emptyBody(agent.revision)} locked={locked} />
         {history}
       </>
     );
@@ -628,7 +640,7 @@ function AgentDeploymentTab({
         <CardHeader>
           <CardTitle>{t.ui.tabs.standard.deployment}</CardTitle>
           {canDeploy ? (
-            <Button size="sm" variant="secondary" data-testid="deployment-redeploy" onClick={onRedeploy}>
+            <Button size="sm" variant="secondary" data-testid="deployment-redeploy" disabled={locked} onClick={onRedeploy}>
               {t.shared.detailActions.redeploy}
             </Button>
           ) : null}
@@ -664,7 +676,7 @@ function AgentDeploymentTab({
           <p className="mt-3 text-xs text-muted">{text.hint}</p>
         </CardContent>
       </Card>
-      <RevisionsCard agent={agent} canRollBack={canDeploy && canWrite && isRedeployableState(agent.state)} />
+      <RevisionsCard agent={agent} canRollBack={canDeploy && canWrite && !locked && isRedeployableState(agent.state)} />
       {history}
     </>
   );

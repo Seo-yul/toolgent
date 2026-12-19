@@ -64,6 +64,9 @@
 #            instance token (Bearer, read from the token Secret) has memory.checkpointer.kind == redis
 #   STEP 6f  기능 이름(D65): 상태의 runtime.features 에 cancel, runtime.image 가 스냅숏 이미지(effective_config.images.agent_image),
 #            init 컨테이너 fetch-agent-config 의 이미지가 그 런타임 이미지, 준비 검사 경로가 /healthz?probe=ready
+#   STEP 6o  (local, P91) 소유자와 목록: STEP 5 의 정의를 복제한 Agent 의 편집·채팅 목록에 관리자만 두면 developer 의 정의 저장과
+#            배포가 403(action manage)이고, 관리자가 소유자를 그 developer 에게 넘기면 둘 다 된다. 채팅 목록 밖의 viewer 는
+#            GET /agents/summary 에서 그 Agent 를 보지 못하고(STEP 6 의 Agent 는 본다) 채팅이 403(action use)이다. 끝에서 걷는다
 #   STEP 7   chat SSE one turn: {"tool":"Add","args":{"a":3,"b":4}} → tool_call Add → tool_result 7 → done. 그 뒤
 #            GET /metrics 의 tools.protocols 에서 MCP Server 소스도 2026-07-28. (oidc·local, P53) 파드 로그의 turn_start 가
 #            grant_id 를 싣는다. 감사 기록은 9t 가 본다
@@ -361,6 +364,10 @@ GW_AG_ID=""; KEY_AG_ID=""; KEY_PROVIDERS_ADDED=0
 SAFE_AG_ID=""; SAFE_SIDS=""   # 8s 의 Agent 와 그 세션. 8s 가 끝에서 걷고, 도중에 실패하면 EXIT 트랩이 걷는다
 JUDGE_AG_ID=""   # 8j 의 Agent. 8j 가 끝에서 걷고, 도중에 실패하면 EXIT 트랩이 걷는다
 CODE_AG_ID=""; CODE_GW_ID=""; CODE_MS_ID=""   # 11c 가 만든 것. 11c 가 끝에서 걷고, 도중에 실패하면 EXIT 트랩이 걷는다
+# 6o (P91) 의 복제본과 두 사람. 6o 가 끝에서 걷고, 도중에 실패하면 EXIT 트랩이 걷는다
+OWN_AG_NAME="owner-agent-e2e"; OWN_AG_DISPLAY="소유자 에이전트 e2e"
+OWN_DEV_NAME="owner-dev-e2e"; OWN_VIEWER_NAME="owner-viewer-e2e"
+OWN_AG_ID=""; OWN_DEV_SUB=""; OWN_VIEWER_SUB=""
 SAFE_CHOICES=""; SAFE_CHOICE_IDS=""   # 8s 가 읽은 그 Agent 에 대한 내 기억한 선택("Tool:선택")과 그 id
 BG_PID=""                 # 뒤에서 SSE 를 받는 curl (sse_bg)
 DRAIN_W_PID=""; DRAIN_L_PID=""   # 10d 가 뒤에서 여는 두 턴의 curl (sse_bg_as)
@@ -460,6 +467,14 @@ drop_code_mode() {
   CODE_AG_ID=""; CODE_GW_ID=""; CODE_MS_ID=""
 }
 
+# STEP 6o 가 만든 복제본과 두 사람을 걷는다. 소유자를 넘긴 뒤에도 관리자(platform-admin)가 지운다
+drop_owner_setup() {
+  [ -z "$OWN_AG_ID" ] || api_delete "/agents/$OWN_AG_ID"
+  [ -z "$OWN_DEV_SUB" ] || api_delete "/users/$OWN_DEV_SUB"
+  [ -z "$OWN_VIEWER_SUB" ] || api_delete "/users/$OWN_VIEWER_SUB"
+  OWN_AG_ID=""; OWN_DEV_SUB=""; OWN_VIEWER_SUB=""
+}
+
 # 11r 이 STEP 3 의 MCP Server 에 둔 규칙과 오버라이드를 걷는다. 다음 실행이 규칙 없는 서버에서 시작하게 한다. 실패하면
 # 사람이 할 일을 찍는다
 drop_tool_rules() {
@@ -486,6 +501,7 @@ cleanup() {
   drop_judge_agent
   drop_key_agent
   drop_code_mode
+  drop_owner_setup
   drop_tool_rules
   drop_turn_setup
   # 13(s) 의 서비스 어카운트. 그 단계가 끝에서 지우고, 도중에 끝났으면 여기서 지운다
@@ -1182,6 +1198,60 @@ POD_SPEC="$("${K[@]}" -n "$AG_NS" get deployment "$AG_K8S" -o jsonpath="{.spec.t
 [ "$POD_SPEC" = "$SNAP_IMAGE $SNAP_IMAGE $READY_PROBE_PATH" ] \
   || die 6f "init image, agent image and readiness path: $POD_SPEC (expected $SNAP_IMAGE $SNAP_IMAGE $READY_PROBE_PATH)"
 pass 6f "status.runtime $RT_RECORD matches the snapshot image; init $INIT_CONTAINER runs the runtime image $SNAP_IMAGE; readinessProbe $READY_PROBE_PATH"
+
+# ---------- 6o. 소유자와 편집·채팅 목록 (P91 5.5절·5.6절, local) ----------
+# STEP 5 의 정의를 복제한 Agent 는 복제한 관리자가 소유자다. 편집 목록(manage)과 채팅 목록(use)에 관리자만 두면 그 테넌트의
+# developer 라도 정의를 저장하거나 배포하지 못하고 403 forbidden(action manage)이다. 관리자가 소유자를 그 developer 에게
+# 넘기면 둘 다 된다. 채팅 목록 밖의 viewer 는 홈 채팅의 Agent 목록(GET /agents/summary)에서 그 Agent 를 보지 못하고, 채팅은
+# 403(action use)이다. 같은 목록에서 STEP 6 의 Agent 는 본다. 걷는 것은 이 단계의 끝과 EXIT 트랩(drop_owner_setup)이다
+if [ "$AUTH_MODE" != local ]; then
+  cond_skip 6o "the people of this step are local accounts (e2e-agent-local)"
+else
+  OWN_DEV_SUB="$(local_fresh_member "$OWN_DEV_NAME" "$TENANT")" || die 6o "creating $OWN_DEV_NAME in $TENANT failed"
+  local_set_member "$TENANT" "$OWN_DEV_SUB" developer || die 6o "making $OWN_DEV_NAME a developer of $TENANT failed"
+  OWN_VIEWER_SUB="$(local_fresh_member "$OWN_VIEWER_NAME" "$TENANT")" || die 6o "creating $OWN_VIEWER_NAME in $TENANT failed"
+  OWN_DEV_TOKEN="$(local_login_any "$OWN_DEV_NAME" "$LOCAL_PW")"
+  OWN_VIEWER_TOKEN="$(local_login_any "$OWN_VIEWER_NAME" "$LOCAL_PW")"
+  [ -n "$OWN_DEV_TOKEN" ] && [ -n "$OWN_VIEWER_TOKEN" ] || die 6o "login as $OWN_DEV_NAME or $OWN_VIEWER_NAME failed"
+  clone_fresh 6o /agents "$AG_ID" "$OWN_AG_NAME" "$OWN_AG_DISPLAY"
+  OWN_AG_ID="$(jq_ 'd["id"]')"
+  ONLY_ADMIN="{\"people\": [\"$ADMIN_SUB\"]}"
+  code="$(api PUT "/agents/$OWN_AG_ID/access" "{\"manage\": $ONLY_ADMIN, \"use\": $ONLY_ADMIN}")"
+  [ "$code" = 200 ] || die 6o "PUT /agents/$OWN_AG_ID/access -> $code"
+  [ "$(jq_ '(d.get("owner") or {}).get("sub")')" = "$ADMIN_SUB" ] \
+    || die 6o "the clone's owner is $(jq_ 'd.get("owner")') (expected the admin $ADMIN_SUB, who cloned it)"
+  # 저장 본문은 복제본의 정의 그대로다. 이름은 바꿀 수 없으므로(name_immutable) 받은 문서에서 만든다
+  code="$(api GET "/agents/$OWN_AG_ID")"
+  [ "$code" = 200 ] || die 6o "GET /agents/$OWN_AG_ID -> $code"
+  OWN_BODY="$(jq_ 'json.dumps({k: d[k] for k in ("name", "display_name", "graph", "service", "layout")}, ensure_ascii=False)')"
+  OWN_DEPLOY="{\"cluster_id\": \"$HOME_ID\", \"scale_to_zero\": false}"
+  for call in "PUT /agents/$OWN_AG_ID" "POST /agents/$OWN_AG_ID/deploy"; do
+    if [ "${call%% *}" = PUT ]; then body="$OWN_BODY"; else body="$OWN_DEPLOY"; fi
+    code="$(api_as "$OWN_DEV_TOKEN" "${call%% *}" "${call#* }" "$body")"
+    { [ "$code" = 403 ] && [ "$(jq_ "(d.get('detail') or {}).get('action')")" = manage ]; } \
+      || die 6o "$call by the developer outside the edit list -> $code (expected 403 action manage)"
+  done
+  code="$(api PUT "/agents/$OWN_AG_ID/owner" "{\"sub\": \"$OWN_DEV_SUB\"}")"
+  [ "$code" = 200 ] || die 6o "handing $OWN_AG_NAME over to $OWN_DEV_NAME -> $code"
+  code="$(api_as "$OWN_DEV_TOKEN" PUT "/agents/$OWN_AG_ID" "$OWN_BODY")"
+  [ "$code" = 200 ] || die 6o "PUT /agents/$OWN_AG_ID by the new owner -> $code"
+  code="$(api_as "$OWN_DEV_TOKEN" POST "/agents/$OWN_AG_ID/deploy" "$OWN_DEPLOY")"
+  [ "$code" = 201 ] || die 6o "POST /agents/$OWN_AG_ID/deploy by the new owner -> $code"
+  code="$(api_as "$OWN_DEV_TOKEN" GET /agents/summary)"
+  [ "$code" = 200 ] && [ "$(jq_ "any(a['id'] == '$OWN_AG_ID' for a in d)")" = True ] \
+    || die 6o "the new owner does not see $OWN_AG_NAME in GET /agents/summary -> $code"
+  code="$(api_as "$OWN_VIEWER_TOKEN" GET /agents/summary)"
+  [ "$code" = 200 ] || die 6o "GET /agents/summary as the viewer -> $code"
+  [ "$(jq_ "[any(a['id'] == i for a in d) for i in ('$AG_ID', '$OWN_AG_ID')]")" = "[True, False]" ] \
+    || die 6o "the viewer's summary lists $(jq_ '[a["name"] for a in d]') (expected $AG_NAME without $OWN_AG_NAME)"
+  code="$(api_as "$OWN_VIEWER_TOKEN" POST "/agents/$OWN_AG_ID/chat" "$(msg "$ADD_MSG")")"
+  { [ "$code" = 403 ] && [ "$(jq_ "(d.get('detail') or {}).get('action')")" = use ]; } \
+    || die 6o "chat by the viewer outside the chat list -> $code (expected 403 action use)"
+  DROP_ID="$OWN_AG_ID"
+  drop_owner_setup
+  wait_gone "/agents/$DROP_ID" || die 6o "/agents/$DROP_ID is still there after its delete"
+  pass 6o "$OWN_AG_NAME edit and deploy -> 403 action manage for $OWN_DEV_NAME, 200 and 201 after the hand-over; $OWN_VIEWER_NAME's summary has $AG_NAME without it and its chat -> 403 action use"
+fi
 
 # ---------- 7. chat SSE: Add(3,4) ----------
 T7_BEFORE="$(cluster_now)" || die 7 "reading the platform's clock failed"

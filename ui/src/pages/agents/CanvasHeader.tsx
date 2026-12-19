@@ -49,6 +49,8 @@ export interface CanvasHeaderProps {
   contextLoading?: boolean;
   /** 상세의 정의 탭 안에서는 제목과 breadcrumb 을 상세 머리가 이미 그렸으므로 접는다. */
   embedded?: boolean;
+  /** 편집 목록에 없어 읽기 전용인 까닭(P91 5.5절). 자동 배치를 끈다. 저장의 까닭은 saveDisabledReason 이 이미 이것이다. */
+  locked?: string | null;
 }
 
 /** 꺼진 버튼 하나를 감싸 이유를 title 로 말한다. 버튼 자신은 꺼지면 hover 를 받지 않는다. */
@@ -84,10 +86,12 @@ export function CanvasHeader({
   saveDisabledReason,
   contextLoading = false,
   embedded = false,
+  locked = null,
 }: CanvasHeaderProps) {
   const t = useT();
   const text = t.agents.canvasHeader;
   const noNodes = hasNodes ? null : text.noNodes;
+  const layoutBlocked = locked ?? noNodes;
   // 정의 탭 안이든 독립 화면이든 같은 셀렉트다. 저장한 적이 없으면 고를 리비전이 없다
   const revisionSelect = agent ? (
     <Select aria-label={t.agents.revision} data-testid="canvas-revision" className="h-8 w-28 text-xs" value={String(viewingRevision ?? agent.revision)} onChange={(e) => onSelectRevision(Number(e.target.value))}>
@@ -146,8 +150,8 @@ export function CanvasHeader({
         <Button variant="ghost" size="sm" data-testid="canvas-redo" disabled={!canRedo} title={text.redoTitle} aria-label={text.redo} onClick={onRedo}>
           <Redo2 size={15} />
         </Button>
-        <Reason text={noNodes}>
-          <Button variant="outline" size="sm" data-testid="canvas-autolayout" disabled={!hasNodes} aria-label={noNodes ? text.blocked(text.autoLayout, noNodes) : undefined} onClick={onAutoLayout}>
+        <Reason text={layoutBlocked}>
+          <Button variant="outline" size="sm" data-testid="canvas-autolayout" disabled={layoutBlocked !== null} aria-label={layoutBlocked ? text.blocked(text.autoLayout, layoutBlocked) : undefined} onClick={onAutoLayout}>
             {text.autoLayout}
           </Button>
         </Reason>

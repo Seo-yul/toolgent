@@ -19,6 +19,7 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import { GenerateMenu } from "@/components/GenerateMenu";
 import { PageHeader } from "@/components/Layout";
 import { NotFoundPage } from "@/components/NotFoundPage";
+import { ManageLockedNote, OwnerAccessCard } from "@/components/OwnerAccessCard";
 import { PageWidth } from "@/components/PageWidth";
 import { ReferencesCard } from "@/components/ReferencesCard";
 import { ResourceDeleteDialog } from "@/components/ResourceDeleteDialog";
@@ -33,6 +34,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { EmptyRow, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useT } from "@/i18n";
 import { AUTH_KINDS, displayName, secondaryName } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { queryGate } from "@/components/QueryGate";
 import { useTenant } from "@/lib/tenant";
 import { formatDate } from "@/lib/utils";
@@ -94,6 +96,8 @@ export function BackendApiDetailPage() {
   const gate = queryGate(profile);
   if (gate) return gate;
   const p = profile.data!;
+  // 편집 목록에 없으면 문서 편집·삭제·접속 정보 저장·토큰 발급과 폐기가 선 채로 꺼진다 (P91 5.6·5.8절)
+  const locked = !p.permissions.manage;
 
   const docsVersion = selectedVersion ?? p.latest_version ?? null;
   const results = versionDetail.data?.report?.results ?? [];
@@ -109,18 +113,25 @@ export function BackendApiDetailPage() {
         /* 주 동작은 API 문서 편집이다. 스펙이 바뀌면 여기로 온다. 저장하면 새 문서가 아니라 이 문서의
            새 버전이 된다. 접속 정보는 아래 카드가, 표시 이름은 편집 화면의 제목이 맡는다 */
         primary={
-          <Link to={`/backend-apis/${p.id}/edit`} className={buttonVariants()} data-testid="edit-button">
-            {text.editDocs}
-          </Link>
+          locked ? (
+            <Button data-testid="edit-button" disabled>
+              {text.editDocs}
+            </Button>
+          ) : (
+            <Link to={`/backend-apis/${p.id}/edit`} className={buttonVariants()} data-testid="edit-button">
+              {text.editDocs}
+            </Link>
+          )
         }
         secondary={
           /* 더보기에 삭제 하나뿐이었다. 접을 값이 없어 아이콘으로 내놓는다 */
-          <IconButton label={t.common.delete} testId="delete-button" danger onClick={() => setDeleting(true)}>
+          <IconButton label={t.common.delete} testId="delete-button" danger disabled={locked} onClick={() => setDeleting(true)}>
             <Trash2 size={16} />
           </IconButton>
         }
 
       />
+      <ManageLockedNote item={p} />
       <ResourceDeleteDialog
         resource="backend-api"
         target={deleting ? { id: p.id, name: p.name } : null}
@@ -172,7 +183,7 @@ export function BackendApiDetailPage() {
           </CardContent>
         </Card>
 
-        <ConnectionCard profile={p} />
+        <ConnectionCard profile={p} locked={locked} />
 
         <Card data-testid="backend-tools-card">
           <CardHeader>
@@ -192,6 +203,7 @@ export function BackendApiDetailPage() {
 
         <ReferencesCard resource="backend-api" id={p.id} />
       </div>
+      <OwnerAccessCard kind="backend-api" item={p} />
 
       <Card data-testid="versions-card">
         <CardHeader>
@@ -232,7 +244,7 @@ export function BackendApiDetailPage() {
                     <TD>{v.s2o_version}</TD>
                     <TD>{formatDate(t, v.created_at)}</TD>
                     <TD className="text-right">
-                      <GenerateMenu profileId={id} version={v.version} />
+                      <GenerateMenu profileId={id} version={v.version} locked={manageLockedText(t, p)} />
                     </TD>
                   </TR>
                 ))
@@ -290,13 +302,14 @@ export function BackendApiDetailPage() {
         tokens={tokens.data ?? []}
         loading={tokens.isLoading}
         error={tokens.error}
+        locked={locked}
         onChanged={() => queryClient.invalidateQueries({ queryKey: ["backend-apis", tenant, id, "tokens"] })}
       />
     </PageWidth>
   );
 }
 
-function ConnectionCard({ profile }: { profile: BackendAPI }) {
+function ConnectionCard({ profile, locked }: { profile: BackendAPI; locked: boolean }) {
   const t = useT();
   const text = t.backendApis.detail;
   const queryClient = useQueryClient();
@@ -368,7 +381,7 @@ function ConnectionCard({ profile }: { profile: BackendAPI }) {
           <ErrorMessage error={patch.error} testId="connection-error" />
           {patch.isSuccess ? <Alert variant="ok" data-testid="connection-saved">{t.shared.saved}</Alert> : null}
           <div className="flex justify-end">
-            <Button type="submit" data-testid="connection-save" disabled={patch.isPending}>
+            <Button type="submit" data-testid="connection-save" disabled={patch.isPending || locked}>
               {text.saveConnection}
             </Button>
           </div>
@@ -383,12 +396,14 @@ function TokensCard({
   tokens,
   loading,
   error,
+  locked,
   onChanged,
 }: {
   profileId: string;
   tokens: { token_id: string; label: string | null; scope: string[]; created_at: string; revoked_at: string | null; active: boolean }[];
   loading: boolean;
   error: unknown;
+  locked: boolean;
   onChanged: () => unknown;
 }) {
   const t = useT();
@@ -428,7 +443,7 @@ function TokensCard({
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
-          <Button size="sm" type="submit" data-testid="token-issue" disabled={issue.isPending}>
+          <Button size="sm" type="submit" data-testid="token-issue" disabled={issue.isPending || locked}>
             {text.issue}
           </Button>
         </form>
@@ -462,7 +477,7 @@ function TokensCard({
                         size="sm"
                         variant="outline"
                         data-testid={`token-revoke-${token.token_id}`}
-                        disabled={revoke.isPending}
+                        disabled={revoke.isPending || locked}
                         onClick={() => revoke.mutate(token.token_id)}
                       >
                         {t.account.tokenTable.revoke}

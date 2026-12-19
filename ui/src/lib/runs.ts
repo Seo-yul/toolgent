@@ -16,9 +16,13 @@ import { type AuthMode, hasScope } from "@/lib/auth";
 import { MY_RUNS_AS_ME_KEY } from "@/lib/queryKeys";
 import { ownValue } from "@/lib/utils";
 
-/** 묶인 사람이 접근을 잃어 멈춘 소스의 까닭과, oidc 모드의 긴 한도를 넘은 원인 (platform services/runs/person.py). */
+/**
+ * 묶인 사람이 접근을 잃어 멈춘 소스의 까닭과, oidc 모드의 긴 한도를 넘은 원인, 그 Agent 의 편집 목록에 없는 원인
+ * (platform services/runs/person.py).
+ */
 const LOST_ACCESS = "acts_as_lost_access";
 const CAUSE_UNCONFIRMED = "unconfirmed";
+const CAUSE_ACCESS = "access";
 
 /** 아직 움직이는 실행. 멈출 수 있고, 목록이 이것이 있는 동안 다시 읽는다. */
 export const OPEN_RUN_STATUSES: ReadonlySet<AgentRunStatus> = new Set<AgentRunStatus>(["starting", "running", "waiting_approval"]);
@@ -56,9 +60,12 @@ export function canWriteRuns(me: MeOut | null, tenant: string, mode: AuthMode): 
   return mode === "header" || (me?.memberships.some((m) => m.tenant === tenant) ?? false);
 }
 
-/** 실행의 대화를 열고 실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 agent:approve 다. */
-export function canFollowRun(run: Pick<AgentRun, "acts_as">, me: MeOut | null, tenant: string): boolean {
-  return (me !== null && run.acts_as.sub === me.sub) || hasScope(me, tenant, "agent:approve");
+/**
+ * 실행의 대화를 열고 실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 그 Agent 의 승인자다. 승인자는 agent:approve 와 그 Agent 의
+ * 편집 권한(manage)을 함께 가진 사람이다(P91 5.5절, 서버 session_readers.is_approver). manage 는 그 Agent 의 `permissions.manage` 다.
+ */
+export function canFollowRun(run: Pick<AgentRun, "acts_as">, me: MeOut | null, tenant: string, manage: boolean): boolean {
+  return (me !== null && run.acts_as.sub === me.sub) || (hasScope(me, tenant, "agent:approve") && manage);
 }
 
 export function runStatusText(t: Messages, run: Pick<AgentRun, "status" | "count">): string {
@@ -162,7 +169,9 @@ export function actsAsText(t: Messages, actsAs: AgentRun["acts_as"]): string {
 
 /**
  * 일정이나 트리거가 멈춘 까닭의 문장. 손으로 멈춘 것은 상태만 보이므로 null 이다. 만료는 멈춤 표시 없이도 지났으면 만료다. 묶인
- * 사람이 oidc 모드의 긴 한도(confirmDays 날)를 넘어 멈췄으면(`paused_cause` 가 unconfirmed) 그것을 말한다(P53b 6.3절).
+ * 사람이 oidc 모드의 긴 한도(confirmDays 날)를 넘어 멈췄으면(`paused_cause` 가 unconfirmed) 그것을 말한다(P53b 6.3절). 묶인 사람이
+ * 그 Agent 의 편집할 수 있는 사람에 들어 있지 않아 멈췄으면(`paused_cause` 가 access, 까닭은 prerequisites_failed) 그것을 말한다
+ * (P91 5.5절).
  */
 export function pausedReasonText(
   t: Messages,
@@ -173,6 +182,7 @@ export function pausedReasonText(
   const r = t.runs.pausedReason;
   if (!source.paused) return Date.parse(source.expires_at) <= now ? r.expired : null;
   if (source.paused_reason === LOST_ACCESS && source.paused_cause === CAUSE_UNCONFIRMED) return r.actsAsUnconfirmed(confirmDays);
+  if (source.paused_cause === CAUSE_ACCESS) return r.actsAsNotEditor;
   const table: Record<string, string> = {
     acts_as_lost_access: r.actsAsLostAccess,
     agent_changed: r.agentChanged,

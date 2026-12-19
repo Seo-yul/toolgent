@@ -3,7 +3,8 @@
  * 켜면 지금까지 배포된 적 없는 내용을 핀하는 배포, 재배포, 되돌리기가 그 세트의 통과한 실행을 요구한다.
  *
  * 나빠진 사례를 막는 칸은 반복이 둘 이상인 세트에서만 켤 수 있다(한 번의 아쉬운 답이 배포를 막지 않게). 저장과 끄기는
- * `agent:deploy` 가 있는 사람만 하고, 다른 승인자는 지금의 설정을 읽기만 한다.
+ * `agent:deploy` 가 있는 사람만 하고, 다른 승인자는 지금의 설정을 읽기만 한다. 그 Agent 의 편집 목록에 없는 사람은 칸과 단추가
+ * 선 채로 꺼진다(P91 5.5절).
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -17,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/input";
 import { useT } from "@/i18n";
 import { BASELINE_REPEATS, DEFAULT_MAX_AGE_DAYS, MAX_AGE_DAYS } from "@/lib/evaluation";
+import { manageLockedText } from "@/lib/ownership";
 
 interface GateForm {
   setId: string;
@@ -61,7 +63,8 @@ export function EvaluationGateCard({ agent, sets, canEdit }: { agent: Agent; set
   const body = bodyOf(form, set);
   const baselineOk = (set?.repeats ?? 0) >= BASELINE_REPEATS;
   const days = Number(form.maxAgeDays) || DEFAULT_MAX_AGE_DAYS;
-  const disabled = !canEdit || save.isPending;
+  const locked = manageLockedText(t, agent);
+  const disabled = !canEdit || save.isPending || locked !== null;
   return (
     <Card data-testid="evaluation-gate">
       <CardHeader>
@@ -108,11 +111,11 @@ export function EvaluationGateCard({ agent, sets, canEdit }: { agent: Agent; set
         {canEdit ? (
           <div className="flex justify-end gap-2">
             {gate ? (
-              <Button variant="outline" data-testid="evaluation-gate-off" disabled={disabled} onClick={() => save.mutate(null)}>
+              <Button variant="outline" data-testid="evaluation-gate-off" disabled={disabled} title={locked ?? undefined} onClick={() => save.mutate(null)}>
                 {text.turnOff}
               </Button>
             ) : null}
-            <Button data-testid="evaluation-gate-save" disabled={disabled || body === null} onClick={() => body && save.mutate(body)}>
+            <Button data-testid="evaluation-gate-save" disabled={disabled || body === null} title={locked ?? undefined} onClick={() => body && save.mutate(body)}>
               {save.isPending ? t.shared.saving : t.shared.save}
             </Button>
           </div>

@@ -6,7 +6,8 @@
 - **누구의 호출인가.** 토큰 인증 모드에서는 부르는 턴의 위임이 그 Agent 를 대상으로 낸 토큰만
   받는다(`verify_agent_call_token`). 토큰이 댄 위임을 찾아 열려 있고 마감 전이고 그 사람과 그
   대상의 것인지, 위임의 Agent 가 토큰의 행위자이고 같은 테넌트인지를 본 뒤 사람을 다시 본다
-  (`BoundPersonCheck.lost`, `agent:chat` 과 뿌리 턴의 한도). 인스턴스 토큰만 온 요청은 403
+  (`BoundPersonCheck.lost`, `agent:chat` 과 뿌리 턴의 한도). 그 사람은 호출받는 Agent 와 대화할 수
+  있어야 한다(`use`, P91 5.5절, `called`). 인스턴스 토큰만 온 요청은 403
   `acts_as_unavailable` 이다. header 모드에서만 인스턴스 토큰과 파드가 댄 세션·턴·소유자를 받고,
   두 Agent 가 같은 테넌트이고 부르는 리비전이 그 Agent 를 Tool 로 쓰는지를 본다. 묻기와 취소는
   실행의 `caller` 가 그 턴이 아니면 404 다.
@@ -446,7 +447,8 @@ class AgentCallRuns:
         부르는 리비전이 Tool 로 붙인 항목이어야 한다. 게시를 거뒀다가 다시 게시한 Agent 는 새
         항목이라, 옛 항목을 붙인 리비전은 새 항목의 사용 권한을 보는 저장과 배포를 다시 거쳐야
         부른다. 사슬도 여기서 본다. 지워진 Agent 와 다른 테넌트의 Agent 는 게시하지 않은 Agent 와
-        같이 답한다."""
+        같이 답한다. 부르는 사람이 호출받는 Agent 와 대화할 수 없으면 403 `forbidden`
+        (`action: use`)이다 (P91 5.5절). 실행의 턴을 시작할 때마다 시작 워커가 다시 본다."""
         called = await self.agents.get(called_id, tenant=caller.agent.tenant)
         item = await self.hub.get_by_agent(called.id) if called is not None else None
         if (
@@ -457,6 +459,10 @@ class AgentCallRuns:
             or item.id not in _attached_items(caller.agent)
         ):
             raise _refused(409, SOURCE_UNPUBLISHED, "that agent is not published to the hub")
+        if not await self.person.may_use(caller.acts_as.sub, called):
+            raise _refused(
+                403, "forbidden", "the calling person may not chat with this agent", action="use"
+            )
         chain = caller.chain
         if called.id in chain:
             raise _refused(409, CALL_CYCLE, f"agent {called.name!r} is already in this call chain")

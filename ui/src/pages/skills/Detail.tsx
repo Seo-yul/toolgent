@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { cloneSkill, exportSkillRevision, getSkill, setSkillAccess } from "@/api/skills";
+import { cloneSkill, exportSkillRevision, getSkill, setSkillAccess, setSkillOwner } from "@/api/skills";
 import { AccessPolicyCard } from "@/components/AccessPolicyCard";
 import { DownloadButton } from "@/components/chat/DownloadButton";
 import { CloneDialog } from "@/components/detail/CloneDialog";
@@ -153,6 +153,7 @@ export function SkillDetailPage() {
           item={skill}
           testId="skill"
           save={(access) => setSkillAccess(skill.id, access)}
+          handOver={(sub) => setSkillOwner(skill.id, sub)}
           onSaved={async (updated) => {
             queryClient.setQueryData(skillKey(tenant, skill.id), updated);
             await queryClient.invalidateQueries({ queryKey: skillsKey(tenant) });

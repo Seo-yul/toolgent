@@ -26,7 +26,7 @@ import { StateBadge } from "@/components/StateBadge";
 import { StateCountLine } from "@/components/StateCountLine";
 import { StateRow } from "@/components/StateBlock";
 import { McpServerIllustration } from "@/components/illustrations";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ActionTD, ActionTH, ListTR, NameTD, Table, TBody, TD, TH, THead, UrlTD } from "@/components/ui/table";
 import { useT } from "@/i18n";
@@ -34,6 +34,7 @@ import { hasScope, useAuthState } from "@/lib/auth";
 import type { DeleteTarget } from "@/lib/deletion";
 import { countByState, countSummary, isDeployedOrDeploying, shouldPoll } from "@/lib/deployment";
 import { nameSearchText } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { useTenant } from "@/lib/tenant";
 
 export function McpServerListPage() {
@@ -150,14 +151,28 @@ export function McpServerListPage() {
                           {s.hub_item.name}
                         </Link>
                         {s.hub_item.permissions.manage ? (
-                          <button type="button" className={buttonVariants({ variant: "secondary", size: "sm" })} data-testid={`unpublish-button-${s.name}`} onClick={() => setUnpublishing(s)}>
+                          <button
+                            type="button"
+                            className={buttonVariants({ variant: "secondary", size: "sm" })}
+                            data-testid={`unpublish-button-${s.name}`}
+                            disabled={!s.permissions.manage}
+                            title={manageLockedText(t, s) ?? undefined}
+                            onClick={() => setUnpublishing(s)}
+                          >
                             <CloudOff size={13} />
                             {t.detail.publishSection.unpublish}
                           </button>
                         ) : null}
                       </span>
                     ) : s.state === "deployed" && canPublish ? (
-                      <button type="button" className={buttonVariants({ variant: "secondary", size: "sm" })} data-testid={`publish-button-${s.name}`} onClick={() => setPublishing(s)}>
+                      <button
+                        type="button"
+                        className={buttonVariants({ variant: "secondary", size: "sm" })}
+                        data-testid={`publish-button-${s.name}`}
+                        disabled={!s.permissions.manage}
+                        title={manageLockedText(t, s) ?? undefined}
+                        onClick={() => setPublishing(s)}
+                      >
                         <CloudUpload size={13} />
                         {text.publish}
                       </button>
@@ -167,12 +182,19 @@ export function McpServerListPage() {
                     )}
                   </TD>
                   <ActionTD className="space-x-1">
+                    {/* 편집 목록에 없으면 배포·삭제가 선 채로 꺼지고 마우스를 올리면 까닭을 말한다 (P91 5.8절) */}
                     {s.state === "draft" && canDeploy ? (
-                      <Link to={`/mcp-servers/${s.id}?tab=deployment`} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid={`deploy-${s.name}`}>
-                        {t.shared.deployDialog.submit}
-                      </Link>
+                      s.permissions.manage ? (
+                        <Link to={`/mcp-servers/${s.id}?tab=deployment`} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid={`deploy-${s.name}`}>
+                          {t.shared.deployDialog.submit}
+                        </Link>
+                      ) : (
+                        <Button variant="outline" size="sm" data-testid={`deploy-${s.name}`} disabled title={manageLockedText(t, s) ?? undefined}>
+                          {t.shared.deployDialog.submit}
+                        </Button>
+                      )
                     ) : null}
-                    <RowDeleteButton name={s.name} onClick={() => setTarget({ id: s.id, name: s.name })} />
+                    <RowDeleteButton name={s.name} lockedReason={manageLockedText(t, s)} onClick={() => setTarget({ id: s.id, name: s.name })} />
                   </ActionTD>
                 </ListTR>
               ))

@@ -9,7 +9,9 @@
   Agent 가 없거나 내려가면, 상한에 닿았으면 기록을 그 까닭으로 `cancelled` 로 끝낸다. 전제 조건이
   맞지 않으면 소스를 `prerequisites_failed` 로, 묶인 사람이 접근을 잃었으면 그 사람의 이 Agent
   소스를 `acts_as_lost_access` 로 함께 멈춘다. 그 사람의 마지막 IdP 확인이 긴 한도를 넘었으면 기록의
-  까닭은 `acts_as_unconfirmed` 다. 배포 중인 Agent 는 시도로 세지 않고 미룬다.
+  까닭은 `acts_as_unconfirmed` 다. 묶인 사람이 그 Agent 를 고칠 수 없으면(P91 5.5절) 기록은
+  `acts_as_lost_access` 로 끝나고 그 소스만 `prerequisites_failed` 와 원인 `access` 로 멈춘다.
+  배포 중인 Agent 는 시도로 세지 않고 미룬다.
 - **누구로.** local 모드와 oidc 모드에서 위임을 열 수 있으면 `trigger: run` 위임을 묶인 사람으로
   열어 싣는다. local 은 묶을 때의 `tv` 로 열고, oidc 는 사람 기록을 긴 한도로 본다(P53b 6.3절).
   위임을 싣고 답을 보는 일은 채팅 라우트와 같은 `TurnDelegation.send` 가 하고 세션의 소유자 기록도
@@ -61,7 +63,7 @@ from toolgent.services.agent_sleep import RUN
 from toolgent.services.approval_choices import ApprovalChoiceService
 from toolgent.services.lease_worker import LeaseWorker
 from toolgent.services.runs.fire import GONE_STATES
-from toolgent.services.runs.person import ACTS_AS_UNAVAILABLE, ended_reason
+from toolgent.services.runs.person import ACTS_AS_UNAVAILABLE, CAUSE_ACCESS, ended_reason
 from toolgent.services.runs.service import (
     AGENT_CHANGED,
     AGENT_UNDEPLOYED,
@@ -131,11 +133,12 @@ TURN_IN_PROGRESS = "turn_in_progress"
 
 @dataclass(frozen=True)
 class _Ended:
-    """시작하기 전에 `cancelled` 로 끝낼 까닭. pause 가 있으면 소스를 그 까닭으로, lost 가 있으면
-    묶인 사람의 이 Agent 소스를 그 원인으로 멈춘다."""
+    """시작하기 전에 `cancelled` 로 끝낼 까닭. pause 가 있으면 소스를 그 까닭과 원인 cause 로,
+    lost 가 있으면 묶인 사람의 이 Agent 소스를 그 원인으로 멈춘다."""
 
     reason: str
     pause: str | None = None
+    cause: str | None = None
     lost: str | None = None
 
 
@@ -352,7 +355,11 @@ class RunStartWorker(LeaseWorker[AgentRun]):
             if e.code == "not_deployed":
                 return _Ended(AGENT_UNDEPLOYED)
             return _Ended(e.code, pause=PREREQUISITES_FAILED)
-        cause = await self.service.person.lost_for(run)
+        cause = await self.service.person.lost_for(run, agent)
+        if cause == CAUSE_ACCESS and run.caller is None:
+            # 묶인 사람이 이 Agent 를 고칠 수 없다. 이 Agent 의 일이라 그 소스만 전제 조건으로
+            # 멈추고 원인을 남긴다 (P91 5.5절)
+            return _Ended(ended_reason(cause), pause=PREREQUISITES_FAILED, cause=cause)
         if cause is not None:
             # 다른 Agent 가 부른 실행의 사람은 소스에 묶인 사람이 아니다. 소스는 멈추지 않는다
             return _Ended(ended_reason(cause), lost=cause if run.caller is None else None)
@@ -375,7 +382,7 @@ class RunStartWorker(LeaseWorker[AgentRun]):
             return
         source = await self._source(run, kind)
         if source is not None and not source.paused:
-            await self.service.pause_source(kind.store, source, ended.pause)
+            await self.service.pause_source(kind.store, source, ended.pause, ended.cause)
 
     # -- 런타임 부르기 ---------------------------------------------------------------------
 

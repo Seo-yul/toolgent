@@ -76,7 +76,7 @@ class RunTriggers:
         """트리거와 그 비밀. 비밀은 여기서 한 번만 돌려준다. Secret 에 먼저 적고 기록을 넣으므로
         기록 없이 남은 키는 리컨실이 걷는다."""
         revision = self.service.check_trigger(agent)
-        acts_as = await self.service.bind(user, agent.tenant)
+        acts_as = await self.service.bind(user, agent)
         await self.service.require_room(self.store, agent)
         now = utcnow()
         secret = new_secret()
@@ -219,7 +219,7 @@ class RunTriggers:
     async def _rebind(self, agent: Agent, user: Principal) -> dict[str, object]:
         """다시 묶는 변경의 칸. 전제 조건과 트리거 규칙을 다시 본다(`RunService.check_trigger`)."""
         revision = self.service.check_trigger(agent)
-        acts_as = await self.service.bind(user, agent.tenant)
+        acts_as = await self.service.bind(user, agent)
         return {"acts_as": acts_as.model_dump(), "revision": revision, "updated_at": utcnow()}
 
 

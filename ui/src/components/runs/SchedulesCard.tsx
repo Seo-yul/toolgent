@@ -26,7 +26,7 @@ import { DeleteSourceDialog, ExpirySelect, RUN_EXPIRY_DAYS, type RunsCardProps, 
 /** 동작 칸을 뺀 칸 수. */
 const SCHEDULE_COLUMNS = 7;
 
-export function SchedulesCard({ agentId, canWrite, live }: RunsCardProps) {
+export function SchedulesCard({ agentId, canWrite, live, locked }: RunsCardProps) {
   const t = useT();
   const text = t.runs.schedules;
   const tenant = useTenant();
@@ -42,7 +42,7 @@ export function SchedulesCard({ agentId, canWrite, live }: RunsCardProps) {
       <CardHeader>
         <CardTitle>{text.title}</CardTitle>
         {canWrite && live ? (
-          <Button size="sm" className="ml-auto" data-testid="schedule-add" onClick={() => setEditing("new")}>
+          <Button size="sm" className="ml-auto" data-testid="schedule-add" disabled={locked != null} title={locked ?? undefined} onClick={() => setEditing("new")}>
             {text.add}
           </Button>
         ) : null}
@@ -80,16 +80,16 @@ export function SchedulesCard({ agentId, canWrite, live }: RunsCardProps) {
                   <TD className="text-right whitespace-nowrap">
                     <span className="inline-flex gap-1">
                       {!s.paused || live ? (
-                        <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-toggle`} disabled={pause.isPending} onClick={() => pause.mutate({ id: s.id, paused: !s.paused })}>
+                        <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-toggle`} disabled={pause.isPending || locked != null} title={locked ?? undefined} onClick={() => pause.mutate({ id: s.id, paused: !s.paused })}>
                           {s.paused ? t.runs.resume : t.runs.pause}
                         </Button>
                       ) : null}
                       {live ? (
-                        <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-edit`} onClick={() => setEditing(s)}>
+                        <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-edit`} disabled={locked != null} title={locked ?? undefined} onClick={() => setEditing(s)}>
                           {t.runs.edit}
                         </Button>
                       ) : null}
-                      <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-delete`} onClick={() => remove.ask(s)}>
+                      <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-delete`} disabled={locked != null} title={locked ?? undefined} onClick={() => remove.ask(s)}>
                         {t.common.delete}
                       </Button>
                     </span>

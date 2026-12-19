@@ -286,11 +286,13 @@ def test_default_policy_list_filter_and_detail_404(env, token):
         f"{HUB}/{item['id']}/access", headers=ta, json={"manage": {"roles": ["tenant-admin"]}}
     )
     assert r.status_code == 200, r.text
-    r = client.put(f"{HUB}/{item['id']}/access", headers=dev_a, json={})
+    # 정책은 소유자와 tenant-admin 이 고친다 (P91 5.3절). 소유자가 아닌 developer 는 action owner 다
+    dev_a2 = bearer(token("dev-a2", "toolgent-a-dev"))
+    r = client.put(f"{HUB}/{item['id']}/access", headers=dev_a2, json={})
     assert r.status_code == 403 and r.json()["detail"] == {
         "code": "forbidden",
-        "detail": "manage permission on this hub item required",
-        "action": "manage",
+        "detail": "only the owner and tenant-admins can change this",
+        "action": "owner",
     }
     assert client.delete(f"{HUB}/{item['id']}", headers=dev_a).status_code == 403
     assert client.post(f"{HUB}/{item['id']}/refresh-tools", headers=dev_a).status_code == 403

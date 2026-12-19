@@ -5,6 +5,9 @@
  *
  * 포털·키보드·자리 잡기는 `ui/action-menu` 가 한다 (D44 둘째로 그리로 옮겼다). 여기 남은 것은 항목 둘과
  * 트리거 모양뿐이다. 행 클릭(버전 선택)과 겹치지 않게 트리거·패널의 클릭을 전파하지 않는 것도 그쪽 규칙이다.
+ *
+ * 다듬은 결과는 새 버전으로 적용(apply-draft)해야 쓰이고 그것은 편집할 수 있는 사람만 한다 (P91 5.6절). locked 는 편집 목록에
+ * 없는 사람에게 트리거를 끄고 title 로 말할 까닭이다.
  */
 import { ActionMenu, type MenuItem } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
@@ -18,7 +21,7 @@ export function refinePath(profileId: string, version: number, mode: RefineMode)
   return `/backend-apis/${encodeURIComponent(profileId)}/versions/${version}/refine?mode=${mode}`;
 }
 
-export function GenerateMenu({ profileId, version }: { profileId: string; version: number }) {
+export function GenerateMenu({ profileId, version, locked = null }: { profileId: string; version: number; locked?: string | null }) {
   const t = useT();
   const text = t.shared.generateMenu;
   const items: MenuItem[] = (["minify", "llm"] as RefineMode[]).map((mode) => ({
@@ -40,7 +43,8 @@ export function GenerateMenu({ profileId, version }: { profileId: string; versio
           size="sm"
           variant="outline"
           data-testid="generate-menu"
-          title={text.title(version)}
+          disabled={Boolean(locked)}
+          title={locked ?? text.title(version)}
         >
           {text.label}
           <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={cn("size-3.5 transition-transform duration-150", open && "rotate-180")}>

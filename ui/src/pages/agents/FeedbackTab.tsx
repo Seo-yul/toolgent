@@ -1,8 +1,8 @@
 /**
  * Agent 상세의 피드백 탭 (P36 6절). 사용자가 답변마다 남긴 평가를 새것부터 모아 보고 NDJSON 으로 내보낸다.
  *
- * 남의 평가와 의견을 읽는 자리라 승인자(`agent:approve`)만 본다. 권한이 없으면 목록을 부르지 않고 그 사실을
- * 말한다. 피드백은 플랫폼에 남으므로 배포 여부와 상관없이 열리고, 런타임이 올라가 있을 때만(`sessionsOpen`) 행이 세션 탭의
+ * 남의 평가와 의견을 읽는 자리라 승인자(`agent:approve` 와 그 Agent 의 편집 권한, P91 5.5절)만 본다. 권한이 없으면 목록을 부르지
+ * 않고 그 사실을 말한다. 편집 권한이 없는 까닭은 상세 머리의 한 줄이 말한다. 피드백은 플랫폼에 남으므로 배포 여부와 상관없이 열리고, 런타임이 올라가 있을 때만(`sessionsOpen`) 행이 세션 탭의
  * 그 답변으로 이어진다. 세션 탭은 그 대화를 부른 사람이 읽을 수 있는 만큼만 보인다 (P90). 주소는 세션 탭의 `sessionTurnSearch` 가 만들고 세션 탭이 그 대화를 열어 답변으로 내려간다.
  *
  * 머리에는 지난 7일(`FEEDBACK_RECENT_DAYS`)의 평가별 수가 있고 거르개(평가·이유)와 상관없다. 다시 생성으로 바뀐 답변의 평가도
@@ -40,12 +40,12 @@ const FEEDBACK_COLUMNS = 6;
 const APPROVE_SCOPE = "agent:approve";
 const WRITE_SCOPE = "agent:write";
 
-export function FeedbackTab({ agentId, sessionsOpen }: { agentId: string; sessionsOpen: boolean }) {
+export function FeedbackTab({ agentId, sessionsOpen, manage = true }: { agentId: string; sessionsOpen: boolean; /** 그 Agent 의 `permissions.manage`. */ manage?: boolean }) {
   const t = useT();
   const auth = useAuthState();
   const tenant = useTenant();
   if (!isAuthReady(auth)) return <p className="text-sm text-muted">{t.common.loading}</p>;
-  if (!hasScope(auth.me, tenant, APPROVE_SCOPE)) {
+  if (!hasScope(auth.me, tenant, APPROVE_SCOPE) || !manage) {
     return (
       <Card data-testid="feedback-card">
         <CardContent className="py-4 text-sm text-muted" data-testid="feedback-forbidden">
@@ -54,7 +54,8 @@ export function FeedbackTab({ agentId, sessionsOpen }: { agentId: string; sessio
       </Card>
     );
   }
-  return <FeedbackList agentId={agentId} sessionsOpen={sessionsOpen} canCopy={hasScope(auth.me, tenant, WRITE_SCOPE)} />;
+  // 평가 사례로 복사는 평가 세트를 쓰는 일이라 그 Agent 의 편집 권한도 본다 (P91 5.5절). 위에서 manage 를 이미 걸렀지만 복사의 조건으로 둔다
+  return <FeedbackList agentId={agentId} sessionsOpen={sessionsOpen} canCopy={hasScope(auth.me, tenant, WRITE_SCOPE) && manage} />;
 }
 
 function FeedbackList({ agentId, sessionsOpen, canCopy }: { agentId: string; sessionsOpen: boolean; canCopy: boolean }) {

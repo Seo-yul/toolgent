@@ -35,6 +35,7 @@ from tests.helpers.runs import (
 from tests.helpers.turns import FakeGrants
 from tests.test_runs_start import RUN_HEADERS, FakeProxy
 from toolgent.auth.local import LocalVerifier
+from toolgent.auth.object_access import ObjectAccess, ObjectSubjects
 from toolgent.auth.oidc import AuthError
 from toolgent.auth.service_token import (
     AGENT_CALL_TARGET,
@@ -494,6 +495,26 @@ def test_an_ended_or_due_grant_and_a_person_without_chat_are_refused(settings, q
             await nobody.start(await rig.grant("g-role"))
         assert _refused(e) == (403, "acts_as_unavailable")
         assert e.value.extra["reason"] == "acts_as_lost_access"
+
+    _go(settings, body)
+
+
+def test_a_person_off_the_called_agents_chat_list_is_refused_before_a_run(settings, quick):
+    """부르는 사람은 호출받는 Agent 와 대화할 수 있어야 한다 (P91 5.5절). 대화 목록이 다른
+    사람만 이름 대면 403 `forbidden` 이고 실행 기록을 남기지 않는다. 이름을 대면 시작한다."""
+
+    async def body(grants, runs) -> None:
+        rig = Rig(_local(settings), grants, runs)
+        called = rig.agents.by_id[CALLED]
+        called.access = ObjectAccess(use=ObjectSubjects(people=["bob"]))
+        grant = await rig.grant()
+        with pytest.raises(REFUSALS) as e:
+            await rig.start(grant)
+        assert _refused(e) == (403, "forbidden") and e.value.extra == {"action": "use"}
+        assert await runs.count_created_since(TENANT, CALLED, utcnow() - timedelta(days=1)) == 0
+        assert rig.audit.events[0].error_code == "forbidden"
+        called.access = ObjectAccess(use=ObjectSubjects(people=["alice"]))
+        assert (await rig.start(grant, outside=False))["run_id"]
 
     _go(settings, body)
 

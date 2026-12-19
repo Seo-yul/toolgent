@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from typing import Any
-
 import pytest
 
 from tests.helpers.auth import bearer
 from tests.helpers.clusters import post_cluster
 from tests.helpers.consts import GROUP_MAPPINGS
 from tests.helpers.docs import INSTANCE_KINDS, InstanceKind, insert_docs
-from tests.helpers.http import detail_code, make_app
+from tests.helpers.http import detail_code, make_app, route_key, write_routes
 from toolgent.auth import rbac
 from toolgent.auth.principal import Membership, Principal, header_principal
 from toolgent.urls import (
@@ -403,19 +400,7 @@ def test_every_write_route_declares_a_scope(offline_settings, fake_clusters, fak
     같은 앱을 다시 부르므로 대상 라우터의 검사가 걸린다
     (`services/assistant/tools.py` 의 via_app)."""
     app = make_app(offline_settings, fake_clusters, fake_secrets)
-
-    def api_routes(routes: Any) -> Iterator[Any]:
-        """include_router 로 붙인 라우터는 이 FastAPI 판에서 `_IncludedRouter` 래퍼로 남는다.
-        래퍼 자신에는 path 도 methods 도 없으므로 `original_router.routes` 로 한 겹 들어가야 실제
-        라우트가 나온다. 평면으로 훑으면 빈 목록을 돌게 되고, 그러면 이 검사가 언제나 통과한다."""
-        for r in routes:
-            inner = getattr(r, "original_router", None)
-            if inner is not None:
-                yield from api_routes(inner.routes)
-            elif getattr(r, "methods", None):
-                yield r
-
-    writes = [r for r in api_routes(app.routes) if set(r.methods) - {"GET", "HEAD", "OPTIONS"}]
+    writes = write_routes(app)
     # 빈 목록을 도는 검사는 있으나 마나다. 표를 실제로 잡았는지 먼저 못 박는다
     assert len(writes) > 50, f"쓰기 라우트를 {len(writes)}개만 찾았다. 표를 잘못 돌고 있다"
 
@@ -472,7 +457,7 @@ def test_every_write_route_declares_a_scope(offline_settings, fake_clusters, fak
         names = " ".join(getattr(d.call, "__qualname__", "") for d in route.dependant.dependencies)
         # scope 하나를 요구하거나, 플랫폼 관리자만 부를 수 있으면 된다 (그룹 매핑이 후자다)
         if "require_scope" not in names and "require_platform_admin" not in names:
-            missing.append(f"{sorted(set(route.methods) - {'HEAD', 'OPTIONS'})[0]} {route.path}")
+            missing.append(route_key(route))
     assert sorted(missing) == []
 
 
@@ -526,12 +511,14 @@ def test_deleting_a_deployed_resource_needs_deploy_scope(
 ):
     """DELETE 는 <scope>:write 로 열리고, 배포 쪽이 있으면 핸들러가 <scope>:deploy 를 한 번 더
     본다(정의만 지우는 것과 클러스터의 것을 지우는 것은 권한이 다르다). 기본 역할에는 write 만
-    있고 deploy 가 없는 조합이 없으므로 viewer 에 write 를 얹어 만든다."""
+    있고 deploy 가 없는 조합이 없으므로 viewer 에 write 를 얹어 만든다. 그 viewer 를 소유자로 두어
+    객체의 manage 판정(P91 5.6절)을 지나게 한다."""
     deploy = f"{kind.scope}:deploy"
     viewer = rbac.ROLE_SCOPES[rbac.VIEWER]
     monkeypatch.setitem(rbac.ROLE_SCOPES, rbac.VIEWER, viewer | {f"{kind.scope}:write"})
-    live = kind.build("x1", tenant="a", state="deployed", cluster="gone")
-    insert_docs(mongo, **{kind.collection: [kind.build("d1", tenant="a"), live]})
+    live = kind.build("x1", tenant="a", state="deployed", cluster="gone", owner="writer1")
+    draft = kind.build("d1", tenant="a", owner="writer1")
+    insert_docs(mongo, **{kind.collection: [draft, live]})
     w = bearer(token("writer1", "toolgent-a-view"))
     r = oidc.delete(f"{kind.prefix}/x1", headers=w)
     assert r.status_code == 403, r.text

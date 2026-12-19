@@ -46,7 +46,6 @@ export const shared = {
     preview: "이대로 저장하면",
     saved: (scope: string, hint: string): string => `정책을 저장했습니다. scope ${scope}, ${hint}.`,
     save: "정책 저장",
-    manageRequired: "정책을 바꾸려면 manage 권한이 필요합니다.",
     title: "Access policy",
     updated: "updated",
   },
@@ -212,7 +211,7 @@ export const shared = {
     count: (pending: number, seconds: number): string => `보류 ${pending}건 (${seconds}초마다 갱신)`,
     empty: "보류 중인 승인이 없습니다.",
     pick: "왼쪽에서 세션을 선택하면 승인 요청이 보입니다.",
-    forbidden: "이 세션의 소유자이거나 agent:approve 권한이 있어야 결정할 수 있습니다.",
+    forbidden: "이 세션의 소유자이거나, agent:approve 권한이 있고 이 Agent 의 편집할 수 있는 사람에 들어 있어야 결정할 수 있습니다.",
     /** 결정을 보낸 뒤 재개 스트림의 상태 배지. 그 옆의 닫기 단추는 ui.modal.close 다. */
     outcome: { busy: "재개 중", failed: "실패", done: "재개됨" },
     /** 결과가 아직 없는 Tool 호출 줄의 끝. */

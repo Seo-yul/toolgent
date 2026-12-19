@@ -73,6 +73,7 @@ export const runs: Messages["runs"] = {
     actsAsLostAccess: "Stopped because the user it runs as can no longer use this Agent. Resuming runs it as whoever resumes it.",
     actsAsUnconfirmed: (days: number): string =>
       `Paused because the user it runs as has not signed in to Toolgent for ${plural(days, "day", "days")}. Start it again after that user signs in.`,
+    actsAsNotEditor: "Stopped because the user it runs as is not on this Agent's edit list. Resuming runs it as whoever resumes it.",
     agentChanged: "Stopped because someone else redeployed the Agent. Check the change, then resume.",
     agentUndeployed: "Stopped because the Agent was undeployed.",
     expired: "Stopped because it expired. Resuming sets a new expiry.",

@@ -12,6 +12,9 @@
   다시 읽는다. 턴은 내용이 없다. 트레이스의 본문은 그 대화를 읽는 사람만 받고 허락으로 읽으면
   감사에 남는다. 나머지 approver 는 본문 없이 `bodies_hidden` 을 받는다(P90 5.6절). 미리 보기의
   트레이스는 허락으로 열리지 않는다
+
+여기서 `agent:approve` 는 승인자(`is_approver`)다. 그 scope 와 그 Agent 의 manage 를 함께 가진
+사람이다 (P91 5.5절).
 """
 
 from __future__ import annotations
@@ -114,7 +117,7 @@ async def list_agent_events(
     사람만 보고, 뺀 줄에는 `body_hidden` 이 붙는다. 허락으로 본문을 받은 줄이 있으면 그 읽기를
     감사에 한 번 남기고, 공유로 읽었으면 그 공유에 읽은 사람을 남긴다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    approver = is_approver(user, tenant)
+    approver = is_approver(user, doc)
     rows = await events.query(
         tenant=doc.tenant,
         instance_id=doc.id,
@@ -194,7 +197,7 @@ async def list_agent_turns(
     `calls` 다(P46 6.5절). 소유자나 `agent:approve` 만 본다. 소유자를 아직 정할 수 없으면
     approver 가 아닌 사람에게는 404 다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    if not is_approver(user, tenant):
+    if not is_approver(user, doc):
         owner = await traces.owner(doc, session_id)
         _check_owner(owner, user, f"session {session_id} has no turns yet")
     turns = await traces.turns(doc, session_id, limit=limit)
@@ -252,7 +255,7 @@ async def get_agent_trace(
     approver 는 본문 없이 `bodies_hidden: true` 를 받는다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
     owner = await traces.trace_owner(doc, trace_id)
-    if not is_approver(user, tenant):
+    if not is_approver(user, doc):
         _check_owner(owner, user, f"trace {trace_id} not found")
     trace = await traces.trace(doc, trace_id)
     if trace is None:

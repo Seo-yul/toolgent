@@ -138,17 +138,18 @@ function TrashIcon() {
 
 /**
  * 목록 행 오른쪽 끝의 휴지통. 아이콘만 있는 ghost 버튼이라 aria-label 로 이름을 읽어 준다.
- * 행 클릭·링크와 겹치지 않게 이벤트 전파를 끊는다.
+ * 행 클릭·링크와 겹치지 않게 이벤트 전파를 끊는다. lockedReason 이 있으면 편집 목록에 없는 것이라(P91 5.8절) 꺼지고 그 까닭이 title 이다.
  */
-export function RowDeleteButton({ name, onClick, children }: { name: string; onClick: () => void; children?: ReactNode }) {
+export function RowDeleteButton({ name, onClick, children, lockedReason }: { name: string; onClick: () => void; children?: ReactNode; lockedReason?: string | null }) {
   const t = useT();
   return (
     <button
       type="button"
       aria-label={t.resources.delete.rowLabel(name)}
-      title={t.common.delete}
+      title={lockedReason ?? t.common.delete}
       data-testid={`row-delete-${name}`}
-      className="inline-flex size-7 items-center justify-center rounded-item text-muted transition-colors hover:bg-hover hover:text-err-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-err/50"
+      disabled={Boolean(lockedReason)}
+      className="inline-flex size-7 items-center justify-center rounded-item text-muted transition-colors hover:bg-hover hover:text-err-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-err/50 disabled:pointer-events-none disabled:opacity-40"
       onClick={(e: MouseEvent<HTMLButtonElement>) => {
         e.stopPropagation();
         e.preventDefault();

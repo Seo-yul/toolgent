@@ -212,6 +212,9 @@ export const errors = {
 
     // -- 권한·테넌트 ---------------------------------------------------------------
     forbidden: "이 작업을 할 권한이 없습니다. 관리자에게 권한을 요청해 주세요.",
+    // 소유자 넘기기와 접근 기록 (P91 12절). 한 문장인 행은 그 표 그대로다. unknown_person 과 action 이 있는 forbidden 은 아래 함수다
+    invalid_owner: "받는 사람은 이 테넌트의 developer 이상인 멤버여야 합니다.",
+    use_unsupported: "Gateway 를 호출할 수 있는 사람은 아직 정할 수 없습니다.",
     hub_item_not_consumable:
       "이 허브 항목을 백엔드로 쓸 권한이 없습니다. 항목 소유자에게 사용 권한을 요청해 주세요.",
     // 뒤 판이 쓴 칸을 든 항목의 렌더·매니페스트·접근 정책 저장·복제본 (P55 9절)
@@ -554,6 +557,16 @@ export const errors = {
     edit_name_mismatch:
       "수정한 Tool 이름이 승인 요청의 Tool 과 다릅니다. Tool 이름은 그대로 두고 인자만 고쳐 다시 보내 주세요.",
   } satisfies Record<string, string>,
+  /**
+   * 403 `forbidden` 이 `action` 을 실을 때의 문장 (P91 12절). 소유자와 기록을 바꾸는 라우트는 `owner`, 대화는 `use` 다. 여기 없는
+   * action(manage·view·consume)은 위 표의 forbidden 이다.
+   */
+  forbiddenAction: {
+    owner: "소유자와 tenant-admin 만 바꿀 수 있습니다.",
+    use: "이 Agent 와 대화할 수 있는 사람에 들어 있지 않습니다.",
+  },
+  /** 422 `unknown_person`. names 는 `people` 의 sub 를 화면이 아는 이름으로 바꿔 ", " 로 이은 것이다. */
+  unknownPerson: (names: string): string => `이 테넌트의 멤버가 아닌 사람이 있습니다: ${names}`,
   /** 표에 없는 코드가 받는 문장. 뒤에 서버 detail 이 따로 붙는다. */
   fallback: "요청을 처리하지 못했습니다.",
   /**

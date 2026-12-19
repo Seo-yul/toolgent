@@ -3,8 +3,9 @@
 가짜 런타임의 세션 상세에 표본 전사(`agent-runtime/schema/fixtures/chat/turn.json`)를 실어
 본다(`test_agent_chat_api.with_transcript`). 만들기·고치기·거두기마다 사람과 의견이 없는 `feedback`
 이벤트 하나가 남는 것, 소유자 아닌 사람과 없는 턴, viewer 의 목록·내보내기·이벤트 목록 403,
-테넌트 격리, 보존 기한, 같은 시각 행의 쪽 넘김, 지우기 세 규칙과 수집기 훅(밖의 글이 섞인 줄
-포함), 내보내기 줄 모양과 감사를 든다.
+편집 목록 밖 developer 의 목록·내보내기 403(승인자 규칙, P91 5.5절), 테넌트 격리, 보존 기한,
+같은 시각 행의 쪽 넘김, 지우기 세 규칙과 수집기 훅(밖의 글이 섞인 줄 포함), 내보내기 줄 모양과
+감사를 든다.
 """
 
 from __future__ import annotations
@@ -19,11 +20,12 @@ from pymongo.errors import AutoReconnect, OperationFailure
 
 from tests.helpers.agent_runtime import DeployedAgent, deployed_agent
 from tests.helpers.agents import agent_env, agent_fixture, create_agent, template_for
-from tests.helpers.auth import bearer
+from tests.helpers.auth import as_principal, bearer
 from tests.helpers.consts import AG, DEFAULT_NS, T2
 from tests.helpers.http import api_client, detail_code, make_app
 from tests.helpers.runtime import with_transcript
 from tests.helpers.workers import audit_collector
+from toolgent.auth import rbac
 from toolgent.services import agent_feedback
 from toolgent.services.audit_collector import AuditCollector
 from toolgent.store.agent_feedback import AgentFeedback
@@ -286,6 +288,24 @@ def test_viewer_cannot_list_or_export(oidc, token):
     assert oidc.put(turn, headers=viewer, json={"rating": "up"}).status_code == 404
     assert oidc.delete(turn, headers=viewer).status_code == 404
     assert oidc.get(f"{AG}/nope/sessions/s1/feedback", headers=viewer).status_code == 404
+
+
+def test_list_and_export_follow_the_approver_rule(client, fake_clusters, mongo):
+    """목록과 내보내기는 승인자(`is_approver`)만 본다. `agent:approve` 가 있는 developer 라도 그
+    Agent 의 편집 목록 밖이면 403 `forbidden`(`action: manage`)이고, 목록에 이름이 든 developer 는
+    본다 (P91 5.5절)."""
+    agent = _agent(client, fake_clusters, mongo)
+    _seed(client, agent.id, [{"rating": "up"}])
+    mongo["agents"].update_one({"_id": agent.id}, {"$set": {"access.manage.people": ["dev-2"]}})
+    paths = (f"{AG}/{agent.id}/feedback", f"{AG}/{agent.id}/feedback/export")
+    with as_principal(client, "dev-1", rbac.DEVELOPER):
+        for path in paths:
+            r = client.get(path)
+            assert detail_code(r) == (403, "forbidden"), path
+            assert r.json()["detail"]["action"] == "manage"
+    with as_principal(client, "dev-2", rbac.DEVELOPER):
+        assert [f["turn_id"] for f in client.get(paths[0]).json()["items"]] == ["t0"]
+        assert json.loads(client.get(paths[1]).text)["turn_id"] == "t0"
 
 
 def test_a_failed_feedback_delete_leaves_the_agent_for_reconcile(

@@ -56,6 +56,8 @@ import { useAgentSessionList } from "./useAgentSessionList";
 
 /** 고르개의 어시스턴트 항목 값. 인스턴스 id 와 섞이지 않게 uuid 가 아닌 것을 쓴다. */
 export const ASSISTANT_VALUE = "assistant";
+/** 대화할 수 있는 Agent 가 없다는 줄의 값. 고를 수 없는 항목이라 어떤 id 와도 겹치지 않으면 된다. */
+const NO_AGENT_VALUE = "no-agent";
 
 /** Chat 입구 노드가 정한 세션 TTL(초)이다. 없으면(옛 정의) null 이다. */
 function sessionTtlSeconds(agent: Agent | undefined): number | null {
@@ -246,6 +248,12 @@ export function HomeChatPage() {
             {i.display_name || i.name}
           </option>
         ))}
+        {/* 서버는 대화할 수 있는 Agent 만 준다 (P91 5.5절). 하나도 없으면 고르개를 연 사람에게 그 까닭을 한 줄로 말한다 */}
+        {instances.isSuccess && !ready.length ? (
+          <option value={NO_AGENT_VALUE} disabled>
+            {text.noUsableAgent}
+          </option>
+        ) : null}
       </AgentPill>
       {instance ? <PhaseBadge phase={phase ?? instance.phase} testId="home-agent-phase" /> : null}
       {assistantSettled && !assistant.enabled ? (

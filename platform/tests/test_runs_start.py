@@ -37,6 +37,7 @@ from tests.helpers.runs import (
     with_budget,
 )
 from tests.helpers.turns import FakeGrants
+from toolgent.auth.object_access import ObjectAccess, ObjectSubjects
 from toolgent.config import Settings
 from toolgent.errors import ServiceError
 from toolgent.services.agent_runtime import ClosingBody, ProxyResponse
@@ -590,6 +591,25 @@ def test_a_bound_person_who_lost_access_ends_the_run_and_pauses_their_sources():
     assert rig.proxy.calls == []
 
 
+def _edited_by_bob() -> FakeAgent:
+    """편집 목록과 대화 목록이 bob 만 이름 댄 Agent 다."""
+    names = ObjectSubjects(people=["bob"])
+    return FakeAgent(access=ObjectAccess(manage=names, use=names))
+
+
+def test_a_bound_person_off_the_edit_list_pauses_only_that_source_for_access():
+    """묶인 사람이 그 Agent 를 고칠 수 없으면 기록은 `acts_as_lost_access` 로 끝나고 그 소스만
+    `prerequisites_failed` 와 원인 `access` 로 멈춘다 (P91 5.5절). 다른 소스는 그대로다."""
+    s, other = schedule_of(acts_as=BOUND), schedule_of(acts_as=BOUND)
+    person = person_check(LOCAL, FakeUsers(alice()), ("alice", "default", "developer"))
+    rig = Rig(LOCAL, agent=_edited_by_bob(), person=person, schedules=(s, other))
+    run = rig.add(source="schedule", source_id=s.id, scheduled_for=NOW, acts_as=BOUND)
+    stored = rig.start(run)
+    assert (stored.status, stored.reason) == ("cancelled", "acts_as_lost_access")
+    assert (s.paused, s.paused_reason, s.paused_cause) == (True, "prerequisites_failed", "access")
+    assert rig.schedules.docs[other.id].paused is False and rig.proxy.calls == []
+
+
 def test_an_agent_at_its_running_cap_ends_the_run():
     rig = Rig()
     for _ in range(MAX_RUNNING):
@@ -809,6 +829,16 @@ def test_a_calling_person_who_lost_chat_ends_the_call_and_pauses_nothing():
     schedule = schedule_of(acts_as=BOUND, revision=3)
     person = person_check(LOCAL, FakeUsers(alice()), ("alice", "default", "operator"))
     rig = Rig(LOCAL, person=person, schedules=(schedule,))
+    stored = rig.start(_call(rig))
+    assert (stored.status, stored.reason) == ("cancelled", "acts_as_lost_access")
+    assert rig.schedules.docs[schedule.id].paused is False and rig.proxy.calls == []
+
+
+def test_a_calling_person_off_the_chat_list_ends_the_call_and_pauses_nothing():
+    """부른 사람이 호출받는 Agent 의 대화 목록에서 빠지면 그 실행의 턴을 시작하지 않는다 (P91
+    5.5절)."""
+    schedule = schedule_of(acts_as=BOUND, revision=3)
+    rig = _viewer_rig(agent=_edited_by_bob(), schedules=(schedule,))
     stored = rig.start(_call(rig))
     assert (stored.status, stored.reason) == ("cancelled", "acts_as_lost_access")
     assert rig.schedules.docs[schedule.id].paused is False and rig.proxy.calls == []

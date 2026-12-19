@@ -31,9 +31,11 @@ from tests.helpers.runs import (
     service_of,
     trigger_of,
 )
+from toolgent.auth.object_access import ObjectAccess, ObjectSubjects
 from toolgent.auth.principal import Principal
 from toolgent.services.access_revocation import AccessRevoker
 from toolgent.services.runs.person import (
+    CAUSE_ACCESS,
     CAUSE_ACCOUNT,
     CAUSE_PASSWORD,
     CAUSE_ROLE,
@@ -46,6 +48,8 @@ from toolgent.store.agent_runs import STOPPED, ActsAs, AgentRun, RunCaller
 from toolgent.store.personal_tokens import DISABLED, MEMBERSHIP, PASSWORD
 
 DAILY = ScheduleInput(cron="0 9 * * *", time_zone="UTC", message="report", expires_in_days=90)
+# 기록이 빈 Agent. 목록이 비면 role 규칙이다 (P91 5.2절)
+AGENT = FakeAgent()
 
 
 def lost(person: BoundPersonCheck, acts_as: ActsAs = BOUND) -> str | None:
@@ -70,12 +74,12 @@ def lost(person: BoundPersonCheck, acts_as: ActsAs = BOUND) -> str | None:
 )
 def test_binding_needs_a_role_in_the_tenant_that_grants_write_and_chat(rows, binds):
     person = person_check(LOCAL, FakeUsers(alice()), *rows)
-    assert asyncio.run(person.may_bind("alice", "default")) is binds
+    assert asyncio.run(person.may_bind("alice", FakeAgent())) is binds
 
 
 def test_header_mode_binds_and_checks_nobody():
     person = person_check(SETTINGS)
-    assert asyncio.run(person.may_bind("header", "default"))
+    assert asyncio.run(person.may_bind("header", FakeAgent()))
     assert lost(person, ActsAs(sub="header")) is None
 
 
@@ -90,6 +94,75 @@ def test_a_platform_admin_without_a_role_cannot_set_up_a_schedule():
     with pytest.raises(RunError):
         asyncio.run(service.run_now(FakeAgent(), user, "hi"))  # type: ignore[arg-type]
     assert schedules.docs == {} and runs.docs == {}
+
+
+def _listed(*, manage: tuple[str, ...] = ("bob",), use: tuple[str, ...] = ("bob",), **kw: Any):
+    """편집 목록과 대화 목록이 사람으로 이름 댄 Agent. 기본은 bob 만이다."""
+    access = ObjectAccess(
+        manage=ObjectSubjects(people=list(manage), groups=kw.pop("groups", [])),
+        use=ObjectSubjects(people=list(use)),
+    )
+    return FakeAgent(access=access, **kw)
+
+
+@pytest.mark.parametrize(
+    ("role", "agent", "binds"),
+    [
+        ("developer", _listed(), False),
+        ("developer", _listed(manage=("alice",)), True),
+        ("developer", _listed(owner="alice"), True),
+        # 대화 목록만으로는 고치지 못한다
+        ("developer", _listed(use=("alice",)), False),
+        ("tenant-admin", _listed(), True),
+        # 편집 목록이 이름 대도 role 이 agent:write 를 주지 않으면 묶이지 않는다
+        ("viewer", _listed(manage=("alice",)), False),
+    ],
+)
+def test_binding_needs_the_right_to_edit_the_agent(role, agent, binds):
+    """실행에 묶이는 사람은 그 Agent 를 고칠 수 있어야 한다 (P91 5.5절)."""
+    person = person_check(LOCAL, FakeUsers(alice()), ("alice", "default", role))
+    assert asyncio.run(person.may_bind("alice", agent)) is binds
+
+
+def test_a_person_off_the_edit_list_cannot_set_up_a_schedule():
+    person = person_check(LOCAL, FakeUsers(alice()), ("alice", "default", "developer"))
+    service = service_of(settings=LOCAL, person=person)
+    user = Principal(sub="alice", raw={"tv": 3})
+    with pytest.raises(RunError) as e:
+        asyncio.run(service.create_schedule(_listed(), user, DAILY))  # type: ignore[arg-type]
+    assert (e.value.status, e.value.code) == (403, "forbidden")
+
+
+def test_a_start_finds_access_lost_when_the_person_left_the_agents_lists():
+    """예약 실행은 편집 목록을, 다른 Agent 가 부른 실행은 대화 목록을 본다. 지나지 못하면 원인은
+    `access` 다. oidc 모드는 사람 기록의 그룹도 맞춘다."""
+    check = person_check(LOCAL, FakeUsers(alice()), ("alice", "default", "developer"))
+    scheduled = run_of(acts_as=BOUND)
+    assert asyncio.run(check.lost_for(scheduled, _listed())) == CAUSE_ACCESS
+    assert asyncio.run(check.lost_for(scheduled, _listed(manage=("alice",)))) is None
+    assert asyncio.run(check.lost_for(_called(False), _listed())) == CAUSE_ACCESS
+    assert asyncio.run(check.lost_for(_called(False), _listed(use=("alice",)))) is None
+    # 계정의 원인이 먼저다
+    stale_user = FakeUsers(alice(token_version=4))
+    stale = person_check(LOCAL, stale_user, ("alice", "default", "developer"))
+    assert asyncio.run(stale.lost_for(scheduled, _listed())) == CAUSE_PASSWORD
+
+    grouped = _listed(groups=["team-a"])
+    people = FakePeople(idp_person("alice", groups=["team-a"]))
+    oidc = person_check(OIDC, None, ("alice", "default", "developer"), people=people)
+    assert asyncio.run(oidc.lost_for(scheduled, grouped)) is None
+    assert asyncio.run(oidc.may_bind("alice", grouped))
+    outside = person_check(OIDC, None, ("alice", "default", "developer"), people=FakePeople())
+    assert asyncio.run(outside.lost_for(scheduled, grouped)) == CAUSE_ACCESS
+
+
+def test_a_call_needs_the_calling_person_to_chat_with_the_called_agent():
+    check = person_check(LOCAL, FakeUsers(alice()), ("alice", "default", "viewer"))
+    assert not asyncio.run(check.may_use("alice", _listed()))
+    assert asyncio.run(check.may_use("alice", _listed(use=("alice",))))
+    # 편집하는 사람은 대화도 한다 (5.2절)
+    assert asyncio.run(check.may_use("alice", _listed(manage=("alice",))))
+    assert asyncio.run(person_check(SETTINGS).may_use("header", _listed()))
 
 
 def test_a_developer_is_bound_with_their_token_version():
@@ -164,21 +237,21 @@ def test_a_called_run_needs_chat_only_while_a_scheduled_one_needs_write_too(
     """다른 Agent 가 부른 실행의 사람은 그 Agent 와 직접 대화할 수 있으면 된다 (P46 6.4절). 계정의
     확인은 같다."""
     check = person_check(LOCAL, FakeUsers(alice()), ("alice", "default", role))
-    assert asyncio.run(check.lost_for(run_of(acts_as=BOUND))) == scheduled
-    assert asyncio.run(check.lost_for(_called(False))) == called
+    assert asyncio.run(check.lost_for(run_of(acts_as=BOUND), AGENT)) == scheduled
+    assert asyncio.run(check.lost_for(_called(False), AGENT)) == called
     stale = person_check(LOCAL, FakeUsers(alice(token_version=4)), ("alice", "default", role))
-    assert asyncio.run(stale.lost_for(_called(False))) == CAUSE_PASSWORD
+    assert asyncio.run(stale.lost_for(_called(False), AGENT)) == CAUSE_PASSWORD
 
 
 def test_in_oidc_mode_a_called_run_is_checked_with_its_roots_bound():
     """뿌리가 채팅이면 대화형 한도, 실행이면 긴 한도다."""
     hours = FakePeople(idp_person("alice", age=timedelta(hours=2)))
     check = person_check(OIDC, None, ("alice", "default", "viewer"), people=hours)
-    assert asyncio.run(check.lost_for(_called(False))) == CAUSE_UNCONFIRMED
-    assert asyncio.run(check.lost_for(_called(True))) is None
+    assert asyncio.run(check.lost_for(_called(False), AGENT)) == CAUSE_UNCONFIRMED
+    assert asyncio.run(check.lost_for(_called(True), AGENT)) is None
     days = FakePeople(idp_person("alice", age=timedelta(days=8)))
     check = person_check(OIDC, None, ("alice", "default", "viewer"), people=days)
-    assert asyncio.run(check.lost_for(_called(True))) == CAUSE_UNCONFIRMED
+    assert asyncio.run(check.lost_for(_called(True), AGENT)) == CAUSE_UNCONFIRMED
 
 
 def test_oidc_runs_act_as_the_person_once_they_had_a_record():

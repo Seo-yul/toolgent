@@ -1,11 +1,12 @@
 """Agent 의 실행, 스케줄, 웹훅 트리거 라우트 (P41 2절).
 
 `agent:read` 가 읽고, `agent:write` 와 `agent:chat` 이 스케줄과 트리거를 만들고 바꾸고 멈추고 다시
-켜고 지우며 지금 실행한다. 트리거의 서명 비밀은 만들 때와 새로 만들 때 한 번만 보인다. 실행을
-멈추는 것은 `agent:read` 를 가진 그 실행의 묶인 사람과 `agent:approve` 다. `/me/runs-as-me` 는
-나에게 묶인 소스를 테넌트를 가로질러 보고 멈춘다. 지금 role 과 상관없다(R9). 기능을 켜기 전에는
-(`TOOLGENT_RUNS_ENABLED`) 모든 라우트가 404 다. OpenAPI 와 UI 타입에는 늘 보인다. 묶인 사람이 비서의
-사용자가 되고 트리거는 비밀을 돌려주므로 비서의 도구 표 밖이다(D31).
+켜고 지우며 지금 실행한다. 이 쓰기는 그 Agent 를 편집할 수 있는 사람만 한다 (P91 5.6절). 트리거의
+서명 비밀은 만들 때와 새로 만들 때 한 번만 보인다. 실행을 멈추는 것은 `agent:read` 를 가진 그
+실행의 묶인 사람과 `agent:approve` 다. `/me/runs-as-me` 는 나에게 묶인 소스를 테넌트를 가로질러 보고
+멈춘다. 지금 role 과 상관없다(R9). 기능을 켜기 전에는 (`TOOLGENT_RUNS_ENABLED`) 모든 라우트가 404
+다. OpenAPI 와 UI 타입에는 늘 보인다. 묶인 사람이 비서의 사용자가 되고 트리거는 비밀을 돌려주므로
+비서의 도구 표 밖이다(D31).
 """
 
 from __future__ import annotations
@@ -14,12 +15,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, status
 
-from toolgent.api._agent_proxy import (
-    APPROVE_SCOPE,
-    get_agent_or_404,
-    get_run_service,
-    is_approver,
-)
+from toolgent.api._agent_proxy import get_agent_or_404, get_run_service, is_approver
 from toolgent.api._common import (
     audit_target,
     forbidden,
@@ -29,7 +25,7 @@ from toolgent.api._common import (
     patched_values,
     with_agent_names,
 )
-from toolgent.api.agents import CHAT, READ, WRITE, Agents, Traces
+from toolgent.api.agents import CHAT, READ, WRITE, Agents, Managed, Traces
 from toolgent.api.deps import Tenant, User
 from toolgent.api.schemas import ERROR_RESPONSES
 from toolgent.api.schemas.agent_runs import (
@@ -52,6 +48,7 @@ from toolgent.api.schemas.agent_runs import (
 from toolgent.auth.principal import Principal
 from toolgent.services.runs.service import PAUSED_BY_HAND, RunService, ScheduleInput
 from toolgent.services.runs.triggers import RunTriggers, TriggerInput
+from toolgent.services.session_readers import APPROVE_SCOPE
 from toolgent.services.telemetry.traces import AgentTraces
 from toolgent.store.agent_runs import AgentRun, RunStatus
 from toolgent.store.agent_schedules import AgentSchedule
@@ -89,9 +86,10 @@ me_router = APIRouter(
 )
 
 
-def may_stop(run: AgentRun, user: Principal, tenant: str) -> bool:
-    """실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 테넌트의 `agent:approve` 다 (2절)."""
-    return run.acts_as.sub == user.sub or is_approver(user, tenant)
+def may_stop(run: AgentRun, user: Principal, agent: Agent) -> bool:
+    """실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 그 Agent 의 승인자(`agent:approve` 와
+    manage, P91 5.5절)다 (2절)."""
+    return run.acts_as.sub == user.sub or is_approver(user, agent)
 
 
 async def _schedule(service: RunService, tenant: str, agent_id: str, sid: str) -> AgentSchedule:
@@ -170,11 +168,10 @@ async def get_run(
     dependencies=[WRITE, CHAT],
 )
 async def run_now(
-    tenant: Tenant, user: User, store: Agents, service: Runs, agent_id: str, body: RunNowIn
+    tenant: Tenant, user: User, agent: Managed, service: Runs, body: RunNowIn
 ) -> AgentRun:
     """지금 실행. 요청한 사람으로 도는 실행 기록을 `starting` 으로 넣고 바로 답한다. Agent 의
     상한에 걸리면 429 agent_run_limit 이다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     return await service.run_now(agent, user, body.message)
 
 
@@ -187,12 +184,16 @@ async def run_now(
 async def cancel_run(
     tenant: Tenant, user: User, store: Agents, service: Runs, agent_id: str, run_id: str
 ) -> AgentRun:
-    """실행을 멈춘다. 묶인 사람은 자기에게 묶인 실행을, `agent:approve` 는 테넌트의 모든 실행을
-    멈춘다. 이미 끝난 실행에는 아무것도 하지 않고 그 기록을 그대로 답한다."""
-    await get_agent_or_404(store, tenant, agent_id)
+    """실행을 멈춘다. 묶인 사람은 자기에게 묶인 실행을, 승인자(`agent:approve` 와 그 Agent 의
+    manage, P91 5.5절)는 그 Agent 의 모든 실행을 멈춘다. 이미 끝난 실행에는 아무것도 하지 않고
+    그 기록을 그대로 답한다."""
+    agent = await get_agent_or_404(store, tenant, agent_id)
     run = await _run(service, tenant, agent_id, run_id)
-    if not may_stop(run, user, tenant):
-        raise forbidden(f"only the bound person or a holder of {APPROVE_SCOPE} stops this run")
+    if not may_stop(run, user, agent):
+        raise forbidden(
+            f"only the bound person or an approver ({APPROVE_SCOPE} and the right to edit this "
+            "agent) stops this run"
+        )
     return await service.stop(run)
 
 
@@ -214,11 +215,10 @@ async def list_schedules(
     dependencies=[WRITE, CHAT],
 )
 async def create_schedule(
-    tenant: Tenant, user: User, store: Agents, service: Runs, agent_id: str, body: ScheduleIn
+    tenant: Tenant, user: User, agent: Managed, service: Runs, body: ScheduleIn
 ) -> AgentSchedule:
     """스케줄을 만든다. 만든 사람이 묶인 사람이 된다. 규칙의 두 울림이 1년 안에 5분보다 가까우면
     422 schedule_too_frequent 이고, 실행의 전제 조건이 맞지 않으면 409 다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     return await service.create_schedule(agent, user, ScheduleInput(**body.model_dump()))
 
 
@@ -230,17 +230,15 @@ async def create_schedule(
 async def update_schedule(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    agent: Managed,
     service: Runs,
-    agent_id: str,
     schedule_id: str,
     body: SchedulePatch,
 ) -> AgentSchedule:
     """보낸 칸만 바꾼다. 바꾼 사람에게 다시 묶고 만료와 다음 울림을 지금부터 센다. 만료 길이를
     보내지 않으면 지난번에 고른 길이로 센다."""
     sent = patched_fields(body)
-    agent = await get_agent_or_404(store, tenant, agent_id)
-    schedule = await _schedule(service, tenant, agent_id, schedule_id)
+    schedule = await _schedule(service, tenant, agent.id, schedule_id)
     return await service.update_schedule(
         agent, schedule, user, **patched_values(body, sent, skip=())
     )
@@ -251,12 +249,9 @@ async def update_schedule(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[WRITE, CHAT],
 )
-async def delete_schedule(
-    tenant: Tenant, store: Agents, service: Runs, agent_id: str, schedule_id: str
-) -> None:
+async def delete_schedule(tenant: Tenant, agent: Managed, service: Runs, schedule_id: str) -> None:
     """지우고 그 스케줄의 열린 실행을 중지처럼 끝낸다."""
-    await get_agent_or_404(store, tenant, agent_id)
-    await service.delete_schedule(await _schedule(service, tenant, agent_id, schedule_id))
+    await service.delete_schedule(await _schedule(service, tenant, agent.id, schedule_id))
 
 
 @router.post(
@@ -265,11 +260,10 @@ async def delete_schedule(
     dependencies=[WRITE, CHAT],
 )
 async def pause_schedule(
-    tenant: Tenant, store: Agents, service: Runs, agent_id: str, schedule_id: str
+    tenant: Tenant, agent: Managed, service: Runs, schedule_id: str
 ) -> AgentSchedule:
     """멈추고 그 스케줄의 열린 실행을 중지처럼 끝낸다. 묶인 사람은 바꾸지 않는다."""
-    await get_agent_or_404(store, tenant, agent_id)
-    schedule = await _schedule(service, tenant, agent_id, schedule_id)
+    schedule = await _schedule(service, tenant, agent.id, schedule_id)
     return await service.pause_schedule(schedule, PAUSED_BY_HAND)
 
 
@@ -279,11 +273,10 @@ async def pause_schedule(
     dependencies=[WRITE, CHAT],
 )
 async def resume_schedule(
-    tenant: Tenant, user: User, store: Agents, service: Runs, agent_id: str, schedule_id: str
+    tenant: Tenant, user: User, agent: Managed, service: Runs, schedule_id: str
 ) -> AgentSchedule:
     """다시 켠다. 다시 켠 사람에게 묶고 만료와 다음 울림을 지금부터 센다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
-    schedule = await _schedule(service, tenant, agent_id, schedule_id)
+    schedule = await _schedule(service, tenant, agent.id, schedule_id)
     return await service.resume_schedule(agent, schedule, user)
 
 
@@ -306,11 +299,10 @@ async def list_triggers(
     dependencies=[WRITE, CHAT],
 )
 async def create_trigger(
-    tenant: Tenant, user: User, store: Agents, triggers: Triggers, agent_id: str, body: TriggerIn
+    tenant: Tenant, user: User, agent: Managed, triggers: Triggers, body: TriggerIn
 ) -> dict[str, Any]:
     """트리거를 만든다. 만든 사람이 묶인 사람이 되고 서명 비밀은 이 답에만 있다. 실행의 전제
     조건이나 트리거 규칙(쓰기 Tool 의 승인 규칙)이 맞지 않으면 409 다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
     trigger, secret = await triggers.create(agent, user, TriggerInput(**body.model_dump()))
     return trigger_out(trigger, secret)
 
@@ -323,17 +315,15 @@ async def create_trigger(
 async def update_trigger(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    agent: Managed,
     service: Runs,
     triggers: Triggers,
-    agent_id: str,
     trigger_id: str,
     body: TriggerPatch,
 ) -> dict[str, Any]:
     """보낸 칸만 바꾼다. 이름 말고 무엇이든 바꾸면 바꾼 사람에게 다시 묶고 만료를 새로 센다."""
     sent = patched_fields(body)
-    agent = await get_agent_or_404(store, tenant, agent_id)
-    trigger = await _trigger(service, tenant, agent_id, trigger_id)
+    trigger = await _trigger(service, tenant, agent.id, trigger_id)
     updated = await triggers.update(agent, trigger, user, **patched_values(body, sent, skip=()))
     return trigger_out(updated)
 
@@ -344,11 +334,10 @@ async def update_trigger(
     dependencies=[WRITE, CHAT],
 )
 async def delete_trigger(
-    tenant: Tenant, store: Agents, service: Runs, triggers: Triggers, agent_id: str, trigger_id: str
+    tenant: Tenant, agent: Managed, service: Runs, triggers: Triggers, trigger_id: str
 ) -> None:
     """지우고 그 열린 실행을 중지처럼 끝내며 서명 비밀을 뺀다."""
-    await get_agent_or_404(store, tenant, agent_id)
-    await triggers.delete(await _trigger(service, tenant, agent_id, trigger_id))
+    await triggers.delete(await _trigger(service, tenant, agent.id, trigger_id))
 
 
 @router.post(
@@ -359,15 +348,13 @@ async def delete_trigger(
 async def rotate_trigger_secret(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    agent: Managed,
     service: Runs,
     triggers: Triggers,
-    agent_id: str,
     trigger_id: str,
 ) -> dict[str, Any]:
     """서명 비밀을 새로 만든다. 새 비밀은 이 답에만 있고 앞 비밀은 24시간 더 받는다. 다시 묶는다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
-    trigger = await _trigger(service, tenant, agent_id, trigger_id)
+    trigger = await _trigger(service, tenant, agent.id, trigger_id)
     rotated, secret = await triggers.rotate(agent, trigger, user)
     return trigger_out(rotated, secret)
 
@@ -378,11 +365,10 @@ async def rotate_trigger_secret(
     dependencies=[WRITE, CHAT],
 )
 async def pause_trigger(
-    tenant: Tenant, store: Agents, service: Runs, triggers: Triggers, agent_id: str, trigger_id: str
+    tenant: Tenant, agent: Managed, service: Runs, triggers: Triggers, trigger_id: str
 ) -> dict[str, Any]:
     """멈추고 그 열린 실행을 중지처럼 끝낸다. 묶인 사람은 바꾸지 않는다."""
-    await get_agent_or_404(store, tenant, agent_id)
-    trigger = await _trigger(service, tenant, agent_id, trigger_id)
+    trigger = await _trigger(service, tenant, agent.id, trigger_id)
     return trigger_out(await triggers.pause(trigger))
 
 
@@ -394,15 +380,13 @@ async def pause_trigger(
 async def resume_trigger(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    agent: Managed,
     service: Runs,
     triggers: Triggers,
-    agent_id: str,
     trigger_id: str,
 ) -> dict[str, Any]:
     """다시 켠다. 다시 켠 사람에게 묶고 만료를 새로 센다."""
-    agent = await get_agent_or_404(store, tenant, agent_id)
-    trigger = await _trigger(service, tenant, agent_id, trigger_id)
+    trigger = await _trigger(service, tenant, agent.id, trigger_id)
     return trigger_out(await triggers.resume(agent, trigger, user))
 
 

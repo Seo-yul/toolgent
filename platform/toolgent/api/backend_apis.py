@@ -40,7 +40,7 @@ from toolgent.api._common import (
     read_capped,
     references_out,
 )
-from toolgent.api._owners import OwnedKind, mount_owner_routes, owners_for
+from toolgent.api._owners import OwnedKind, judged, mount_owner_routes, owners_for
 from toolgent.api.deps import (
     BackendAPIs,
     Files,
@@ -68,6 +68,7 @@ from toolgent.api.schemas.backend_apis import (
     VersionSourceOut,
 )
 from toolgent.api.schemas.references import ReferencesResponse
+from toolgent.auth.object_access import require_act
 from toolgent.config import Settings
 from toolgent.names import check_name_unchanged, validate_display_name, validate_name
 from toolgent.pipeline.verdict import verdict_of
@@ -86,7 +87,21 @@ logger = logging.getLogger("toolgent.backend_apis")
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/backend-apis", tags=["backend-apis"])
 KIND = "backend_api"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="api_id",
+    read=Depends(require_scope("backend:read")),
+    load=lambda request, tenant, api_id: _get_or_404(
+        request.app.state.backend_apis, tenant, api_id
+    ),
+    store=lambda request: request.app.state.backend_apis,
+)
 BackendAPIOwners = owners_for(KIND)
+# 접속 정보, 버전, 토큰을 바꾸고 지우는 라우트는 이 Backend API 를 편집할 수 있는 사람만 부른다
+# (P91 5.6절). 판정한 문서를 받으므로 핸들러가 다시 읽지 않는다
+Managed = Annotated[BackendAPI, judged(OWNED, "manage")]
 
 
 def get_backend_api_service(request: Request) -> bp.BackendAPIService:
@@ -106,10 +121,11 @@ async def _version_or_404(
     store: BackendAPIs, tenant: str, api_id: str, version: int
 ) -> tuple[BackendAPI, BackendAPIVersion]:
     profile = await _get_or_404(store, tenant, api_id)
-    v = await store.get_version(profile.id, version)
-    if v is None:
-        raise not_found(f"version {version} not found")
-    return profile, v
+    return profile, await _version_of(store, profile, version)
+
+
+async def _version_of(store: BackendAPIs, profile: BackendAPI, version: int) -> BackendAPIVersion:
+    return or_404(await store.get_version(profile.id, version), "version", str(version))
 
 
 def _profile_out(p: BackendAPI, latest: BackendAPIVersion | None) -> dict[str, Any]:
@@ -257,6 +273,7 @@ async def convert_spec(
 async def upload_spec(
     tenant: Tenant,
     user: User,
+    store: BackendAPIs,
     service: BackendAPISvc,
     settings: Settings_,
     file: Annotated[UploadFile, File()],
@@ -268,8 +285,12 @@ async def upload_spec(
     soap_headers_secret: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
     """스펙을 올려 새 버전을 만든다. 프로필이 없으면 접속 정보와 함께 만들고,
-    있으면 명시된 접속 정보 필드만 덮어쓴다. display_name 은 없으면 name 이다 (D24)."""
+    있으면 명시된 접속 정보 필드만 덮어쓴다. display_name 은 없으면 name 이다 (D24). 있는
+    프로필에 올리는 것은 그 프로필의 편집이라 편집할 수 있는 사람만 된다 (P91 5.6절)."""
     name = validate_name(name)
+    existing = await store.get_by_name(tenant, name)
+    if existing is not None:
+        require_act(user, existing, "manage")
     display_v = validate_display_name(display_name, default=name)
     # 접속 정보는 본문을 읽기 전에 검사한다. 둘 다 틀리면 예전처럼 422 가 413 보다 먼저다
     connection = bp.UploadConnection.of(endpoint, auth, credential_secret, soap_headers_secret)
@@ -334,15 +355,13 @@ class ProfilePatch(BaseModel):
     dependencies=[Depends(require_scope("backend:write"))],
 )
 async def patch_backend_api(
-    tenant: Tenant,
+    profile: Managed,
     store: BackendAPIs,
     service: BackendAPISvc,
-    api_id: str,
     patch: ProfilePatch,
     user: User,
     owners: BackendAPIOwners,
 ) -> dict[str, Any]:
-    profile = await _get_or_404(store, tenant, api_id)
     sent = patched_fields(patch)
     if "name" in sent:
         # name 은 생성 뒤 바꿀 수 없다 (D24). 같은 값이면 통과, 다르면 422 name_immutable
@@ -399,13 +418,8 @@ async def backend_api_references(
     dependencies=[Depends(require_scope("backend:write"))],
 )
 async def delete_backend_api(
-    tenant: Tenant,
-    store: BackendAPIs,
-    service: BackendAPISvc,
-    api_id: str,
-    force: bool = False,
+    profile: Managed, service: BackendAPISvc, force: bool = False
 ) -> dict[str, Any]:
-    profile = await _get_or_404(store, tenant, api_id)
     revoked = await service.delete(profile, force=force)
     return {"id": profile.id, "deleted": True, "revoked_token_ids": revoked}
 
@@ -468,10 +482,7 @@ def _token_out(t: BackendAPIToken) -> dict[str, Any]:
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_scope("backend:write"))],
 )
-async def create_token(
-    tenant: Tenant, store: BackendAPIs, api_id: str, request: Request
-) -> dict[str, Any]:
-    profile = await _get_or_404(store, tenant, api_id)
+async def create_token(profile: Managed, store: BackendAPIs, request: Request) -> dict[str, Any]:
     label, scope = await _read_token_request(request)
     token, digest = issue_token()
     tok = await store.create_token(profile.id, digest, label, scope)
@@ -500,10 +511,7 @@ async def list_tokens(tenant: Tenant, store: BackendAPIs, api_id: str) -> list[d
     response_model=TokenRevokeResponse,
     dependencies=[Depends(require_scope("backend:write"))],
 )
-async def revoke_token(
-    tenant: Tenant, store: BackendAPIs, api_id: str, token_id: str
-) -> dict[str, Any]:
-    profile = await _get_or_404(store, tenant, api_id)
+async def revoke_token(profile: Managed, store: BackendAPIs, token_id: str) -> dict[str, Any]:
     if not await store.revoke_token(profile.id, token_id):
         raise not_found(f"token {token_id} not found")
     return {"token_id": token_id, "revoked": True}
@@ -650,12 +658,12 @@ async def _refine_changes(
 )
 async def apply_draft(
     tenant: Tenant,
+    profile: Managed,
     store: BackendAPIs,
     files: Files,
     service: BackendAPISvc,
     settings: Settings_,
     request: Request,
-    api_id: str,
     version: int,
     body: ApplyDraftRequest,
 ) -> JSONResponse:
@@ -664,7 +672,7 @@ async def apply_draft(
     최신 버전의 source_sha256 과 같으면 200 에 그 버전을 돌려주고 새로 만들지 않는다."""
     if (body.job_id is None) == (body.minify is None):
         raise error(422, "invalid_request", "send exactly one of job_id or minify")
-    profile, v = await _version_or_404(store, tenant, api_id, version)
+    v = await _version_of(store, profile, version)
     original = await bp.original_spec(files, v)
 
     if body.job_id is not None:
@@ -696,15 +704,4 @@ async def apply_draft(
     return JSONResponse(status_code=201, content=_version_out(new, full_report=False))
 
 
-mount_owner_routes(
-    router,
-    OwnedKind(
-        kind=KIND,
-        id_param="api_id",
-        read=Depends(require_scope("backend:read")),
-        load=lambda request, tenant, api_id: _get_or_404(
-            request.app.state.backend_apis, tenant, api_id
-        ),
-        store=lambda request: request.app.state.backend_apis,
-    ),
-)
+mount_owner_routes(router, OWNED)

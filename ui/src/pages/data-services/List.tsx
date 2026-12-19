@@ -17,6 +17,7 @@ import { ActionTD, ActionTH, ListTR, NameTD, Table, TBody, TD, TH, THead } from 
 import { useT } from "@/i18n";
 import type { DeleteTarget } from "@/lib/deletion";
 import { nameSearchText } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { useTenant } from "@/lib/tenant";
 import { formatDate } from "@/lib/utils";
 import { dataServicesKey } from "@/lib/queryKeys";
@@ -90,7 +91,7 @@ export function DataServiceListPage() {
                     )}
                   </TD>
                   <ActionTD>
-                    <RowDeleteButton name={d.name} onClick={() => setTarget({ id: d.id, name: d.name })} />
+                    <RowDeleteButton name={d.name} lockedReason={manageLockedText(t, d)} onClick={() => setTarget({ id: d.id, name: d.name })} />
                   </ActionTD>
                 </ListTR>
               ))

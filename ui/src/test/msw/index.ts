@@ -46,6 +46,8 @@
  *   assistant.ts     /assistant (config·sessions·turns SSE·decisions SSE), assistantState (D31)
  *   usage.ts         /usage, /admin/usage, /usage/reprice, /settings/pricing (P37), usageState
  *   llm-gateway.ts   /settings/llm-gateway, /agents/{id}/llm-token/rotate (P38), llmGatewayState
+ *   people.ts        /tenants/{tenant}/people (P91), peopleState, 받는 사람의 규칙(ownerRef·invalidOwner)
+ *   ownership.ts     여섯 종류의 /{종류}/{id}/owner·access (P91)
  *
  * index 자신은 핸들러 전부(`allHandlers`)와 vitest 의 `server`, 요청을 붙드는 `holdRequest`, 테스트마다 부르는
  * `resetMswState` 를 낸다.
@@ -81,6 +83,8 @@ import { llmGatewayHandlers, resetLlmGatewayState } from "./llm-gateway";
 import { mcpMetricsHandlers } from "./mcp-metrics";
 import { mcpServerHandlers, resetMcpServerState } from "./mcp-servers";
 import { oauthHandlers, resetConsentState } from "./oauth";
+import { ownershipHandlers } from "./ownership";
+import { peopleHandlers, resetPeopleState } from "./people";
 import { grantHandlers, resetGrantState } from "./oauth-grants";
 import { referenceHandlers, resetReferencesState } from "./references";
 import { resetSkillState, skillHandlers } from "./skills";
@@ -124,6 +128,8 @@ export * from "./runs";
 export * from "./assistant";
 export * from "./usage";
 export * from "./llm-gateway";
+export * from "./people";
+export * from "./ownership";
 
 /**
  * 핸들러 전부. 한 요청에 둘이 맞으면 앞의 것이 답하므로 순서가 뜻을 가진다(Advanced 의 /mcp-servers/{id}/manifest 가
@@ -131,6 +137,9 @@ export * from "./llm-gateway";
  */
 export const allHandlers: HttpHandler[] = [
   ...advancedHandlers,
+  // 소유자와 접근 기록, 테넌트의 사람 디렉터리 (P91)
+  ...peopleHandlers,
+  ...ownershipHandlers,
   // 인증·설정·멤버·감사 (P7 단위 7), 개인 MCP 토큰 (P32), MCP 클라이언트 연결 동의와 연결 (P33)
   ...authSettingsHandlers,
   ...localAuthHandlers,
@@ -179,6 +188,7 @@ export const allHandlers: HttpHandler[] = [
  */
 export function resetMswState(): void {
   received.length = 0;
+  resetPeopleState();
   resetAuthConfigState();
   resetLocalLoginState();
   resetApprovalChoiceState();

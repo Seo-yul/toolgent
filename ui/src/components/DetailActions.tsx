@@ -13,6 +13,9 @@
  *
  * `onUndeploy` 를 주지 않으면 그 버튼은 서지 않는다. 돌고 있지 않거나 배포 권한이 없을 때다. 복제·삭제도 같다. 배포가 없는
  * Skill 상세는 권한(복제는 consume·skill:write, 삭제는 manage)이 있을 때만 그 둘을 넘긴다.
+ *
+ * `locked` 는 편집 목록에 없다는 뜻이다 (P91 5.8절). 배포 해제와 삭제는 선 채로 꺼지고, 복제는 새 객체를 만드는 일이라 그대로 산다.
+ * 까닭은 화면이 머리 아래 한 줄(`ManageLockedNote`)로 적는다.
  */
 import { CopyPlus, PowerOff, Trash2 } from "lucide-react";
 
@@ -22,11 +25,13 @@ import { useT } from "@/i18n";
 
 export function DetailActions({
   busy,
+  locked = false,
   onUndeploy,
   onClone,
   onDelete,
 }: {
   busy?: boolean;
+  locked?: boolean;
   /** 없으면 배포 해제 버튼을 그리지 않는다. */
   onUndeploy?: () => void;
   /** 없으면 복제 버튼을 그리지 않는다. */
@@ -39,7 +44,7 @@ export function DetailActions({
   return (
     <>
       {onUndeploy ? (
-        <Button variant="danger" data-testid="undeploy-button" disabled={busy} onClick={onUndeploy}>
+        <Button variant="danger" data-testid="undeploy-button" disabled={busy || locked} onClick={onUndeploy}>
           <PowerOff size={14} />
           {text.undeploy}
         </Button>
@@ -50,7 +55,7 @@ export function DetailActions({
         </IconButton>
       ) : null}
       {onDelete ? (
-        <IconButton label={t.common.delete} testId="delete-button" danger bordered disabled={busy} onClick={onDelete}>
+        <IconButton label={t.common.delete} testId="delete-button" danger bordered disabled={busy || locked} onClick={onDelete}>
           <Trash2 size={16} />
         </IconButton>
       ) : null}
