@@ -79,6 +79,7 @@ export const errors = {
     source_not_found:
       "원본 Backend API 나 버전을 찾을 수 없습니다. 목록에서 다시 선택해 주세요.",
     session_not_found: "세션을 찾을 수 없습니다. 새 대화를 시작해 주세요.",
+    session_closed: "세션이 닫혀 이어 쓸 수 없습니다. 새 대화를 시작해 주세요.",
     secret_missing: "필요한 Secret 이 클러스터에 없습니다. Secret 을 다시 만들거나 이름을 확인해 주세요.",
     instance_token_missing:
       "토큰 Secret 이 없습니다. 다시 배포한 뒤에 시도해 주세요.",

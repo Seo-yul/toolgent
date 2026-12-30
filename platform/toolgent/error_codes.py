@@ -392,6 +392,8 @@ STATUS: dict[str, int] = {
     "secret_not_shareable": 422,
     # TOOLGENT_SERVICE_ACCOUNTS=off 인 배포본에서 서비스 어카운트를 넓히려 했다 (P53b 6.7절)
     "service_accounts_off": 409,
+    # 닫힌 대화에 결정을 보냈다. 런타임의 결정과 같은 답이다 (P90 5.5절)
+    "session_closed": 410,
     "session_not_found": 404,
     "signer_unavailable": 503,
     "skill_limit": 409,

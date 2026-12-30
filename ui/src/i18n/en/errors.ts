@@ -60,6 +60,7 @@ export const errors: Messages["errors"] = {
     unknown_mcp_server: "Could not find the connected MCP Server. It may have been deleted, so check the MCP Servers list.",
     source_not_found: "Could not find the source Backend API or version. Select it again from the list.",
     session_not_found: "Could not find the session. Start a new conversation.",
+    session_closed: "This session is closed and cannot be continued. Start a new conversation.",
     secret_missing: "A required Secret is missing from the cluster. Create the Secret again or check its name.",
     instance_token_missing: "The token Secret is missing. Deploy again to recreate it, then try again.",
 

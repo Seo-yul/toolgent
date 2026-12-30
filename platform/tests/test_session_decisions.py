@@ -23,7 +23,14 @@ from fastapi.responses import StreamingResponse
 from tests.helpers.agent_runtime import DeployedAgent, deployed_agent
 from tests.helpers.auth import as_principal
 from tests.helpers.http import detail_code
-from tests.helpers.runtime import drop_route, record_call, runtime_refusal, sse
+from tests.helpers.runtime import (
+    drop_route,
+    record_call,
+    replace_get,
+    runtime_refusal,
+    session_row,
+    sse,
+)
 from tests.helpers.source import AGENT_RUNTIME, read_source
 from toolgent.api._agent_proxy import REDUCED_EVENTS, reduced_event, reduced_sse
 from toolgent.auth import rbac
@@ -203,6 +210,27 @@ def test_a_decision_with_nothing_waiting_answers_not_pending(client, agent):
     drop_route(agent.runtime, "/sessions/{sid}/pending")
     agent.runtime.get("/sessions/{sid}/pending")(nothing_waits)
     assert detail_code(_decide(client, agent, "s1", {"type": "approve"})) == (409, "not_pending")
+
+
+def test_a_decision_on_a_closed_session_answers_session_closed(client, agent):
+    """닫힌 세션(TTL 이 지난 것 포함)의 대기 요청 읽기도 404 not_pending 이다. 결정은 런타임의
+    결정과 같은 410 session_closed 이고, 소유자도 승인자도 아니면 403 not_session_owner 다."""
+
+    async def nothing_waits(sid: str, request: Request):
+        return runtime_refusal(404, "not_pending", "승인 대기 중인 세션이 아니다")
+
+    async def closed(sid: str, request: Request):
+        owner = "someone-else" if sid == "other" else "header"
+        return {"session": {**session_row(sid, owner), "status": "closed"}, "pending": False}
+
+    replace_get(agent.runtime, "/sessions/{sid}/pending", nothing_waits)
+    replace_get(agent.runtime, "/sessions/{sid}", closed)
+    approve = {"type": "approve"}
+    assert detail_code(_decide(client, agent, "s1", approve)) == (410, "session_closed")
+    # 승인자는 남의 닫힌 세션에서도 같은 답을 받는다
+    assert detail_code(_decide(client, agent, "other", approve)) == (410, "session_closed")
+    with as_principal(client, "viewer", rbac.VIEWER):
+        assert detail_code(_decide(client, agent, "other", approve)) == (403, "not_session_owner")
 
 
 def test_the_runtime_stream_closes_when_the_client_leaves():

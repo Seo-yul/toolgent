@@ -47,6 +47,7 @@ from toolgent.api._agent_proxy import (
     get_turns,
     is_approver,
     not_session_owner,
+    owned_session,
     owner_of,
     proxied_sse,
     read_by_grant,
@@ -123,8 +124,9 @@ from toolgent.services.agent_templates import templates
 from toolgent.services.agents import AgentService, GraphReview
 from toolgent.services.approval_choices import ApprovalChoiceService, strip_remember
 from toolgent.services.chat_uploads import ChatUploadService
-from toolgent.services.runs.approvals import RunApprovals
+from toolgent.services.runs.approvals import SESSION_CLOSED, RunApprovals
 from toolgent.services.runs.service import RunService
+from toolgent.services.runs.watch import CLOSED_SESSION_STATUS
 from toolgent.services.session_readers import (
     APPROVE_SCOPE,
     INSPECT_SCOPE,
@@ -1088,7 +1090,7 @@ async def decision_answer(
         pending = await read_pending(service, doc, session_id, user, approver)
         owner = owner_of(pending)
     except HTTPException as e:
-        run = await _run_not_waiting(approvals, doc, session_id, e)
+        run = await _run_not_waiting(service, approvals, doc, session_id, user, approver, e)
         pending, owner = {}, run.acts_as.sub
     whole = owner == user.sub
     if not whole and holds_input(decisions):
@@ -1101,17 +1103,29 @@ async def decision_answer(
 
 
 async def _run_not_waiting(
-    approvals: RunApprovals | None, doc: Agent, session_id: str, refusal: HTTPException
+    service: AgentService,
+    approvals: RunApprovals | None,
+    doc: Agent,
+    session_id: str,
+    user: Principal,
+    approver: bool,
+    refusal: HTTPException,
 ) -> AgentRun:
     """대기 요청 읽기의 거절이 기다리는 것이 없다는 404(`NOT_WAITING`)이고 그 세션이 실행
     세션이면 그 실행이다. 아니면 거절을 올린다. 실행 세션이 아닌 세션의 not_pending 은 런타임의
-    결정 경로와 같은 409 다."""
+    결정 경로와 같은 답이다. 대기 요청 읽기는 닫힌 세션(TTL 이 지난 것 포함)에도 not_pending 이라
+    세션을 한 번 읽어 가른다. 닫혔으면 410 session_closed, 아니면 409 다."""
     code = detail_of(refusal).get("code")
     if refusal.status_code == 404 and code in NOT_WAITING:
         run = await approvals.run_of(doc.tenant, doc.id, session_id) if approvals else None
         if run is not None:
             return run
         if code == NOT_PENDING:
+            body = await owned_session(
+                service, doc, session_id, user, approver=approver, view="progress"
+            )
+            if (session_row_of(body) or {}).get("status") == CLOSED_SESSION_STATUS:
+                raise error(410, SESSION_CLOSED, "the session is closed")
             raise error(409, NOT_PENDING, str(detail_of(refusal).get("detail") or ""))
     raise refusal
 

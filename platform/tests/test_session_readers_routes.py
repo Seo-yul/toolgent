@@ -461,6 +461,8 @@ WRAPPER_CALLERS = {
     ("api/agent_evaluation.py", "copy_rated_turn", "runtime_session"),
     ("api/agent_feedback.py", "put_turn_feedback", "owned_session"),
     ("api/agent_preview.py", "get_agent_preview_session", "owned_session"),
+    # 닫힌 세션인지(`status`)만 보고 내용은 돌려주지 않는다
+    ("api/agents.py", "_run_not_waiting", "owned_session"),
     ("api/agents.py", "decision_answer", "read_pending"),
     ("api/agents.py", "pending_of", "read_pending"),
 }
