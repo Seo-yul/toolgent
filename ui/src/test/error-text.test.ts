@@ -33,6 +33,9 @@ const ONE_SENTENCE_CODES = new Set([
   "refused_image_not_shareable",
   "secret_not_shareable",
   "env_must_be_secret",
+  // P91 화면 문구 표에서 한 문장인 소유자 넘기기와 Gateway 의 대화 목록 오류다
+  "invalid_owner",
+  "use_unsupported",
 ]);
 
 /**

@@ -386,6 +386,22 @@ export type HubAccessInput = Schemas["Access"];
 export type HubPermissions = Schemas["PermissionsOut"];
 
 export type HubItem = Schemas["HubItemWithStatus"];
+
+// -- 소유자와 접근 기록 (P91 5.1~5.4절, D121) -------------------------------------------------
+
+/** 여섯 종류의 기록이 갖는 두 동작. use 는 Agent 만 받는다(422 use_unsupported). */
+export type ObjectAction = "manage" | "use";
+export const OBJECT_ACTIONS: readonly ObjectAction[] = ["manage", "use"] as const;
+/** 소유자, 목록에 이름 댄 사람. name 은 디렉터리의 이름이고 없으면 sub 다. member 가 거짓이면 테넌트에서 나간 사람이다. */
+export type PersonRef = Schemas["PersonRefOut"];
+export type ObjectSubjects = Schemas["ObjectSubjectsOut"];
+export type ObjectAccess = Schemas["ObjectAccessOut"];
+export type ObjectAccessInput = Schemas["ObjectAccessIn"];
+export type ObjectPermissions = Schemas["ObjectPermissionsOut"];
+/** 여섯 종류의 owner·access 라우트의 답. 상세와 목록의 같은 칸을 바꾼다. */
+export type Ownership = Schemas["OwnershipOut"];
+/** `GET /tenants/{tenant}/people` 의 한 줄. developer 이상만 읽는다(people:read). */
+export type TenantPerson = Schemas["TenantPersonOut"];
 export type HubManifestDoc = Schemas["HubManifestDocument"];
 /** 도구 하나가 스스로 말하는 것 (D48). 저장된 값이 아니라 도구 탭이 그때 물어본 값이다. */
 export type HubTool = Schemas["HubToolOut"];
@@ -830,7 +846,7 @@ export type TraceSpan = Schemas["TraceSpanOut"];
 /**
  * `GET /agents/{id}/events`. `agent_events` 한 줄이다(플랫폼 `AgentEventOut`). 런타임이 밀어 보냈거나(`source: push`) 수집기가
  * 파드 로그에서 읽은 것(`log`)이다. 갈래는 `event`, 주체는 `user_sub` 이고 턴 본문(`usage`·`tool_calls`)은 `data` 안이다.
- * 본문(`body`)은 record_bodies 가 켜졌을 때만 있고 `agent:approve` 에게만 온다.
+ * 본문(`body`)은 record_bodies 가 켜졌을 때만 있고 그 줄의 대화를 읽을 수 있는 사람에게만 온다. 뺀 줄에는 `body_hidden` 이 붙는다.
  */
 export type AgentEvent = Schemas["AgentEventOut"];
 

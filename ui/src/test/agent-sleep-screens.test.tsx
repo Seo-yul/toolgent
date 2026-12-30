@@ -54,6 +54,14 @@ describe("agent sleep (screens that poll)", () => {
     expect(screen.queryByTestId("approval-sleeping")).not.toBeInTheDocument();
   });
 
+  it("대화할 수 있는 사람에 없으면 깨우기 단추가 꺼지고 그 까닭을 title 로 말한다", async () => {
+    agentState.items = [{ ...asleepAgentFixture(), permissions: { manage: false, use: false, owner: false } }];
+    render(<TestApp initialPath="/agents/ag-support?tab=sessions" />);
+    const wake = await screen.findByTestId("sessions-sleeping-wake");
+    expect(wake).toBeDisabled();
+    expect(wake).toHaveAttribute("title", "이 Agent 와 대화할 수 있는 사람에 들어 있지 않습니다.");
+  });
+
   it("잠들 때 수를 읽지 못했으면 승인함은 수를 말하지 않는다", async () => {
     const asleep = asleepAgentFixture();
     agentState.items = [{ ...asleep, status: { ...asleep.status!, pending_approvals: null, active_sessions: null } }];

@@ -233,6 +233,26 @@ def test_reading_the_pending_call_of_another_persons_session_is_audited(client, 
         )
 
 
+def test_an_approver_off_the_edit_list_reads_and_decides_only_their_own(client, agent, mongo):
+    """승인자는 `agent:approve` 와 그 Agent 의 manage 를 함께 가진 사람이다 (P91 5.5절). 편집
+    목록이 다른 사람만 이름 대면 developer 에게 남의 세션의 상세와 보류 요청과 결정이 403 이고,
+    열린 공유도 읽지 못한다. 이름 댄 developer 는 다시 승인자라 공유로 읽는다."""
+    with as_principal(client, "someone-else", rbac.VIEWER):
+        assert client.put(_url(agent, "other", "/share")).status_code == 200
+    mongo["agents"].update_one({"_id": agent.id}, {"$set": {"access.manage.people": ["boss"]}})
+    refused = (403, "not_session_owner")
+    with as_principal(client, "dev", rbac.DEVELOPER):
+        assert detail_code(client.get(_url(agent, "other"))) == refused
+        assert detail_code(client.get(_url(agent, "other", "/pending"))) == refused
+        decided = client.post(
+            _url(agent, "other", "/decisions"), json={"decisions": [{"type": "approve"}]}
+        )
+        assert detail_code(decided) == refused
+    with as_principal(client, "boss", rbac.DEVELOPER):
+        shared = client.get(_url(agent, "other")).json()
+    assert shared["session"]["access"] == BY_SHARE and _whole(shared)
+
+
 # -- 트레이스와 이벤트 ----------------------------------------------------------------------------
 
 

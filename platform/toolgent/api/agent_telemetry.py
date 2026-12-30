@@ -2,16 +2,19 @@
 
 - 지표(`agent:read`): 런타임의 지금 상태와, 창 안의 모든 레플리카를 이벤트 저장소와 원장에서 센 수다
 - 이벤트(`audit:read`): 다른 사람의 `user_sub` 가 보이므로 감사 읽기 scope 다. 답변 피드백은
-  `agent:approve` 만 본다. 피드백은 같은 목록의 `turn_start` 와 이으면 누가 어떤 평가를 남겼는지
+  승인자만 본다. 피드백은 같은 목록의 `turn_start` 와 이으면 누가 어떤 평가를 남겼는지
   드러나기 때문이다. 본문은 그 줄의 대화를 읽는 사람, 곧 소유자(`owner_sub`, 없으면 `user_sub`)와
   공유·열람으로 읽는 사람만 본다(P90 5.2절). 허락으로 본문을 받은 줄이 있으면 그 읽기는 감사에
   남는다. 미리 보기의 줄은 그 사람만 본다
-- 턴과 트레이스(`agent:read`): 세션 소유자나 `agent:approve` 만 본다. 소유자는 그 세션(실행)의
+- 턴과 트레이스(`agent:read`): 세션 소유자나 승인자만 본다. 소유자는 그 세션(실행)의
   `turn_start` 가 실은 `user_sub` 이다. 아직 정할 수 없으면(turn_start 가 오기 전이거나 보관이
-  지났다) `agent:approve` 가 아닌 사람에게는 404 다. 막 끝난 턴을 여는 트레이스 창이 그 404 를 보고
+  지났다) 승인자가 아닌 사람에게는 404 다. 막 끝난 턴을 여는 트레이스 창이 그 404 를 보고
   다시 읽는다. 턴은 내용이 없다. 트레이스의 본문은 그 대화를 읽는 사람만 받고 허락으로 읽으면
-  감사에 남는다. 나머지 approver 는 본문 없이 `bodies_hidden` 을 받는다(P90 5.6절). 미리 보기의
+  감사에 남는다. 나머지 승인자는 본문 없이 `bodies_hidden` 을 받는다(P90 5.6절). 미리 보기의
   트레이스는 허락으로 열리지 않는다
+
+승인자(`is_approver`)는 `agent:approve` scope 와 그 Agent 의 manage 를 함께 가진 사람이다 (P91
+5.5절).
 """
 
 from __future__ import annotations
@@ -110,11 +113,11 @@ async def list_agent_events(
     trace_id: str | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
 ) -> list[dict[str, Any]]:
-    """런타임 이벤트 (최신순). 답변 피드백은 `agent:approve` 만 본다. 본문은 그 줄의 대화를 읽는
+    """런타임 이벤트 (최신순). 답변 피드백은 승인자만 본다. 본문은 그 줄의 대화를 읽는
     사람만 보고, 뺀 줄에는 `body_hidden` 이 붙는다. 허락으로 본문을 받은 줄이 있으면 그 읽기를
     감사에 한 번 남기고, 공유로 읽었으면 그 공유에 읽은 사람을 남긴다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    approver = is_approver(user, tenant)
+    approver = is_approver(user, doc)
     rows = await events.query(
         tenant=doc.tenant,
         instance_id=doc.id,
@@ -191,10 +194,10 @@ async def list_agent_turns(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> dict[str, Any]:
     """세션의 턴 시도(최신부터)와 그 실행, 토큰과 금액. 턴이 다른 Agent 를 불렀으면 그 실행들이
-    `calls` 다(P46 6.5절). 소유자나 `agent:approve` 만 본다. 소유자를 아직 정할 수 없으면
-    approver 가 아닌 사람에게는 404 다."""
+    `calls` 다(P46 6.5절). 소유자나 승인자만 본다. 소유자를 아직 정할 수 없으면
+    승인자가 아닌 사람에게는 404 다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    if not is_approver(user, tenant):
+    if not is_approver(user, doc):
         owner = await traces.owner(doc, session_id)
         _check_owner(owner, user, f"session {session_id} has no turns yet")
     turns = await traces.turns(doc, session_id, limit=limit)
@@ -245,14 +248,14 @@ async def get_agent_trace(
     agent_id: str,
     trace_id: str,
 ) -> dict[str, Any]:
-    """실행 하나의 트레이스. 그 실행의 소유자나 `agent:approve` 만 본다. 이벤트를 읽기 전에
+    """실행 하나의 트레이스. 그 실행의 소유자나 승인자만 본다. 이벤트를 읽기 전에
     소유자를 가린다. 이벤트가 없거나, approver 가 아닌 사람에게 소유자를 아직 정할 수 없으면(실행의
     `turn_start` 가 오기 전) 404 다. 트레이스 창은 그 404 를 보고 다시 읽는다. 다른 사람의 실행은
     403 이다. 본문은 그 대화를 읽는 사람만 받고, 허락으로 읽은 읽기는 감사에 남는다. 나머지
     approver 는 본문 없이 `bodies_hidden: true` 를 받는다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
     owner = await traces.trace_owner(doc, trace_id)
-    if not is_approver(user, tenant):
+    if not is_approver(user, doc):
         _check_owner(owner, user, f"trace {trace_id} not found")
     trace = await traces.trace(doc, trace_id)
     if trace is None:

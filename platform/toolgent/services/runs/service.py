@@ -244,14 +244,15 @@ class RunService:
 
     # -- 묶인 사람 (6절) ---------------------------------------------------------------
 
-    async def bind(self, user: Principal, tenant: str) -> ActsAs:
-        """요청한 사람을 묶는다. 그 테넌트에서 실행에 묶일 role 이 없으면 403 이다."""
-        if not await self.person.may_bind(user.sub, tenant):
+    async def bind(self, user: Principal, agent: Agent) -> ActsAs:
+        """요청한 사람을 묶는다. 그 테넌트에서 실행에 묶일 role 이 없거나 그 Agent 를 고칠 수
+        없으면(P91 5.5절) 403 이다."""
+        if not await self.person.may_bind(user.sub, agent):
             raise RunError(
                 403,
                 "forbidden",
                 "runs act as the person who sets them up, and that person needs a role in this "
-                "tenant that grants agent:write and agent:chat",
+                "tenant that grants agent:write and agent:chat and the right to edit this agent",
             )
         return acts_as_of(user)
 
@@ -478,7 +479,7 @@ class RunService:
         self, agent: Agent, user: Principal, data: ScheduleInput
     ) -> AgentSchedule:
         revision = self.ready(agent, data.message)
-        acts_as = await self.bind(user, agent.tenant)
+        acts_as = await self.bind(user, agent)
         await self.require_room(self.schedules, agent)
         now = utcnow()
         rule, zone, next_run_at = await _rule(data.cron, data.time_zone, now)
@@ -522,11 +523,12 @@ class RunService:
         return updated
 
     async def pause_source[S: RunSource](
-        self, store: MongoRunSourceStore[S], source: S, reason: str
+        self, store: MongoRunSourceStore[S], source: S, reason: str, cause: str | None = None
     ) -> S:
-        """멈추고 그 소스의 열린 실행을 중지처럼 끝낸다 (3절). 묶인 사람은 바꾸지 않는다."""
+        """멈추고 그 소스의 열린 실행을 중지처럼 끝낸다 (3절). 묶인 사람은 바꾸지 않는다. cause 는
+        까닭의 원인이다(묶인 사람이 Agent 의 목록에 맞지 않으면 `access`, P91 5.5절)."""
         now = utcnow()
-        updated = await self.save_source(store, source, paused_fields(reason, now))
+        updated = await self.save_source(store, source, paused_fields(reason, now, cause))
         await self.end_open_for_source(source.id, reason, now)
         return updated
 
@@ -545,7 +547,7 @@ class RunService:
         지금부터 센다."""
         new_message = message if message is not None else schedule.message
         revision = self.ready(agent, new_message)
-        acts_as = await self.bind(user, agent.tenant)
+        acts_as = await self.bind(user, agent)
         now = utcnow()
         rule, zone, next_run_at = await _rule(
             cron if cron is not None else schedule.cron,
@@ -587,7 +589,7 @@ class RunService:
     ) -> AgentSchedule:
         """다시 켜는 사람에게 묶고 만료와 다음 울림을 지금부터 센다."""
         revision = self.ready(agent, schedule.message)
-        acts_as = await self.bind(user, agent.tenant)
+        acts_as = await self.bind(user, agent)
         now = utcnow()
         _, _, next_run_at = await _rule(schedule.cron, schedule.time_zone, now)
         return await self._save(
@@ -614,7 +616,7 @@ class RunService:
         """지금 실행. 시작 워커가 집을 `starting` 기록을 넣는다. 입력 본문은 시작할 때까지만
         둔다."""
         self.ready(agent, message)
-        acts_as = await self.bind(user, agent.tenant)
+        acts_as = await self.bind(user, agent)
         now = utcnow()
         error = await self.cap_error(agent.tenant, agent.id, now)
         if error is not None:

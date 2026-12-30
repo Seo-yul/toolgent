@@ -77,7 +77,8 @@ WAKE_RETRY_SECONDS = 5
 UNREADY_TIMEOUT = 3.0
 CHAT_READ_TIMEOUT = 900.0  # 한 턴의 SSE 읽기. 런타임 턴 타임아웃보다 길다
 TOKEN_CACHE_TTL = 60.0  # 인스턴스 토큰 Secret 을 매 요청 읽지 않는다
-APPROVER_HEADER = "X-Toolgent-Approver"  # agent:approve scope 가 있으면 1
+# 승인자(`is_approver`, agent:approve 와 그 Agent 의 manage)면 1 이다
+APPROVER_HEADER = "X-Toolgent-Approver"
 # 진행 중 턴을 화면이 다시 읽는 간격(초, P78 4절). 런타임 Service 에 바로 닿으면 짧게, API 서버의
 # 터널을 거치면 읽기마다 API 서버를 세 번 부르므로 길게 둔다
 POLL_SECONDS_DIRECT = 3

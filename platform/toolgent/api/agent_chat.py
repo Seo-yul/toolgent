@@ -3,8 +3,8 @@
 
 채팅이 쓰는 런타임 프록시 가운데 세션 관리와 다시 생성을 `api/agents.py` 밖에 둔다. 모두
 `agent:chat` 이다. 주체는 언제나 호출자의 sub 이고 승인자 헤더를 붙이지 않는다. 남의 대화를
-지우거나 이름을 바꾸거나 다시 생성할 까닭이 없어서 `agent:approve` 가 있어도 남의 세션은 런타임의
-403 not_session_owner 다.
+지우거나 이름을 바꾸거나 다시 생성할 까닭이 없어서 승인자(`agent:approve` 와 그 Agent 의 manage)라도
+남의 세션은 런타임의 403 not_session_owner 다.
 
 공유와 열람(P90 5.3절·5.4절)은 소유자가 아닌 사람이 세션의 내용을 읽게 하는 허락이다
 (`services/session_readers.py`). 공유(`share`)는 소유자가 열고 끝낸다. 열 때 런타임에 그 세션의
@@ -78,6 +78,7 @@ from toolgent.api.agents import (
     Service,
     Turns,
     Uploads,
+    Usable,
 )
 from toolgent.api.auth import display_name
 from toolgent.api.deps import Tenant, User, require_scope
@@ -209,9 +210,9 @@ async def share_agent_session(
     session_id: str,
 ) -> AgentSessionShareOut:
     """이 세션을 Agent 를 만드는 사람들에게 7일 동안 공유한다. 소유자만 연다. 열려 있는 동안 그
-    테넌트의 `agent:approve` 가 이 세션의 내용을 읽는다. 이미 열려 있으면 끝을 지금부터 7일 뒤로
-    늦춘다. 남의 세션과 소유자를 알 수 없는 세션은 403 not_session_owner, 잠든 Agent 는 409
-    agent_asleep 이다."""
+    Agent 의 승인자(`agent:approve` 와 그 Agent 의 manage)가 이 세션의 내용을 읽는다. 이미 열려
+    있으면 끝을 지금부터 7일 뒤로 늦춘다. 남의 세션과 소유자를 알 수 없는 세션은 403
+    not_session_owner, 잠든 Agent 는 409 agent_asleep 이다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
     owner_sub = await session_owner_sub(service, doc, session_id, user)
     if owner_sub != user.sub:
@@ -280,21 +281,19 @@ async def inspect_agent_session(
 
 @router.post(f"{SESSION_PATH}/regenerate", responses=SSE_RESPONSES, dependencies=[CHAT])
 async def regenerate_agent_turn(
-    tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     service: Service,
     turns: Turns,
     choices: Choices,
-    agent_id: str,
     session_id: str,
     body: AgentRegenerateBody,
 ) -> StreamingResponse:
     """마지막 턴의 답변을 다시 생성한다. 응답은 `/chat` 과 같은 SSE 다. `message` 가 있으면
     마지막 질문을 그 글로 바꿔 보낸다. 마지막 턴이 없으면 409 nothing_to_regenerate, 승인 대기
     중이면 409 session_pending 이다. 채팅처럼 부른 사람의 턴 위임을 열고 그가 기억한 승인 선택을
-    싣는다(P53, P43 5절). 잠든 Agent 는 위임 전에 깨우고 503 agent_waking 이다(P44 8절)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    싣는다(P53, P43 5절). 잠든 Agent 는 위임 전에 깨우고 503 agent_waking 이다(P44 8절). 그
+    Agent 와 대화할 수 없는 사람은 403 `forbidden` 이다(P91 5.5절)."""
     return await regenerate_with(doc, user, service, turns, choices, session_id, body)
 
 
@@ -508,16 +507,15 @@ async def upload_chat_attachment(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     service: Service,
     uploads: Uploads,
-    agent_id: str,
     file: Annotated[UploadFile, File()],
 ) -> AgentUploadOut:
     """채팅에 붙일 파일 하나를 업로드한다(문서 10MiB, 이미지 2MiB). 문서는 지금 글을 뽑아 쪽 수와
     글자 수를 돌려주고, 보낼 때는 `id` 만 `/chat` 의 `attachments` 에 싣는다. 1시간 안에 보내지
-    않으면 사라진다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    않으면 사라진다. 파일은 턴에만 쓰이므로 그 Agent 와 대화할 수 있는 사람(use)만 올린다 (P91
+    5.5절)."""
     return await upload_to(request, doc, tenant, user, service, uploads, file)
 
 
@@ -555,13 +553,12 @@ async def delete_chat_attachment(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     uploads: Uploads,
-    agent_id: str,
     upload_id: str,
 ) -> Response:
-    """보내지 않은 업로드를 지운다. 입력칸에서 칩을 지운 자리다. 이미 보냈거나 만료됐어도 204 다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    """보내지 않은 업로드를 지운다. 입력칸에서 칩을 지운 자리다. 이미 보냈거나 만료됐어도 204 다.
+    올리기와 같이 그 Agent 와 대화할 수 있는 사람(use)만 부른다 (P91 5.5절)."""
     return await remove_upload(request, doc, tenant, user, uploads, upload_id)
 
 

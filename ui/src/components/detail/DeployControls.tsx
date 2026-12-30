@@ -117,11 +117,14 @@ export function useDeployControls<T extends Deployed>({ resource, collection, id
   };
 }
 
-/** 머리의 주 동작. 초안이면 배포, 다시 올릴 수 있으면 재배포, 그 밖에는 없다. */
-export function DeployPrimaryButton({ controls, state, canDeploy }: { controls: DeployControls<Deployed>; state: ResourceState; canDeploy: boolean }) {
+/**
+ * 머리의 주 동작. 초안이면 배포, 다시 올릴 수 있으면 재배포, 그 밖에는 없다. scope 가 없으면 서지 않고, 편집 목록에 없으면(locked,
+ * P91 5.8절) 선 채로 꺼진다. 까닭은 화면이 머리 아래 한 줄(`ManageLockedNote`)로 적는다.
+ */
+export function DeployPrimaryButton({ controls, state, canDeploy, locked = false }: { controls: DeployControls<Deployed>; state: ResourceState; canDeploy: boolean; locked?: boolean }) {
   const t = useT();
   if (!canDeploy) return null;
-  const busy = controls.busy(state);
+  const busy = controls.busy(state) || locked;
   if (state === "draft") {
     return (
       <Button data-testid="deploy-button" disabled={busy} onClick={() => controls.setDeploying(true)}>
@@ -205,7 +208,7 @@ export interface DeployedItem {
 }
 
 /** 아직 올리지 않은 문서의 배포 탭. 무엇이 올라갈지 말하고 배포로 이끈다. Agent 배포 탭도 쓴다. */
-export function DeploymentDraftCard({ canDeploy, onDeploy, body }: { canDeploy: boolean; onDeploy: () => void; body: ReactNode }) {
+export function DeploymentDraftCard({ canDeploy, onDeploy, body, locked = false }: { canDeploy: boolean; onDeploy: () => void; body: ReactNode; locked?: boolean }) {
   const t = useT();
   return (
     <Card data-testid="deployment-empty">
@@ -213,7 +216,7 @@ export function DeploymentDraftCard({ canDeploy, onDeploy, body }: { canDeploy: 
         <p className="text-sm font-medium text-heading">{t.detail.deployable.notDeployed}</p>
         <p className="text-sm text-muted">{body}</p>
         {canDeploy ? (
-          <Button data-testid="deployment-deploy" onClick={onDeploy}>
+          <Button data-testid="deployment-deploy" disabled={locked} onClick={onDeploy}>
             {t.shared.deployDialog.submit}
           </Button>
         ) : null}
@@ -237,9 +240,12 @@ export function DeploymentTab({
   lines,
   children,
   saveExposure,
+  locked = false,
 }: {
   item: DeployedItem;
   canDeploy: boolean;
+  /** 편집 목록에 없다(P91 5.8절). 배포 단추가 꺼지고 노출 편집이 서지 않는다. */
+  locked?: boolean;
   onDeploy: () => void;
   onSaved: () => unknown;
   emptyBody: ReactNode;
@@ -249,7 +255,7 @@ export function DeploymentTab({
   saveExposure: (exposure: ExposureInput) => Promise<unknown>;
 }) {
   const t = useT();
-  if (item.state === "draft") return <DeploymentDraftCard canDeploy={canDeploy} onDeploy={onDeploy} body={emptyBody} />;
+  if (item.state === "draft") return <DeploymentDraftCard canDeploy={canDeploy} onDeploy={onDeploy} body={emptyBody} locked={locked} />;
   return (
     <div className="flex flex-col gap-4">
       <Card data-testid="deployment-card">
@@ -273,7 +279,7 @@ export function DeploymentTab({
       </Card>
       {children}
       {/* 노출 편집은 올라간 자리를 알아야 한다. 둘 중 하나라도 없으면 아직 그릴 것이 없다 */}
-      {item.k8s && item.cluster_id ? (
+      {item.k8s && item.cluster_id && !locked ? (
         <ExposureCard clusterId={item.cluster_id} namespace={item.k8s.namespace} name={item.name} exposure={item.exposure} onSave={saveExposure} onSaved={onSaved} />
       ) : null}
     </div>

@@ -12,6 +12,7 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { useT } from "@/i18n";
+import { lockedButton } from "@/lib/ownership";
 
 import type { ProposalState } from "./useCanvasProposal";
 
@@ -28,9 +29,11 @@ export interface ProposalBarProps {
   onLoad: () => void;
   /** 같은 대상의 나중 제안을 불러온다. */
   onLoadLatest: () => void;
+  /** 편집 목록에 없어 제안대로 저장할 수 없는 까닭(P91 5.5절). 불러와 보는 것은 그대로다. */
+  lockedReason?: string | null;
 }
 
-export function ProposalBar({ state, shown, declined, onApprove, approving, approveError, onLoad, onLoadLatest }: ProposalBarProps) {
+export function ProposalBar({ state, shown, declined, onApprove, approving, approveError, onLoad, onLoadLatest, lockedReason = null }: ProposalBarProps) {
   const t = useT();
   const text = t.agents.canvasPage.notice;
   switch (state.kind) {
@@ -81,7 +84,7 @@ export function ProposalBar({ state, shown, declined, onApprove, approving, appr
                 </div>
               ) : null}
             </div>
-            <Button size="sm" data-testid="canvas-proposal-approve" disabled={approving} onClick={onApprove}>
+            <Button size="sm" data-testid="canvas-proposal-approve" {...lockedButton(lockedReason, approving)} onClick={onApprove}>
               {t.shared.approvalCard.proposal.approve}
             </Button>
           </Alert>

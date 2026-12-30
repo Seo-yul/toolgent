@@ -3,7 +3,7 @@
  *
  * 서버가 409 `evaluation_required` 로 막으면 대화상자의 오류 줄(errors.codes)이 무엇을 하면 되는지 말하고, 이 부품이 그 아래에
  * 까닭과 판정한 실행의 수를 덧붙인다. 까닭이 `baseline_missing` 이면 배포된 리비전을 이 세트로 평가하는 길(평가 탭의 시작 창)을
- * 낸다. 그 길은 평가 탭을 볼 수 있는 사람(`agent:approve`)에게만 선다. 거절을 받았거나 게이트가 걸린다고 미리 안 대화상자(되돌리기)에는 평가 없이 배포하는 확인란과 까닭 칸이 선다. 까닭은 1~500자이고
+ * 낸다. 그 길은 평가 탭을 볼 수 있는 승인자(`agent:approve` 와 그 Agent 의 편집 권한)에게만 선다. 거절을 받았거나 게이트가 걸린다고 미리 안 대화상자(되돌리기)에는 평가 없이 배포하는 확인란과 까닭 칸이 선다. 까닭은 1~500자이고
  * 배포 기록이 사람과 함께 남긴다. 확인란을 켜고 까닭을 비워 둔 동안은 보내지 않는다.
  */
 import { useId } from "react";
@@ -14,8 +14,9 @@ import type { Agent, EvaluationRun } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
 import { useT } from "@/i18n";
-import { hasScope, useAuthState } from "@/lib/auth";
+import { useAuthState } from "@/lib/auth";
 import { passRate } from "@/lib/evaluation";
+import { isApprover } from "@/lib/ownership";
 import { useTenant } from "@/lib/tenant";
 import { ownValue } from "@/lib/utils";
 
@@ -58,7 +59,7 @@ export function EvaluationSkip({
   onLeave,
   testId = "evaluation-skip",
 }: {
-  agent: Pick<Agent, "evaluation_gate">;
+  agent: Pick<Agent, "evaluation_gate" | "permissions">;
   error: unknown;
   /** 게이트가 걸린다는 것을 대화상자가 미리 안다. 거절 전에도 확인란이 선다. */
   applies?: boolean;
@@ -98,12 +99,13 @@ export function EvaluationSkip({
 }
 
 /** 거절의 까닭, 판정한 실행(없으면 그 정의의 가장 새 실행)의 수, `baseline_missing` 이면 배포된 리비전을 평가하는 길. */
-function GateRefusal({ agent, error, onLeave }: { agent: Pick<Agent, "evaluation_gate">; error: ApiError; onLeave?: () => void }) {
+function GateRefusal({ agent, error, onLeave }: { agent: Pick<Agent, "evaluation_gate" | "permissions">; error: ApiError; onLeave?: () => void }) {
   const t = useT();
   const text = t.agents.evaluation;
   const navigate = useNavigate();
   const tenant = useTenant();
-  const canApprove = hasScope(useAuthState().me, tenant, "agent:approve");
+  // 배포된 리비전을 평가하는 길은 평가 탭으로 간다. 그 탭은 승인자에게만 선다
+  const approver = isApprover(useAuthState().me, tenant, agent.permissions.manage);
   const reason = error.extra<string>("reason") ?? "";
   const cases = error.extra<string[]>("cases") ?? [];
   const judged = error.extra<RunSummary | null>("judged") ?? null;
@@ -139,7 +141,7 @@ function GateRefusal({ agent, error, onLeave }: { agent: Pick<Agent, "evaluation
           {text.gate.latestRun(ownValue(text.run.states, latest.state) ?? latest.state)}
         </p>
       ) : null}
-      {reason === "baseline_missing" && gate && offer?.revision && canApprove ? (
+      {reason === "baseline_missing" && gate && offer?.revision && approver ? (
         <div>
           <Button
             size="sm"

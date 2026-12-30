@@ -1114,6 +1114,14 @@ export async function setHubAccess(id: string, access: HubAccessInput): Promise<
   );
 }
 
+/**
+ * 항목을 다른 멤버에게 넘긴다 (P91 5.3절). 소유자와 tenant-admin 만 되고(403 `forbidden`, `action: owner`), 받는 사람은 그 테넌트의
+ * developer 이상인 멤버다(422 `invalid_owner`). 게시한 MCP Server·Gateway·Agent 의 항목은 원본을 넘긴다(409 `owner_follows_source`).
+ */
+export async function setHubOwner(id: string, sub: string): Promise<HubItem> {
+  return unwrap(await api.PUT("/hub/{item_id}/owner", { params: { path: { item_id: id } }, body: { sub } }));
+}
+
 // -- gateways (P8 F2) --------------------------------------------------------------------
 
 export type GatewayBody = Schemas["GatewayBody"];
@@ -1457,7 +1465,7 @@ export async function listAgentEvents(id: string, filter: AgentEventFilter = {})
   return unwrap(await api.GET("/agents/{agent_id}/events", { params: { path: { agent_id: id }, query: cleanQuery({ limit: 100, ...filter }) } }));
 }
 
-/** 세션의 턴 시도(최신부터). 소유자나 agent:approve 만 본다. */
+/** 세션의 턴 시도(최신부터). 소유자나 그 Agent 의 승인자(agent:approve 와 편집 권한)만 본다. */
 export async function listAgentTurns(id: string, sessionId: string): Promise<AgentTurn[]> {
   const body = unwrap(await api.GET("/agents/{agent_id}/sessions/{session_id}/turns", { params: { path: { agent_id: id, session_id: sessionId } } }));
   return body.turns;
@@ -1558,7 +1566,7 @@ export async function runAgentNow(id: string, message: string): Promise<AgentRun
   return unwrap(await api.POST("/agents/{agent_id}/runs", { params: { path: { agent_id: id } }, body: { message } }));
 }
 
-/** 실행을 멈춘다. 묶인 사람과 agent:approve 만이고, 이미 끝난 실행은 그 기록을 그대로 답한다. */
+/** 실행을 멈춘다. 묶인 사람과 그 Agent 의 승인자(agent:approve 와 편집 권한)만이고, 이미 끝난 실행은 그 기록을 그대로 답한다. */
 export async function cancelAgentRun(id: string, runId: string): Promise<AgentRun> {
   return unwrap(await api.POST("/agents/{agent_id}/runs/{run_id}/cancel", { params: { path: { agent_id: id, run_id: runId } } }));
 }

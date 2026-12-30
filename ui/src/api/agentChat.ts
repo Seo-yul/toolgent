@@ -9,7 +9,7 @@
  * 공유와 열람(P90)은 플랫폼의 라우트라 능력 이름이 없다. 공유는 대화한 사람이 열고 끝내고, 열람은 `agent:inspect` 가 사유를
  * 입력하고 연다.
  *
- * 피드백(P36 6절)은 플랫폼에 있어 능력 이름이 없다. 평가는 세션 소유자만 매기고, 목록과 내보내기는 `agent:approve` 다.
+ * 피드백(P36 6절)은 플랫폼에 있어 능력 이름이 없다. 평가는 세션 소유자만 매기고, 목록과 내보내기는 그 Agent 의 승인자(`agent:approve` 와 그 Agent 의 편집 권한)다.
  *
  * 인용 원문(P36 7절)은 세션 상세와 같이 그 대화를 읽을 수 있는 사람(대화한 사람, 공유받은 사람, 사유를 입력하고 연 사람)이
  * 받고 `knowledge:read` 도 요구한다. 배포된 런타임이
@@ -139,7 +139,7 @@ export interface AgentFeedbackFilter {
   tag?: FeedbackTag;
 }
 
-/** 이 Agent 의 평가 한 쪽이다(`agent:approve`). 새것부터이고 다음 쪽은 응답의 `next_before` 를 `before` 로 준다. */
+/** 이 Agent 의 평가 한 쪽이다(승인자만). 새것부터이고 다음 쪽은 응답의 `next_before` 를 `before` 로 준다. */
 export async function listAgentFeedback(agentId: string, filter: AgentFeedbackFilter, before?: string | null): Promise<AgentFeedbackList> {
   return unwrap(
     await api.GET("/agents/{agent_id}/feedback", {
@@ -148,7 +148,7 @@ export async function listAgentFeedback(agentId: string, filter: AgentFeedbackFi
   );
 }
 
-/** 평가를 NDJSON 으로 내려받는다(`agent:approve`). 구간은 최대 `FEEDBACK_EXPORT_MAX_DAYS` 일이고 비우면 서버가 지금까지 그만큼으로 잡는다. */
+/** 평가를 NDJSON 으로 내려받는다(승인자만). 구간은 최대 `FEEDBACK_EXPORT_MAX_DAYS` 일이고 비우면 서버가 지금까지 그만큼으로 잡는다. */
 export async function exportAgentFeedback(agentId: string, query: { since?: string; until?: string; rating?: FeedbackRating }): Promise<void> {
   // 빈 값을 뺐으므로 남은 값은 모두 글자다
   const qs = new URLSearchParams(cleanQuery(query) as Record<string, string>).toString();

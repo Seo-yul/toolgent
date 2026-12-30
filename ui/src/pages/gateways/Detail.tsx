@@ -44,6 +44,7 @@ import { ManifestTab } from "@/components/detail/ManifestTab";
 import { MissingResourceScreen } from "@/components/detail/MissingResource";
 import { McpMetricsTab } from "@/components/mcp/McpMetricsTab";
 import { DetailActions } from "@/components/DetailActions";
+import { ManageLockedNote, OwnerAccessCard } from "@/components/OwnerAccessCard";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { ExposureBadges } from "@/components/ExposureStatus";
 import { PageHeader } from "@/components/Layout";
@@ -183,6 +184,8 @@ export function GatewayDetailPage() {
   const st = g.status;
   const live = isLiveState(g.state);
   const busy = controls.busy(g.state);
+  // 편집 목록에 없으면 바꾸고 배포하고 게시하고 지우는 단추가 선 채로 꺼진다. 까닭은 머리 아래 한 줄이다 (P91 5.8절)
+  const locked = !g.permissions.manage;
   // 재배포 응답의 경고는 다음 폴링 응답에 없으므로 mutation 결과에서 읽는다
   const redeployWarnings = redeploy.data?.warnings ?? [];
   const statusWarnings = splitAccessRevoked(st?.warnings ?? []);
@@ -203,14 +206,21 @@ export function GatewayDetailPage() {
         name={secondaryName(g)}
         testId="page-title"
         badges={<StateBadge state={g.state} />}
-        primary={<DeployPrimaryButton controls={controls} state={g.state} canDeploy={canDeploy} />}
+        primary={<DeployPrimaryButton controls={controls} state={g.state} canDeploy={canDeploy} locked={locked} />}
         secondary={
           <>
-            <Link to={`/gateways/${g.id}/edit`} className={buttonVariants({ variant: "secondary" })} data-testid="edit-button">
-              {t.shared.detailActions.editRevision}
-            </Link>
+            {locked ? (
+              <Button variant="secondary" data-testid="edit-button" disabled>
+                {t.shared.detailActions.editRevision}
+              </Button>
+            ) : (
+              <Link to={`/gateways/${g.id}/edit`} className={buttonVariants({ variant: "secondary" })} data-testid="edit-button">
+                {t.shared.detailActions.editRevision}
+              </Link>
+            )}
             <DetailActions
               busy={busy}
+              locked={locked}
               onUndeploy={live && canDeploy ? () => controls.setConfirmingUndeploy(true) : undefined}
               onClone={() => setCloning(true)}
               onDelete={() => setDeletingOpen(true)}
@@ -218,6 +228,7 @@ export function GatewayDetailPage() {
           </>
         }
       />
+      <ManageLockedNote item={g} />
 
       <DeployDialog
         open={controls.deploying}
@@ -354,6 +365,7 @@ export function GatewayDetailPage() {
           onDeploy={() => setTab("deployment")}
         />
       ) : null}
+      {tab === "overview" ? <OwnerAccessCard kind="gateway" item={g} /> : null}
       {tab === "definition" ? (
         <DefinitionTab
           gateway={g}
@@ -368,6 +380,7 @@ export function GatewayDetailPage() {
         <DeploymentTab
           item={g}
           canDeploy={canDeploy}
+          locked={locked}
           onDeploy={() => controls.setDeploying(true)}
           onSaved={invalidate}
           emptyBody={t.gateways.deployment.emptyBody(g.revision)}
@@ -382,7 +395,7 @@ export function GatewayDetailPage() {
         >
           <div className="grid gap-4 lg:grid-cols-2">
             <ToolsCard gateway={g} />
-            <PublishCard gateway={g} />
+            <PublishCard gateway={g} locked={locked} />
           </div>
         </DeploymentTab>
       ) : null}
@@ -895,7 +908,7 @@ function ToolsCard({ gateway }: { gateway: Gateway }) {
  * (docs/guide/hub-gateway.md 6절). 이름 두 개의 기본값은 Gateway 의 것이고(D24), 허브 항목 CR 은 `hub-<name>` 이다.
  * 접근 정책은 접힌 편집기다. published 는 다른 테넌트에 열 수 없다 (D23).
  */
-function PublishCard({ gateway }: { gateway: Gateway }) {
+function PublishCard({ gateway, locked }: { gateway: Gateway; locked: boolean }) {
   const t = useT();
   const text = t.gateways.publish;
   const gatewayId = gateway.id;
@@ -921,7 +934,7 @@ function PublishCard({ gateway }: { gateway: Gateway }) {
     <Card data-testid="publish-card">
       <CardHeader>
         <CardTitle>{text.title}</CardTitle>
-        <Button size="sm" data-testid="publish-button" disabled={publish.isPending} onClick={() => publish.mutate()}>
+        <Button size="sm" data-testid="publish-button" disabled={publish.isPending || locked} onClick={() => publish.mutate()}>
           {publish.isPending ? t.detail.publishSection.publishing : t.detail.publishSection.publish}
         </Button>
       </CardHeader>
@@ -944,7 +957,7 @@ function PublishCard({ gateway }: { gateway: Gateway }) {
                 </Link>
                 <Badge variant={levelVariant(i.status?.ready ?? null)}>{i.status?.phase ?? t.detail.phaseBadge.unknown}</Badge>
                 {i.permissions.manage ? (
-                  <Button size="sm" variant="secondary" data-testid={`unpublish-${i.name}`} onClick={() => setUnpublishing({ id: i.id, name: i.name })}>
+                  <Button size="sm" variant="secondary" data-testid={`unpublish-${i.name}`} disabled={locked} onClick={() => setUnpublishing({ id: i.id, name: i.name })}>
                     <CloudOff size={13} />
                     {t.detail.publishSection.unpublish}
                   </Button>

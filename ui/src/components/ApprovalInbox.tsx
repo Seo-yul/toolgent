@@ -1,12 +1,13 @@
 /**
  * 승인함. pending 세션 목록에서 세션을 고르면 `GET /pending` 의 요청을 승인 카드로 보이고, 결정을 보내면 재개
- * 스트림을 그 자리에 이어 보인다. 결정 권한은 세션 소유자(sub 일치) 또는 agent:approve scope 다.
+ * 스트림을 그 자리에 이어 보인다. 결정 권한은 그 Agent 와 대화할 수 있는(use) 세션 소유자(sub 일치) 또는 그 Agent 의 승인자
+ * (agent:approve scope 와 그 Agent 의 편집 권한, P91 5.5절)다. 그 밖에는 서버가 403 으로 거절하므로 카드를 끄고 그 까닭을 적는다.
  *
  * 다른 사람의 대화는 그 내용을 읽을 수 있을 때(공유나 사유를 입력한 열람, 줄의 `access`)만 사유나 고친 인자를 보낸다. 읽지
  * 못하면 카드는 승인과 거부만 세운다(P90). 대화한 사람이 아닌 사람에게 서버는 재개 스트림을 결과 상태(`interrupt`·`done`·`error`)
  * 로 줄여 보내므로, 결과 자리는 그 상태와 이어지는 대화는 대화한 사람만 본다는 줄을 보인다.
  *
- * agent:approve 가 있으면 모든 사람의 자동 실행 가운데 승인을 기다리는 것도 함께 보인다(P41 7절, `runs=only` 와 `all_users`).
+ * 승인자면 모든 사람의 자동 실행 가운데 승인을 기다리는 것도 함께 보인다(P41 7절, `runs=only` 와 `all_users`).
  * 그 줄은 자동 실행 표시와 마감을 단다. 실행이 결정이 아니라 사람이 결정한다(R9). 마감이 지났거나 이미 결정된 실행은 서버가 409
  * run_closed 로 거절하고 그 문장은 오류 표에 있다.
  *
@@ -31,9 +32,10 @@ import { Button } from "@/components/ui/button";
 import { Alert, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useT } from "@/i18n";
 import { pausesRuntimeReads, untilAwake } from "@/lib/agentSleep";
-import { hasScope, useAuthState } from "@/lib/auth";
+import { useAuthState } from "@/lib/auth";
 import { consumeChatStream } from "@/lib/chatTurn";
 import { describeCode } from "@/lib/errorText";
+import { isApprover } from "@/lib/ownership";
 import { agentPendingKey, pendingRunSessionsKey } from "@/lib/queryKeys";
 import { useRunsAvailability } from "@/lib/runs";
 import { readsConversation } from "@/lib/sessionAccess";
@@ -47,19 +49,25 @@ export function ApprovalInbox({
   instanceId,
   phase = null,
   savedPending = null,
+  manage,
+  use,
 }: {
   instanceId: string;
   /** 상태의 phase. Sleeping·Waking 이면 런타임을 읽지 않는다 (P44 8절). */
   phase?: string | null;
   /** 잠들 때 남긴 승인 대기 수. 상태의 pending_approvals 다. */
   savedPending?: number | null;
+  /** 그 Agent 의 `permissions.manage`. 승인자는 agent:approve 와 이것을 함께 가진 사람이다. */
+  manage: boolean;
+  /** 그 Agent 의 `permissions.use`. 자기 세션의 결정도 대화처럼 이것이 있어야 한다 (P91 5.5절). */
+  use: boolean;
 }) {
   const t = useT();
   const text = t.shared.approvalInbox;
   const tenant = useTenant();
   const queryClient = useQueryClient();
   const { me } = useAuthState();
-  const canApprove = hasScope(me, tenant, "agent:approve");
+  const approver = isApprover(me, tenant, manage);
   const [selected, setSelected] = useState<string | null>(null);
   const paused = pausesRuntimeReads(phase);
   // error 는 잡은 오류이고 문장은 그릴 때 describeChatError 로 만든다. waking 은 깨우는 동안 결정을 쥐고 기다리는 중이다
@@ -77,7 +85,7 @@ export function ApprovalInbox({
   });
   // 다른 사람의 실행 줄은 자동 실행이 켜진 것을 확인한 뒤에만 묻고 쓴다
   const runsOn = useRunsAvailability() === "on";
-  const withRuns = canApprove && runsOn;
+  const withRuns = approver && runsOn;
   const runRows = useQuery({
     queryKey: pendingRunSessionsKey(tenant, instanceId),
     queryFn: () => listAgentSessions(instanceId, "pending", undefined, { runs: "only", allUsers: true }),
@@ -122,6 +130,8 @@ export function ApprovalInbox({
   const current = selected ? rows.find((s) => s.session_id === selected) : null;
   const owner = current ? current.user_sub === me?.sub : false;
   const reads = readsConversation(current?.access);
+  // 자기 세션의 결정은 대화와 같이 use 가 있어야 하고, 다른 사람의 세션은 승인자만 결정한다. 못 하면 그 까닭이 카드 위에 선다
+  const refusal = owner ? (use ? null : t.errors.forbiddenAction.use) : approver ? null : text.forbidden;
 
   return (
     <Card data-testid="approval-inbox">
@@ -140,6 +150,7 @@ export function ApprovalInbox({
           // 잠들 때 수를 읽지 못했으면(null) 수를 말하지 않는 목록의 휴면 줄이다
           <SleepingNotice
             agentId={instanceId}
+            use={use}
             text={savedPending === null || savedPending === undefined ? t.agents.sleepingList : text.sleeping(savedPending)}
             phase={phase}
             className="col-span-2"
@@ -189,12 +200,12 @@ export function ApprovalInbox({
           <ErrorMessage error={pending.error} testId="pending-error" />
           {selected && pending.data && !outcome ? (
             <>
-              {!canApprove && !owner ? (
+              {refusal !== null ? (
                 <Alert variant="warn" data-testid="approval-forbidden">
-                  {text.forbidden}
+                  {refusal}
                 </Alert>
               ) : null}
-              <ApprovalCard pending={pending.data} disabled={!canApprove && !owner} readsConversation={reads} onSubmit={(decisions) => void decide(selected, decisions, !owner)} />
+              <ApprovalCard pending={pending.data} disabled={refusal !== null} readsConversation={reads} onSubmit={(decisions) => void decide(selected, decisions, !owner)} />
             </>
           ) : null}
           {outcome ? (

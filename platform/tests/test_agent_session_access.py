@@ -34,6 +34,7 @@ from tests.helpers.runtime import (
     session_row,
 )
 from toolgent.auth import rbac
+from toolgent.auth.object_access import ObjectAccess, ObjectSubjects
 from toolgent.auth.principal import Principal
 from toolgent.services.agent_runtime import AGENT_ASLEEP, APPROVER_HEADER
 from toolgent.services.session_readers import (
@@ -44,6 +45,7 @@ from toolgent.services.session_readers import (
     OWN,
     SHARE_LIFETIME,
     SessionReaders,
+    is_approver,
 )
 from toolgent.store.agent_session_access import AGENT_SESSION_ACCESS, SessionGrant, share_key
 from toolgent.store.agents import Agent
@@ -189,6 +191,29 @@ def test_an_open_share_is_read_by_approvers_until_it_ends(client, readers, doc, 
     clock.forward(SHARE_LIFETIME)
     assert _access(client, doc, "s1", "alice", DEV) == NO_ACCESS
     assert in_app(client, readers.standing, doc, "s1", "alice", ALICE).share is None
+
+
+def _edited_by(doc: Agent, *people: str, owner: str | None = None) -> Agent:
+    """편집 목록이 people 만 이름 댄 같은 Agent 다."""
+    access = ObjectAccess(manage=ObjectSubjects(people=list(people)))
+    return doc.model_copy(update={"access": access, "owner": owner})
+
+
+def test_a_share_is_read_by_approvers_who_may_edit_the_agent(client, doc, clock):
+    """공유를 읽는 승인자는 `agent:approve` 와 그 Agent 의 manage 를 함께 가진 사람이다 (P91
+    5.5절). 편집 목록이 다른 사람만 이름 대면 developer 는 읽지 못한다. 이름 댄 developer, 소유자,
+    tenant-admin 은 읽는다. 편집 목록에 든 viewer 는 승인 scope 가 없어 읽지 못한다. 열람은
+    `agent:inspect` 그대로다."""
+    _share(client, doc, "s1", "alice")
+    _inspect(client, doc, "s2", "alice", CAROL)
+    others = _edited_by(doc, "bob")
+    assert _access(client, others, "s1", "alice", DEV) == NO_ACCESS
+    assert _access(client, _edited_by(doc, "dev"), "s1", "alice", DEV) == BY_SHARE
+    assert _access(client, _edited_by(doc, "bob", owner="dev"), "s1", "alice", DEV) == BY_SHARE
+    assert _access(client, others, "s1", "alice", CAROL) == BY_SHARE
+    assert _access(client, _edited_by(doc, "viewer"), "s1", "alice", VIEWER) == NO_ACCESS
+    assert _access(client, others, "s2", "alice", CAROL) == BY_INSPECTION
+    assert is_approver(DEV, doc) and not is_approver(DEV, others)
 
 
 def test_an_inspection_opens_for_its_reader_alone_for_an_hour(client, readers, doc, mongo, clock):

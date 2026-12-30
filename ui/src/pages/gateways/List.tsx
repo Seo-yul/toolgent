@@ -17,7 +17,7 @@ import { DeployedOnlyToggle, ListToolbar, Pagination, SearchInput, useListView }
 import { PageHeader } from "@/components/Layout";
 import { PageWidth } from "@/components/PageWidth";
 import { PhaseDot } from "@/components/PhaseBadge";
-import { ResourceDeleteDialog, RowDeleteButton } from "@/components/ResourceDeleteDialog";
+import { ResourceDeleteDialog, RowDeleteButton, RowDeployLink } from "@/components/ResourceDeleteDialog";
 import { StateBadge } from "@/components/StateBadge";
 import { StateCountLine } from "@/components/StateCountLine";
 import { StateRow } from "@/components/StateBlock";
@@ -33,6 +33,7 @@ import type { DeleteTarget } from "@/lib/deletion";
 import { countByState, countSummary, isDeployedOrDeploying, shouldPoll } from "@/lib/deployment";
 import { degradedBadgeText } from "@/lib/gateway";
 import { nameSearchText } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { useTenant } from "@/lib/tenant";
 
 export function GatewayListPage() {
@@ -139,12 +140,9 @@ export function GatewayListPage() {
                   </TD>
                   <UrlTD url={g.status?.url} testId={`gateway-url-${g.name}`} copyTestId={`copy-url-${g.name}`} />
                   <ActionTD className="space-x-1">
-                    {g.state === "draft" && canDeploy ? (
-                      <Link to={`/gateways/${g.id}?tab=deployment`} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid={`deploy-${g.name}`}>
-                        {t.shared.deployDialog.submit}
-                      </Link>
-                    ) : null}
-                    <RowDeleteButton name={g.name} onClick={() => setTarget({ id: g.id, name: g.name })} />
+                    {/* 편집 목록에 없으면 배포·삭제가 선 채로 꺼지고 마우스를 올리면 까닭을 말한다 (P91 5.8절) */}
+                    {g.state === "draft" && canDeploy ? <RowDeployLink to={`/gateways/${g.id}?tab=deployment`} testId={`deploy-${g.name}`} lockedReason={manageLockedText(t, g)} /> : null}
+                    <RowDeleteButton name={g.name} lockedReason={manageLockedText(t, g)} onClick={() => setTarget({ id: g.id, name: g.name })} />
                   </ActionTD>
                 </ListTR>
               ))

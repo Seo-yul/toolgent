@@ -30,6 +30,7 @@ from tests.helpers.docs import (
     mcp_server_doc,
 )
 from tests.helpers.runs import FakePeople, idp_person
+from toolgent.auth.object_access import ObjectAccess, ObjectSubjects
 from toolgent.auth.oidc import AuthError
 from toolgent.auth.rbac import ALL_TENANTS
 from toolgent.auth.service_token import InternalIssuer, verify_agent_call_token
@@ -41,6 +42,7 @@ from toolgent.services.access_revocation import AccessRevoker
 from toolgent.services.agent_features import TURN_TOKENS
 from toolgent.services.assistant.catalog import CATALOG
 from toolgent.services.data_plane_auth import KIND_GATEWAY, RENDER_EPOCHS
+from toolgent.services.runs.person import CAUSE_ACCESS
 from toolgent.services.turn_gates import TurnGates
 from toolgent.services.turn_grants import (
     CONFIRM_BOUND,
@@ -54,7 +56,7 @@ from toolgent.services.turn_grants import (
     turn_limits,
 )
 from toolgent.store.agent_instance_tokens import AgentInstanceToken, scope_for
-from toolgent.store.agents import AgentCallPin, AgentRuntime, ToolPin
+from toolgent.store.agents import AgentCallPin, AgentPreview, AgentRuntime, ToolPin
 from toolgent.store.auth_reapply import AudienceSwitch, ClusterTurnGates
 from toolgent.store.base import hash_token, utcnow
 from toolgent.store.memberships import Membership
@@ -605,18 +607,20 @@ def _renew_after(
     change: Callable[[World], None] | None = None,
     *,
     agent_id: str = AGENT_ID,
+    opened_on: str = AGENT_ID,
     presented_by: str | None = None,
     secret: str | None = None,
     end: str | None = None,
     trigger: str = "chat",
     stored: dict[str, Any] | None = None,
 ) -> Any:
-    """위임을 연 뒤 change 로 세계를 바꾸고 agent_id 의 경로로 갱신한다. presented_by 는 인스턴스
-    토큰의 주인이고 기본은 agent_id 다. trigger 는 위임을 연 계기다. stored 는 연 뒤 기록에 바로
-    거는 갱신이다. 뒤 판이 쓴 칸을 흉내 낸다. 거절이면 그 예외를 돌려준다."""
+    """opened_on 의 위임을 연 뒤 change 로 세계를 바꾸고 agent_id 의 경로로 갱신한다.
+    presented_by 는 인스턴스 토큰의 주인이고 기본은 agent_id 다. trigger 는 위임을 연 계기다.
+    stored 는 연 뒤 기록에 바로 거는 갱신이다. 뒤 판이 쓴 칸을 흉내 낸다. 거절이면 그 예외를
+    돌려준다."""
 
     async def go(store: MongoTurnGrantStore) -> Any:
-        grant = (await _open(world.build(store), trigger=trigger)).grant.turn_grant
+        grant = (await _open(world.build(store), opened_on, trigger=trigger)).grant.turn_grant
         if stored is not None:
             await store.coll.update_one({"_id": grant["id"]}, stored)
         if end is not None:
@@ -665,6 +669,80 @@ def test_a_renewal_checks_the_person_again(world):
     result = _renew_after(world, lambda w: setattr(w, "rows", {}))
     assert _status(result) == (403, "turn_grant_refused")
     assert isinstance(result, TurnGrantError) and result.extra == {"reason": "membership"}
+
+
+OTHER = "user-bob"
+
+
+def _lists(*, manage: tuple[str, ...] = (), use: tuple[str, ...] = (), **use_kw: Any):
+    """편집 목록과 대화 목록이 사람으로 이름 댄 기록. use_kw 는 대화 목록의 다른 칸이다."""
+    return ObjectAccess(
+        manage=ObjectSubjects(people=list(manage)),
+        use=ObjectSubjects(people=list(use), **use_kw),
+    )
+
+
+def _opened(world: World, agent_id: str = AGENT_ID) -> Any:
+    return _run(world.settings, lambda store: _open(world.build(store), agent_id))
+
+
+def test_a_grant_opens_only_while_the_person_may_chat_with_the_agent(world):
+    """그 Agent 의 대화 목록에도 편집 목록에도 없는 developer 는 위임 없이 까닭 `access` 다. 대화
+    목록이 이름 대거나, 소유자이거나, 편집 목록이 이름 대면(편집하는 사람은 대화도 한다) 연다. oidc
+    모드는 사람 기록의 그룹도 맞춘다 (P91 5.5절)."""
+    world.agents = [_agent(access=_lists(manage=(OTHER,), use=(OTHER,)))]
+    outcome = _opened(world)
+    assert outcome.grant is None and outcome.refused == CAUSE_ACCESS
+    for agent in (
+        _agent(access=_lists(manage=(OTHER,), use=(PERSON,))),
+        _agent(owner=PERSON, access=_lists(manage=(OTHER,), use=(OTHER,))),
+        _agent(access=_lists(manage=(PERSON,), use=(OTHER,))),
+    ):
+        world.agents = [agent]
+        assert _opened(world).grant is not None
+    world.settings = _oidc(world.settings)
+    world.agents = [_agent(access=_lists(manage=(OTHER,), groups=["team-a"]))]
+    assert _opened(world).refused == CAUSE_ACCESS
+    world.people = [idp_person(PERSON, groups=["team-a"])]
+    assert _opened(world).grant is not None
+
+
+def test_a_renewal_is_refused_once_the_person_leaves_the_chat_list(world):
+    """대화 목록에서 빠진 사람의 갱신은 403 `turn_grant_refused` 라 런타임이 턴을 멈춘다."""
+    world.agents = [_agent(access=_lists(manage=(OTHER,), use=(PERSON,)))]
+    narrowed = _agent(access=_lists(manage=(OTHER,), use=(OTHER,)))
+    result = _renew_after(world, lambda w: setattr(w, "agents", [narrowed]))
+    assert _status(result) == (403, "turn_grant_refused")
+    assert isinstance(result, TurnGrantError) and result.extra == {"reason": CAUSE_ACCESS}
+
+
+def _preview(source: str = AGENT_ID) -> Any:
+    now = utcnow()
+    preview = AgentPreview(
+        source=source,
+        source_name=source,
+        owner=PERSON,
+        started_at=now,
+        ends_at=now + timedelta(hours=2),
+    )
+    return _agent("pv-1", preview=preview)
+
+
+def test_a_previews_grant_follows_the_edit_list_of_its_source(world):
+    """미리 보기는 기록이 없어 원본의 manage 를 본다. 원본의 대화 목록에 있어도 편집 목록에서
+    빠진 developer 는 열지 못하고, 연 뒤 빠지면 갱신이 403 이다. 원본이 없으면 열지 않는다."""
+    world.agents = [_agent(), _preview()]
+    assert _opened(world, "pv-1").grant is not None
+    world.agents = [_agent(access=_lists(manage=(OTHER,), use=(PERSON,))), _preview()]
+    assert _opened(world, "pv-1").refused == CAUSE_ACCESS
+    world.agents = [_preview()]
+    assert _opened(world, "pv-1").refused == CAUSE_ACCESS
+    world.agents = [_agent(), _preview()]
+    narrowed = [_agent(access=_lists(manage=(OTHER,))), _preview()]
+    result = _renew_after(
+        world, lambda w: setattr(w, "agents", narrowed), agent_id="pv-1", opened_on="pv-1"
+    )
+    assert _status(result) == (403, "turn_grant_refused")
 
 
 def test_a_target_that_fails_its_check_gets_no_token_and_leaves_the_grant(world, mongo):

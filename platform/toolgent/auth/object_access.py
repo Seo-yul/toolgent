@@ -13,14 +13,14 @@ scope 를 좁힐 뿐 넓히지 않는다. 그래서 viewer 인 소유자도 배�
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.auth import rbac
 from toolgent.auth.hub_access import check_roles, dedupe, holds_role, roles_or_groups_match
-from toolgent.auth.principal import Principal
+from toolgent.auth.principal import Membership, Principal
 from toolgent.auth.service_token import is_person_sub
 from toolgent.errors import ServiceError
 
@@ -164,6 +164,27 @@ def can_act(principal: Principal, obj: Owned, action: ObjectAction) -> bool:
     return any(_matches(principal, tenant, a, obj.access.subjects(a)) for a in IMPLIED_BY[action])
 
 
+class MembershipRow(Protocol):
+    """소속 줄 하나의 면. 저장된 소속(`store/memberships.py` `Membership`)이 만족한다."""
+
+    tenant: str
+    role: str
+
+
+def person_principal(
+    sub: str, rows: Iterable[MembershipRow], groups: Iterable[str] | None
+) -> Principal:
+    """요청 밖에서 사람 sub 를 판정할 주체 (5.5절). 턴 위임, 실행 소스, Agent 호출은 사람을 sub 로만
+    안다. role 은 지금의 소속 줄이고 platform-admin 의 `*` 줄도 든다. 요청의 주체와 같은 규칙이다.
+    그룹은 oidc 모드의 사람 기록(`store/idp_people.py`)이 든 것이다. 그룹을 모르면(local 모드,
+    기록이 없거나 비웠다) 그룹으로는 맞지 않는다."""
+    return Principal(
+        sub=sub,
+        groups=list(groups or ()),
+        memberships=[Membership(r.tenant, r.role) for r in rows],
+    )
+
+
 def require_act(principal: Principal, obj: Owned, action: ObjectAction) -> None:
     """`can_act` 가 아니면 403 `forbidden` 이다. 허브 라우트의 거절과 같은 모양이다."""
     if not can_act(principal, obj, action):
@@ -189,16 +210,19 @@ def may_change_owner(
 def require_owner_change(
     principal: Principal, *, tenant: str, obj_tenant: str, owner: str | None, kind: str
 ) -> None:
-    """`may_change_owner` 가 아니면 403 `forbidden` 이고 `action` 은 `owner` 다."""
+    """`may_change_owner` 가 아니면 소유자 규칙의 거절(`owner_refused`)이다."""
     if not may_change_owner(
         principal, tenant=tenant, obj_tenant=obj_tenant, owner=owner, kind=kind
     ):
-        raise ObjectAccessError(
-            403,
-            "forbidden",
-            "only the owner and tenant-admins can change this",
-            action=OWNER_ACTION,
-        )
+        raise owner_refused()
+
+
+def owner_refused() -> ObjectAccessError:
+    """소유자 규칙의 거절이다. 403 `forbidden` 이고 `action` 은 `owner` 다 (5.3절). 객체 라우트와
+    허브 항목의 정책 라우트가 같은 모양으로 거절한다."""
+    return ObjectAccessError(
+        403, "forbidden", "only the owner and tenant-admins can change this", action=OWNER_ACTION
+    )
 
 
 def permissions(principal: Principal, obj: Owned, kind: str) -> dict[str, bool]:

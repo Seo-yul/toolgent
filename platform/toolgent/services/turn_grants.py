@@ -32,6 +32,9 @@
 잃는다. 다른 Agent 가 부른 실행의 턴(계기 `agent` 와 그 실행을 재개하는 결정)은 뿌리 턴의 한도
 종류(`long_bound`)를 위임에 적고, 열기와 갱신이 계기 대신 그것으로 본다. 뿌리가 채팅이면 사람이 이
 요청에 없으므로 열 때도 대화형 한도를 본다.
+끝으로 그 사람이 그 Agent 와 턴을 할 수 있어야 한다 (P91 5.5절). 그 Agent 의 use 이고 미리 보기는
+원본의 manage 다. 지나지 못하면 까닭은 `access` 다. 열기의 거절은 턴을 막지 않으므로(Agent 의
+이름으로 돈다) 턴 라우트가 따로 판정하고, 이 확인은 목록에서 빠진 사람의 턴을 다음 갱신에서 멈춘다.
 대화형 한도를 넘긴 갱신은 410 이라 턴은 이어 가고 Tool 호출만 실패한다. 런타임은 그 위임을
 다시 갱신하지 않으므로 사람의 다음 턴까지 그 턴의 Tool 은 꺼진 채다. 접근을 잃은 사람의 갱신은 403
 이라 런타임이 턴을 멈춘다. 턴이 연결과 떨어져 돌므로(P78 8절) 마감이 아니라 갱신의 확인이 IdP 에서
@@ -60,6 +63,7 @@ import jwt
 from pymongo.errors import PyMongoError
 
 from toolgent.auth.cedar import GATEWAY_TARGET, MCP_SERVER_TARGET
+from toolgent.auth.object_access import ObjectAction, can_act, person_principal
 from toolgent.auth.service_token import (
     AGENT_CALL_TARGET,
     SERVICE_SUB_PREFIX,
@@ -72,7 +76,7 @@ from toolgent.config import Settings
 from toolgent.config.resolve import EffectiveConfig
 from toolgent.errors import ServiceError, retry_after_header, unauthorized
 from toolgent.k8s.templates.agent import agent_config_base
-from toolgent.services.access_revocation import AccessRevoker, HeldAccess
+from toolgent.services.access_revocation import AccessRevoker, HeldAccess, Holder
 from toolgent.services.agent_features import TURN_TOKENS
 from toolgent.services.agent_graph import (
     AGENT_SOURCE,
@@ -82,6 +86,7 @@ from toolgent.services.agent_graph import (
     tool_sources,
 )
 from toolgent.services.agent_runtime import serves_turns
+from toolgent.services.runs.person import CAUSE_ACCESS
 from toolgent.services.telemetry.ingest import KeyedBuckets
 from toolgent.services.turn_gates import (
     TurnGates,
@@ -301,7 +306,7 @@ class TurnGrantService:
         refused, username = await self._check_person(
             person.sub,
             person.tv,
-            agent.tenant,
+            agent,
             now,
             interactive=_opens_interactive(trigger, decided_by, long_bound),
         )
@@ -426,11 +431,13 @@ class TurnGrantService:
     # -- 사람 -------------------------------------------------------------------------------------
 
     async def _check_person(
-        self, sub: str, tv: int | None, tenant: str, now: datetime, *, interactive: bool
+        self, sub: str, tv: int | None, agent: Agent, now: datetime, *, interactive: bool
     ) -> tuple[str | None, str | None]:
         """(접근을 잃은 까닭, 사람의 이름). 판정은 접근 정리의 것이고 platform-admin 의 `*` 줄은
         소속이 아니다. 토큰 한 수명 뒤에도 지나야 한다. 그보다 짧게 남은 토큰을 내면 사람이 한도를
-        넘어서도 Tool 을 부른다. interactive 면 oidc 모드의 대화형 한도도 본다."""
+        넘어서도 Tool 을 부른다. interactive 면 oidc 모드의 대화형 한도도 본다. 끝으로 그 사람이
+        agent 와 턴을 할 수 있어야 하고 아니면 까닭은 `access` 다 (P91 5.5절)."""
+        tenant = agent.tenant
         holder = await self.revoker.holder(sub, tenant)
         ttl = timedelta(seconds=self.settings.turn_token_ttl_seconds)
         refused = self.revoker.holder_lost(HeldAccess.of(sub, tv, tenant), holder, now + ttl)
@@ -442,7 +449,32 @@ class TurnGrantService:
             and not person.confirmed_since(now - self.settings.interactive_bound + ttl)
         ):
             refused = CONFIRM_BOUND
+        if refused is None and not await self._may_turn(sub, holder, agent):
+            refused = CAUSE_ACCESS
         return refused, holder.username
+
+    async def may_turn(self, sub: str, agent: Agent) -> bool:
+        """위임과 따로 sub 의 사람이 agent 와 턴을 할 수 있는가 (P91 5.5절). 승인자가 소유자의
+        이름으로 재개하기 전에 본다. 위임을 열지 않는 플랫폼에서도 거절해야 하기 때문이다. 사람을
+        확인하지 않는 header 모드는 참이다."""
+        if not self.settings.token_auth:
+            return True
+        return await self._may_turn(sub, await self.revoker.holder(sub, agent.tenant), agent)
+
+    async def _may_turn(self, sub: str, holder: Holder, agent: Agent) -> bool:
+        """holder 의 소속 줄과 사람 기록의 그룹으로 본다. 미리 보기는 기록이 없어 원본
+        (`Agent.acting_id`)의 manage 이고, 원본이 없으면 아니다. 그 밖은 그 Agent 의 use 다."""
+        judged, action = await self._judged(agent)
+        if judged is None:
+            return False
+        principal = person_principal(sub, holder.members, holder.idp_groups)
+        return can_act(principal, judged, action)
+
+    async def _judged(self, agent: Agent) -> tuple[Agent | None, ObjectAction]:
+        """턴을 판정할 Agent 와 동작이다 (P91 5.5절)."""
+        if agent.preview is None:
+            return agent, "use"
+        return await self.agents.get(agent.acting_id, tenant=agent.tenant), "manage"
 
     # -- 토큰 -------------------------------------------------------------------------------------
 
@@ -531,7 +563,7 @@ class TurnGrantService:
         if ttl <= 0:
             raise _ended("the turn grant is past its deadline")
         refused, _name = await self._check_person(
-            grant.sub, grant.tv, grant.tenant, now, interactive=_interactive(grant)
+            grant.sub, grant.tv, agent, now, interactive=_interactive(grant)
         )
         if refused == CONFIRM_BOUND:
             # 사람은 접근을 잃지 않았고 화면을 떠났을 뿐이다. 토큰만 끝내고 턴은 이어 간다. 런타임은

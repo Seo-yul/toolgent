@@ -12,9 +12,10 @@ from toolgent.services.turn_grants import GrantPerson, OpenedGrant, OpenOutcome
 class FakeGrants:
     """`TurnGrantService` 의 가짜다. refuse 에 든 sub 는 사람 검사를 지나지 못하고, raises 가 있으면
     열기가 그것을 던진다. off 면 위임을 열지 못하는 플랫폼이고 no_targets 면 토큰을 받을 대상이
-    없는 Agent 다."""
+    없는 Agent 다. no_use 에 든 sub 는 그 Agent 와 턴을 할 수 없다 (P91 5.5절)."""
 
     refuse: set[str] = field(default_factory=set)
+    no_use: set[str] = field(default_factory=set)
     raises: Exception | None = None
     off: bool = False
     no_targets: bool = False
@@ -34,6 +35,9 @@ class FakeGrants:
             return OpenOutcome(None, no_targets=True)
         gid = f"g{len(self.opened)}"
         return OpenOutcome(OpenedGrant(gid, {"id": gid, "sub": person.sub}))
+
+    async def may_turn(self, sub: str, agent: Any) -> bool:
+        return sub not in self.no_use
 
     async def attach_session(self, grant_id: str, session_id: str) -> None:
         self.attached.append((grant_id, session_id))

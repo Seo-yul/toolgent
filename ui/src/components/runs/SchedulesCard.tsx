@@ -16,6 +16,7 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useT } from "@/i18n";
+import { lockedButton } from "@/lib/ownership";
 import { agentRunsKey } from "@/lib/queryKeys";
 import { actsAsText, sourceActive } from "@/lib/runs";
 import { useTenant } from "@/lib/tenant";
@@ -26,7 +27,7 @@ import { DeleteSourceDialog, ExpirySelect, RUN_EXPIRY_DAYS, type RunsCardProps, 
 /** 동작 칸을 뺀 칸 수. */
 const SCHEDULE_COLUMNS = 7;
 
-export function SchedulesCard({ agentId, canWrite, live }: RunsCardProps) {
+export function SchedulesCard({ agentId, canWrite, live, lockedReason }: RunsCardProps) {
   const t = useT();
   const text = t.runs.schedules;
   const tenant = useTenant();
@@ -42,7 +43,7 @@ export function SchedulesCard({ agentId, canWrite, live }: RunsCardProps) {
       <CardHeader>
         <CardTitle>{text.title}</CardTitle>
         {canWrite && live ? (
-          <Button size="sm" className="ml-auto" data-testid="schedule-add" onClick={() => setEditing("new")}>
+          <Button size="sm" className="ml-auto" data-testid="schedule-add" {...lockedButton(lockedReason)} onClick={() => setEditing("new")}>
             {text.add}
           </Button>
         ) : null}
@@ -80,16 +81,16 @@ export function SchedulesCard({ agentId, canWrite, live }: RunsCardProps) {
                   <TD className="text-right whitespace-nowrap">
                     <span className="inline-flex gap-1">
                       {!s.paused || live ? (
-                        <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-toggle`} disabled={pause.isPending} onClick={() => pause.mutate({ id: s.id, paused: !s.paused })}>
+                        <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-toggle`} {...lockedButton(lockedReason, pause.isPending)} onClick={() => pause.mutate({ id: s.id, paused: !s.paused })}>
                           {s.paused ? t.runs.resume : t.runs.pause}
                         </Button>
                       ) : null}
                       {live ? (
-                        <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-edit`} onClick={() => setEditing(s)}>
+                        <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-edit`} {...lockedButton(lockedReason)} onClick={() => setEditing(s)}>
                           {t.runs.edit}
                         </Button>
                       ) : null}
-                      <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-delete`} onClick={() => remove.ask(s)}>
+                      <Button size="sm" variant="outline" data-testid={`schedule-${s.id}-delete`} {...lockedButton(lockedReason)} onClick={() => remove.ask(s)}>
                         {t.common.delete}
                       </Button>
                     </span>

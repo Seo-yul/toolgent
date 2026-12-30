@@ -24,6 +24,7 @@ from tests.helpers.aio import run_store
 from tests.helpers.runtime import drop_route, record_call, runtime_refusal, sse
 from tests.helpers.turns import FakeGrants
 from toolgent.auth.principal import Principal
+from toolgent.errors import ServiceError
 from toolgent.services.agent_runtime import ProxyResponse
 from toolgent.services.turn_grants import (
     END_NOT_ACCEPTED,
@@ -284,6 +285,28 @@ def test_an_owner_who_fails_the_checks_gives_way_to_the_approvers_grant(settings
     assert took["session_owner"] == "alice"
     assert grants.ended == []
     # 소유자의 이름으로 돌지 않았으니 기록의 만료도 그대로다
+    assert record == _record()
+
+
+def test_an_approver_cannot_resume_as_an_owner_who_may_not_chat_with_the_agent(settings, mongo):
+    """소유자가 그 Agent 의 대화 목록에서 빠졌으면 승인자의 입력 없는 결정은 위임을 열기 전에
+    403 `forbidden`(`action: use`)이다. 승인자 자신의 위임으로 갈음하지 않는다 (P91 5.5절). 입력을
+    실은 결정은 소유자의 이름으로 돌지 않으므로 그대로 승인자의 위임이다."""
+
+    async def scenario(turns, grants, store):
+        await store.confirm(_record())
+        grants.no_use.add("alice")
+        with pytest.raises(ServiceError) as e:
+            await turns.decide(DOC, _user("carol"), "s1", APPROVE, approver=True)
+        refused = e.value
+        respond = [{"type": "respond", "message": "대신 이렇게"}]
+        await turns.decide(DOC, _user("carol"), "s1", respond, approver=True)
+        return refused, grants, await store.get(DOC.id, "s1")
+
+    refused, grants, record = _run(settings, scenario)
+    assert (refused.status, refused.code, refused.extra) == (403, "forbidden", {"action": "use"})
+    (took,) = grants.opened
+    assert took["person"].sub == "carol" and took["session_owner"] == "alice"
     assert record == _record()
 
 

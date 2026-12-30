@@ -1,6 +1,7 @@
 """Agent 런타임 프록시 라우트가 함께 쓰는 도우미 (D21, D65, D61).
 
-세션은 그 세션을 연 호출자의 `sub` 가 소유하고 `agent:approve` scope 가 있으면 승인자다. 소유자는
+세션은 그 세션을 연 호출자의 `sub` 가 소유한다. 승인자는 `agent:approve` scope 와 그 Agent 의
+manage 를 함께 가진 사람이다(`is_approver`, P91 5.5절). 소유자는
 런타임의 세션 한 줄(`user_sub`)에서 읽고(`owner_of`), 부른 사람의 읽기 자격은
 `services/session_readers.py` 가 그 소유자로 정한다(P90 5.1절). 내용은 소유자와 허락으로 읽는
 사람(`readable_session`)에게 가고, 허락으로 읽은 읽기는 감사에 남는다(`read_by_grant`). 승인자는
@@ -49,10 +50,10 @@ from toolgent.services.approval_choices import ApprovalChoiceService
 from toolgent.services.chat_uploads import ChatUploadService
 from toolgent.services.runs.service import RunService
 from toolgent.services.session_readers import (
-    APPROVE_SCOPE,
     BY_SHARE,
     SessionReaders,
     SessionStanding,
+    is_approver,
 )
 from toolgent.services.turn_person import TurnDelegation
 from toolgent.store.agents import Agent, MongoAgentStore
@@ -107,10 +108,6 @@ def get_enabled_runs(request: Request) -> RunService | None:
 
 async def get_agent_or_404(store: MongoAgentStore, tenant: str, agent_id: str) -> Agent:
     return or_404(await store.get(agent_id, tenant=tenant), "agent", agent_id)
-
-
-def is_approver(user: Principal, tenant: str) -> bool:
-    return APPROVE_SCOPE in user.scopes_in(tenant)
 
 
 def session_row_of(body: Any) -> dict[str, Any] | None:
@@ -205,7 +202,7 @@ async def readable_session(
     """런타임 세션 상세와 부른 사람의 자격이다(P90 5.1절). 소유자, 허락으로 읽는 사람, approver 만
     받고 나머지는 403 not_session_owner 다. 자격이 `none` 인 approver 에게 내용을 주지 않는 것은
     부르는 쪽의 일이다(`session_metadata`)."""
-    approver = is_approver(user, doc.tenant)
+    approver = is_approver(user, doc)
     body = await runtime_session(service, doc, session_id, user, approver=approver, view=view)
     standing = await readers.standing(doc, session_id, owner_of(body), user)
     if not (standing.reads or approver):

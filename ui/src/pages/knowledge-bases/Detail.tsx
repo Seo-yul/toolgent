@@ -8,6 +8,7 @@ import { KnowledgeBaseStateBadge, KnowledgeErrorMessage } from "@/components/Kno
 import { PageHeader } from "@/components/Layout";
 import { NameFields, isNameFieldError, nameFieldErrors, type NameValue } from "@/components/NameFields";
 import { NotFoundPage } from "@/components/NotFoundPage";
+import { ManageLockedNote, OwnerAccessCard } from "@/components/OwnerAccessCard";
 import { PageWidth } from "@/components/PageWidth";
 import { ReferencesCard } from "@/components/ReferencesCard";
 import { Button } from "@/components/ui/button";
@@ -113,6 +114,8 @@ export function KnowledgeBaseDetailPage() {
   if (gate) return gate;
   const kb = q.data!;
   const writesLocked = Boolean(kb.deleting_at);
+  // 편집 목록에 없으면 다시 인덱싱·삭제·저장과 문서 쓰기가 선 채로 꺼진다 (P91 5.6·5.8절)
+  const locked = !kb.permissions.manage;
   const chunkingChanged = Number(chunking.size) !== kb.chunking.size || Number(chunking.overlap) !== kb.chunking.overlap;
   const ds = dataServices.data?.find((d) => d.id === kb.data_service_id) ?? null;
 
@@ -124,15 +127,16 @@ export function KnowledgeBaseDetailPage() {
         testId="page-title"
         actions={
           <>
-            <Button variant="secondary" data-testid="knowledge-reindex-all" disabled={writesLocked || reindexAll.isPending || !docs.data?.length} title={text.reindexAllTitle} onClick={() => reindexAll.mutate()}>
+            <Button variant="secondary" data-testid="knowledge-reindex-all" disabled={writesLocked || locked || reindexAll.isPending || !docs.data?.length} title={text.reindexAllTitle} onClick={() => reindexAll.mutate()}>
               {reindexAll.isPending ? text.requesting : text.reindexAll}
             </Button>
-            <Button variant="danger" data-testid="delete-button" onClick={() => setDeleting(true)}>
+            <Button variant="danger" data-testid="delete-button" disabled={locked} onClick={() => setDeleting(true)}>
               {t.common.delete}
             </Button>
           </>
         }
       />
+      <ManageLockedNote item={kb} />
       <KnowledgeBaseDeleteDialog target={deleting ? { id: kb.id, name: kb.name, table: kb.table } : null} onClose={() => setDeleting(false)} onDeleted={() => navigate("/knowledge-bases")} />
       {writesLocked ? (
         <Alert variant="warn" data-testid="kb-deleting-notice">
@@ -231,7 +235,7 @@ export function KnowledgeBaseDetailPage() {
                 </Alert>
               ) : null}
               <div className="flex justify-end">
-                <Button type="submit" data-testid="save-button" disabled={patch.isPending || (writesLocked && chunkingChanged)}>
+                <Button type="submit" data-testid="save-button" disabled={patch.isPending || locked || (writesLocked && chunkingChanged)}>
                   {patch.isPending ? t.shared.saving : t.shared.save}
                 </Button>
               </div>
@@ -241,8 +245,9 @@ export function KnowledgeBaseDetailPage() {
       </div>
 
       <ReferencesCard resource="knowledge-base" id={kb.id} />
+      <OwnerAccessCard kind="knowledge-base" item={kb} />
 
-      <KnowledgeDocumentsCard kbId={id} docs={docs} active={active} writesLocked={writesLocked} onNotice={setNotice} />
+      <KnowledgeDocumentsCard kbId={id} docs={docs} active={active} writesLocked={writesLocked} locked={locked} onNotice={setNotice} />
     </PageWidth>
   );
 }

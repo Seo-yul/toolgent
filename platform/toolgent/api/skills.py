@@ -33,7 +33,7 @@ from toolgent.api.schemas.skills import (
     SkillValidateOut,
 )
 from toolgent.auth.hub_access import Access, permissions_dict, scope_of
-from toolgent.auth.object_access import OwnerIn, may_change_owner
+from toolgent.auth.object_access import OwnerIn, may_change_owner, require_owner_change
 from toolgent.auth.principal import Principal
 from toolgent.body_limit import MULTIPART_SLACK
 from toolgent.names import validate_display_name, validate_name
@@ -309,10 +309,13 @@ async def skill_references(
 async def set_skill_access(
     tenant: Tenant, service: Service, user: User, skill_id: str, body: Access, people: People
 ) -> dict[str, Any]:
-    """정책 저장. manage 가 없으면 403, 경계를 넓히면 skill:share(platform-admin), manage 에 다른
-    테넌트를 넣으면 422 cross_tenant_manage_unsupported 다."""
+    """정책 저장. 그 Skill 테넌트의 소유자(skill:write 를 가진 동안)와 tenant-admin, platform-admin
+    만 되고(403 forbidden, `action: owner`, P91 5.3절), 경계를 넓히면 skill:share(platform-admin),
+    manage 에 다른 테넌트를 넣으면 422 cross_tenant_manage_unsupported 다."""
     skill = await service.get_visible(user, tenant, skill_id)
-    service.require(user, tenant, skill, "manage")
+    require_owner_change(
+        user, tenant=tenant, obj_tenant=skill.tenant, owner=skill.owner, kind="skill"
+    )
     skill = await service.set_access(skill, body, user)
     return await _out(skill, principal=user, tenant=tenant, people=people)
 

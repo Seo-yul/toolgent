@@ -64,6 +64,8 @@ export const shell = {
       </>
     ),
     detailLink: "상세",
+    /** 상대 고르개에 Agent 가 하나도 없을 때의 줄. 서버는 대화할 수 있는 Agent 만 준다 (P91 5.5절). */
+    noUsableAgent: "대화할 수 있는 Agent 가 없습니다.",
     /** 대화할 상대가 없을 때(어시스턴트도 Agent 도 없음). 무엇을 만들면 되는지 말한다. link 는 그 길로 가는 링크다. */
     emptyHome: {
       title: "아직 대화할 상대가 없습니다",

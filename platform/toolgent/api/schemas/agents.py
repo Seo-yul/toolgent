@@ -537,8 +537,8 @@ class ShareReaderOut(BaseModel):
 
 
 class AgentSessionShareOut(BaseModel):
-    """소유자가 연 공유다 (P90 5.3절). `expires_at` 까지 그 테넌트의 `agent:approve` 가 이 세션을
-    읽는다. `read_by` 는 그 공유로 읽은 사람이다."""
+    """소유자가 연 공유다 (P90 5.3절). `expires_at` 까지 그 Agent 의 승인자(`agent:approve` 와 그
+    Agent 의 manage, P91 5.5절)가 이 세션을 읽는다. `read_by` 는 그 공유로 읽은 사람이다."""
 
     opened_at: UtcDatetime
     expires_at: UtcDatetime

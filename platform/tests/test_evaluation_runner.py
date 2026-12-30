@@ -329,6 +329,18 @@ def test_a_starter_without_agent_deploy_is_not_acted_as(client, evaluated):
     assert run.preview_id is None and not _chats(runtime)
 
 
+def test_a_starter_off_the_sources_edit_list_is_not_acted_as(client, mongo, evaluated):
+    """평가는 원본 Agent 를 고칠 수 있는 사람만 돌린다 (P91 5.5절). 편집 목록이 다른 사람만 이름
+    대면 developer 도 `acts_as_unavailable` 이다."""
+    agent, runtime = evaluated
+    _member(client, "dev-a")
+    mongo["agents"].update_one({"_id": agent.id}, {"$set": {"access.manage.people": ["dev-b"]}})
+    cases = seed_set(client, agent.id, {"c-1": WRITE_SIMULATED})
+    run = drive(client, new_run(client, agent.id, cases, header_mode=False, by="dev-a").id)
+    assert (run.state, run.reason) == ("error", "acts_as_unavailable")
+    assert run.preview_id is None and not _chats(runtime)
+
+
 def _person_runs(client, monkeypatch, outcome: OpenOutcome) -> None:
     runner = client.app.state.evaluation_runner
 

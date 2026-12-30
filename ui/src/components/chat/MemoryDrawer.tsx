@@ -79,7 +79,8 @@ function MemoryModal({ agentId, userSub, phase, onClose }: { agentId: string; us
         </p>
         {/* 잠든 동안에는 목록을 읽지 않는다. 목록을 읽지 못했으면 빈 목록 안내 대신 오류만 보인다 */}
         {paused ? (
-          <SleepingNotice agentId={agentId} text={t.agents.sleepingList} phase={phase} testId="memory-sleeping" />
+          // 홈 채팅의 고르개는 대화할 수 있는 Agent 만 준다
+          <SleepingNotice agentId={agentId} use text={t.agents.sleepingList} phase={phase} testId="memory-sleeping" />
         ) : list.error ? (
           <ErrorMessage error={list.error} testId="memory-list-error" />
         ) : (

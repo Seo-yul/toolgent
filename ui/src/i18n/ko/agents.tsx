@@ -446,7 +446,7 @@ export const agents = {
     exporting: "내보내는 중…",
   },
   /**
-   * 평가 탭과 배포 전 평가 (P45 7절~12절). 승인 권한(agent:approve)이 있는 사람만 탭을 본다. 저장·만들기·추가·제거 단추는 shared,
+   * 평가 탭과 배포 전 평가 (P45 7절~12절). 그 Agent 의 승인자(agent:approve 와 그 Agent 의 편집 권한)만 탭을 본다. 저장·만들기·추가·제거 단추는 shared,
    * 취소·삭제는 common, 리비전은 agents.revision 이다.
    */
   evaluation: {

@@ -155,6 +155,8 @@ export const errors: Messages["errors"] = {
 
     // -- 권한·테넌트 ---------------------------------------------------------------
     forbidden: "You do not have permission to do this. Ask an admin for permission.",
+    invalid_owner: "The new owner must be a member of this tenant with the developer role or above.",
+    use_unsupported: "Who can call a Gateway cannot be set yet.",
     hub_item_not_consumable: "You do not have permission to use this hub item as a backend. Ask the item's owner for access.",
     hub_item_newer:
       "This item was made by a newer platform version, so this version cannot deploy it or change its access. Upgrade the platform to that version or later and try again.",
@@ -402,6 +404,11 @@ export const errors: Messages["errors"] = {
     edit_name_mismatch:
       "The edited Tool name differs from the Tool in the approval request. Keep the Tool name, change only the arguments, and send again.",
   },
+  forbiddenAction: {
+    owner: "Only the owner and tenant-admins can change this.",
+    use: "You are not on this Agent's chat list.",
+  },
+  unknownPerson: (names: string): string => `Some people are not members of this tenant: ${names}`,
   fallback: "Could not process the request.",
   noChange: "Nothing changed, so nothing was saved.",
   refNames: {

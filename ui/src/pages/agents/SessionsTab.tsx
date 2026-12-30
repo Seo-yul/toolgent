@@ -18,7 +18,8 @@
  *
  * 상세 아래에는 그 세션의 턴 기록(턴 시도마다 실행, 결과, 토큰, 비용)이 서고, 줄마다 그 턴의 트레이스 창을 연다(P37 12절).
  * 소유자가 아니고 승인 권한도 없으면 서버가 403 이라 표 자리에 그 까닭이 선다. 턴 기록은 내용이 없어 대화를 읽지 못하는 승인자도
- * 본다.
+ * 본다. 승인자는 agent:approve 와 그 Agent 의 편집 권한을 함께 가진 사람이다(P91 5.5절). agent:approve 만 있고 편집 목록에 없는
+ * 사람이 다른 사람의 대화를 열어 403 을 받으면 오류 대신 그 까닭(`lockedReason`)을 적는다.
  *
  * 피드백 탭의 행은 주소의 `session`·`turn`(`sessionTurnSearch`)으로 이 탭을 연다(P36 6절). 그 세션을 먼저 고르고 상세에서
  * 그 답변의 턴 마감 줄을 강조해 보이는 자리로 내린다. 두 쿼리는 처음 한 번 읽고 주소에서 지운다.
@@ -55,6 +56,7 @@ import { runStatusName } from "@/lib/agentEvents";
 import { pausesRuntimeReads } from "@/lib/agentSleep";
 import { hasScope, useAuthState } from "@/lib/auth";
 import { copyableRating } from "@/lib/evaluation";
+import { APPROVE_SCOPE, isApprover } from "@/lib/ownership";
 import { agentPendingKey, agentSessionKey, agentSessionsKey, agentTurnsKey } from "@/lib/queryKeys";
 import { RUNTIME_SESSION_ADMIN, type ChatFeatures } from "@/lib/runtimeFeatures";
 import { INSPECT_REASON_MAX_CHARS, forgetSessionContent, readsConversation } from "@/lib/sessionAccess";
@@ -78,10 +80,31 @@ export function sessionTurnSearch(sessionId: string, turnId: string): string {
   return new URLSearchParams({ tab: "sessions", [SESSION_PARAM]: sessionId, [TURN_PARAM]: turnId }).toString();
 }
 
-export function SessionsTab({ agentId, features, phase = null }: { agentId: string; features: ChatFeatures; /** 상태의 phase. Sleeping·Waking 이면 런타임을 읽지 않는다. */ phase?: string | null }) {
+export function SessionsTab({
+  agentId,
+  features,
+  phase = null,
+  manage,
+  use,
+  lockedReason,
+}: {
+  agentId: string;
+  features: ChatFeatures;
+  /** 상태의 phase. Sleeping·Waking 이면 런타임을 읽지 않는다. */
+  phase?: string | null;
+  /** 그 Agent 의 편집 권한(permissions.manage). agent:approve 와 함께 있어야 승인자다. */
+  manage: boolean;
+  /** 그 Agent 와 대화할 수 있는가(permissions.use). 잠든 Agent 의 깨우기 단추를 가른다. */
+  use: boolean;
+  /** 편집 목록에 없는 까닭(lib/ownership.ts manageLockedText). 편집할 수 있으면 null 이다. */
+  lockedReason: string | null;
+}) {
   const t = useT();
   const text = t.agents.sessions;
   const tenant = useTenant();
+  const { me } = useAuthState();
+  // agent:approve 가 있어도 편집 목록에 없으면 승인자가 아니다. 그 사람이 받은 403 자리에 이 까닭이 선다
+  const refusal = hasScope(me, tenant, APPROVE_SCOPE) ? lockedReason : null;
   const searchable = features.has(RUNTIME_SESSION_ADMIN);
   const [status, setStatus] = useState<"" | AgentSessionStatus>("");
   const [query, setQuery] = useState("");
@@ -111,7 +134,7 @@ export function SessionsTab({ agentId, features, phase = null }: { agentId: stri
         </CardHeader>
         {paused ? null : <ErrorMessage error={list.error} />}
         {paused ? (
-          <SleepingNotice agentId={agentId} text={t.agents.sleepingList} phase={phase} className="m-4" testId="sessions-sleeping" />
+          <SleepingNotice agentId={agentId} use={use} text={t.agents.sleepingList} phase={phase} className="m-4" testId="sessions-sleeping" />
         ) : (
           <Table data-testid="sessions-table">
             <THead>
@@ -159,7 +182,7 @@ export function SessionsTab({ agentId, features, phase = null }: { agentId: stri
           </Table>
         )}
       </Card>
-      <SessionDetailCard agentId={agentId} sessionId={selected} focusTurn={selected === linked.session ? linked.turn : null} features={features} paused={paused} />
+      <SessionDetailCard agentId={agentId} sessionId={selected} focusTurn={selected === linked.session ? linked.turn : null} features={features} paused={paused} manage={manage} refusal={refusal} />
     </div>
   );
 }
@@ -182,7 +205,28 @@ function useLinkedTurn(): { session: string | null; turn: string | null } {
   return linked;
 }
 
-function SessionDetailCard({ agentId, sessionId, focusTurn, features, paused }: { agentId: string; sessionId: string | null; focusTurn: string | null; features: ChatFeatures; paused: boolean }) {
+/** 403 이고 그 까닭이 편집 목록이면 오류 대신 그 까닭을 적는다. 그 밖에는 null 이다. */
+function lockedOut(error: unknown, refusal: string | null): string | null {
+  return refusal !== null && error instanceof ApiError && error.status === 403 ? refusal : null;
+}
+
+function SessionDetailCard({
+  agentId,
+  sessionId,
+  focusTurn,
+  features,
+  paused,
+  manage,
+  refusal,
+}: {
+  agentId: string;
+  sessionId: string | null;
+  focusTurn: string | null;
+  features: ChatFeatures;
+  paused: boolean;
+  manage: boolean;
+  refusal: string | null;
+}) {
   const t = useT();
   const text = t.agents.sessions;
   const tenant = useTenant();
@@ -215,7 +259,13 @@ function SessionDetailCard({ agentId, sessionId, focusTurn, features, paused }: 
       <CardContent className="flex flex-col gap-2">
         {!sessionId ? <p className="text-sm text-muted">{text.pick}</p> : null}
         {detail.isLoading ? <p className="text-sm text-muted">{t.common.loading}</p> : null}
-        <ErrorMessage error={detail.error} />
+        {lockedOut(detail.error, refusal) ? (
+          <p className="text-sm text-muted" data-testid="session-locked">
+            {refusal}
+          </p>
+        ) : (
+          <ErrorMessage error={detail.error} />
+        )}
         {read && sessionId ? (
           readable ? (
             <>
@@ -226,28 +276,34 @@ function SessionDetailCard({ agentId, sessionId, focusTurn, features, paused }: 
             <SessionUnreadable agentId={agentId} sessionId={sessionId} session={read.session} />
           )
         ) : null}
-        {read && sessionId ? <TurnTable agentId={agentId} sessionId={sessionId} /> : null}
+        {read && sessionId ? <TurnTable agentId={agentId} sessionId={sessionId} manage={manage} refusal={refusal} /> : null}
       </CardContent>
     </Card>
   );
 }
 
 /** 세션의 턴 기록. 줄마다 그 턴의 실행들을 트레이스 창으로 열고, 동의한 평가가 있는 턴은 평가 사례로 복사한다. */
-function TurnTable({ agentId, sessionId }: { agentId: string; sessionId: string }) {
+function TurnTable({ agentId, sessionId, manage, refusal }: { agentId: string; sessionId: string; manage: boolean; refusal: string | null }) {
   const t = useT();
   const text = t.agents.sessions;
   const tenant = useTenant();
   const [target, setTarget] = useState<TraceTarget | null>(null);
-  const copyTurns = useCopyableTurns(agentId, sessionId);
+  const copyTurns = useCopyableTurns(agentId, sessionId, manage);
   const [copying, setCopying] = useState<string | null>(null);
   const turns = useQuery({ queryKey: agentTurnsKey(tenant, agentId, sessionId), queryFn: () => listAgentTurns(agentId, sessionId) });
   // 404 는 소유자를 아직 정할 수 없는 것(첫 turn_start 가 오기 전)이라 턴이 없다고 보인다
   const missing = turns.error instanceof ApiError && turns.error.status === 404;
-  const gate = missing ? null : queryGate(turns, { testId: "session-turns-error" });
+  const locked = lockedOut(turns.error, refusal);
+  const gate = missing || locked ? null : queryGate(turns, { testId: "session-turns-error" });
   return (
     <div className="flex flex-col gap-2" data-testid="session-turns">
       <span className="text-xs font-medium text-muted">{text.turnsTitle}</span>
       {gate}
+      {locked ? (
+        <p className="text-xs text-muted" data-testid="session-turns-locked">
+          {locked}
+        </p>
+      ) : null}
       {missing || (!gate && turns.data) ? (
         <Table>
           <THead>
@@ -291,13 +347,13 @@ function TurnTable({ agentId, sessionId }: { agentId: string; sessionId: string 
 }
 
 /**
- * 그 세션에서 평가 사례로 복사할 수 있는 턴의 id. 승인 권한과 사례를 쓰는 권한이 없으면 null 이고 칸이 서지 않는다. 피드백 탭과 같은
- * 키의 목록이라 그 탭이 불러온 쪽도 함께 읽는다.
+ * 그 세션에서 평가 사례로 복사할 수 있는 턴의 id. 승인자(agent:approve 와 그 Agent 의 편집 권한 manage)가 아니거나 사례를 쓰는
+ * 권한이 없으면 null 이고 칸이 서지 않는다. 피드백 탭과 같은 키의 목록이라 그 탭이 불러온 쪽도 함께 읽는다.
  */
-function useCopyableTurns(agentId: string, sessionId: string): ReadonlySet<string> | null {
+function useCopyableTurns(agentId: string, sessionId: string, manage: boolean): ReadonlySet<string> | null {
   const tenant = useTenant();
   const { me } = useAuthState();
-  const allowed = hasScope(me, tenant, "agent:approve") && hasScope(me, tenant, "agent:write");
+  const allowed = isApprover(me, tenant, manage) && hasScope(me, tenant, "agent:write");
   const list = useAgentFeedbackList(agentId, NO_FILTER, { enabled: allowed });
   return useMemo(() => {
     if (!allowed) return null;

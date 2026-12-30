@@ -219,7 +219,8 @@ class AgentMetricsOut(BaseModel):
 
 class AgentEventOut(BaseModel):
     """`agent_events` 한 건. 런타임이 밀어 보냈거나(`source: push`) 수집기가 파드 로그에서 읽은
-    것(`log`)이다. 본문(`body`)은 record_bodies 가 켜졌을 때만 있고 `agent:approve` 만 본다."""
+    것(`log`)이다. 본문(`body`)은 record_bodies 가 켜졌을 때만 있고 그 줄의 대화를 읽는 사람만
+    본다 (P90 5.2절)."""
 
     model_config = ConfigDict(**REQUIRED_DEFAULTS, extra="allow")
 

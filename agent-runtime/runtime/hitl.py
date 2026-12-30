@@ -38,8 +38,9 @@ from runtime.turn_grants import TurnGrant
 DecisionType = Literal["approve", "edit", "reject", "respond"]
 
 APPROVER_HEADER = "x-toolgent-approver"
-"""플랫폼이 `agent:approve` scope 를 확인한 뒤 붙이는 헤더다. 값이 1 이면 소유자가 아니어도 된다.
-인스턴스 토큰 경로에서만 읽고 외부 OIDC 경로에서는 무시한다(runtime/auth.py)."""
+"""플랫폼이 승인자(`agent:approve` scope 와 그 Agent 의 편집 권한)를 확인한 뒤 붙이는 헤더다.
+값이 1 이면 소유자가 아니어도 된다. 인스턴스 토큰 경로에서만 읽고 외부 OIDC
+경로에서는 무시한다(runtime/auth.py)."""
 
 
 class EditedAction(BaseModel):

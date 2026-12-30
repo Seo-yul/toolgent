@@ -18,6 +18,7 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Table, TBody, TD, TH, THead, TR, UrlTD } from "@/components/ui/table";
 import { useT } from "@/i18n";
+import { lockedButton } from "@/lib/ownership";
 import { agentRunsKey } from "@/lib/queryKeys";
 import { actsAsText } from "@/lib/runs";
 import { useTenant } from "@/lib/tenant";
@@ -33,7 +34,7 @@ export function triggerUrl(trigger: Pick<RunTrigger, "path">): string {
   return `${window.location.origin}${trigger.path}`;
 }
 
-export function TriggersCard({ agentId, canWrite, live }: RunsCardProps) {
+export function TriggersCard({ agentId, canWrite, live, lockedReason }: RunsCardProps) {
   const t = useT();
   const text = t.runs.triggers;
   const tenant = useTenant();
@@ -56,7 +57,7 @@ export function TriggersCard({ agentId, canWrite, live }: RunsCardProps) {
       <CardHeader>
         <CardTitle>{text.title}</CardTitle>
         {canWrite && live ? (
-          <Button size="sm" className="ml-auto" data-testid="trigger-add" onClick={() => setEditing("new")}>
+          <Button size="sm" className="ml-auto" data-testid="trigger-add" {...lockedButton(lockedReason)} onClick={() => setEditing("new")}>
             {text.add}
           </Button>
         ) : null}
@@ -110,21 +111,21 @@ export function TriggersCard({ agentId, canWrite, live }: RunsCardProps) {
                   <TD className="text-right whitespace-nowrap">
                     <span className="inline-flex gap-1">
                       {live ? (
-                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-rotate`} disabled={busy} onClick={() => rotate.mutate(tr.id)}>
+                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-rotate`} {...lockedButton(lockedReason, busy)} onClick={() => rotate.mutate(tr.id)}>
                           {text.rotate}
                         </Button>
                       ) : null}
                       {!tr.paused || live ? (
-                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-toggle`} disabled={busy} onClick={() => pause.mutate({ id: tr.id, paused: !tr.paused })}>
+                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-toggle`} {...lockedButton(lockedReason, busy)} onClick={() => pause.mutate({ id: tr.id, paused: !tr.paused })}>
                           {tr.paused ? t.runs.resume : t.runs.pause}
                         </Button>
                       ) : null}
                       {live ? (
-                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-edit`} onClick={() => setEditing(tr)}>
+                        <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-edit`} {...lockedButton(lockedReason)} onClick={() => setEditing(tr)}>
                           {t.runs.edit}
                         </Button>
                       ) : null}
-                      <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-delete`} onClick={() => remove.ask(tr)}>
+                      <Button size="sm" variant="outline" data-testid={`trigger-${tr.id}-delete`} {...lockedButton(lockedReason)} onClick={() => remove.ask(tr)}>
                         {t.common.delete}
                       </Button>
                     </span>

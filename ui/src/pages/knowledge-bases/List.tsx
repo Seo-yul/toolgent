@@ -17,6 +17,7 @@ import { ActionTD, ActionTH, ListTR, NameTD, Table, TBody, TD, TH, THead } from 
 import { useT } from "@/i18n";
 import { embeddingText } from "@/lib/knowledge";
 import { displayName, nameSearchText } from "@/lib/names";
+import { manageLockedText } from "@/lib/ownership";
 import { dataServicesKey, knowledgeBasesKey } from "@/lib/queryKeys";
 import { useTenant } from "@/lib/tenant";
 
@@ -95,7 +96,7 @@ export function KnowledgeBaseListPage() {
                     {kb.state === "orphaned_table" ? <span className="ml-2 font-mono text-xs text-muted">{kb.table}</span> : null}
                   </TD>
                   <ActionTD>
-                    <RowDeleteButton name={kb.name} onClick={() => setTarget({ id: kb.id, name: kb.name, table: kb.table })} />
+                    <RowDeleteButton name={kb.name} lockedReason={manageLockedText(t, kb)} onClick={() => setTarget({ id: kb.id, name: kb.name, table: kb.table })} />
                   </ActionTD>
                 </ListTR>
               ))

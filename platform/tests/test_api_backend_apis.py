@@ -299,10 +299,10 @@ def _variant(word: bytes) -> bytes:
 
 async def _service_upload(svc, pid: str, body: bytes, *, endpoint: str | None = None):
     """calc 를 서비스로 바로 올린다. 포털 안에서 다른 업로드와 겹치게 부르는 시험이 쓴다."""
-    tenant = (await svc.store.get(pid)).tenant
+    profile = await svc.store.get(pid)
     conn = UploadConnection.of(endpoint, None, None)
     up = BackendAPIUpload("calc", "calc", False, conn, body, "calculator.wsdl")
-    return await svc.upload(tenant, up, user_sub="u")
+    return await svc.upload(profile.tenant, up, profile, user_sub="u")
 
 
 def _assert_v2_is(client, mongo, pid: str, version, body: bytes) -> None:

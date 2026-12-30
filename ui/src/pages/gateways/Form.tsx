@@ -7,6 +7,7 @@ import { createGateway, getGateway, listHubItems, putGateway, type GatewayBody }
 import type { ConflictResolution, FailureMode, Gateway, GatewaySaved, HubItem } from "@/api/types";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { PageHeader } from "@/components/Layout";
+import { ManageLockedNote } from "@/components/OwnerAccessCard";
 import { NameFields, isNameFieldError, nameFieldErrors, type NameValue } from "@/components/NameFields";
 import { PageWidth } from "@/components/PageWidth";
 import { EMPTY_DRAFT, ResourcesEditor, draftFromResources, resourcesFromDraft, type ResourcesDraft } from "@/components/ResourcesEditor";
@@ -215,10 +216,13 @@ export function GatewayFormPage() {
 
   if (editing && existing.isLoading) return <p className="text-sm text-muted">{t.common.loading}</p>;
   if (editing && existing.error) return <ErrorMessage error={existing.error} />;
+  // 주소로 편집에 들어와도 편집 목록에 없으면 저장이 선 채로 꺼지고 머리 아래 한 줄이 소유자를 말한다 (P91 5.8절). 403 을 받으러 가지 않는다
+  const locked = Boolean(existing.data && !existing.data.permissions.manage);
 
   return (
     <PageWidth data-testid="gateway-form-page">
       <PageHeader title={editing ? t.shared.editTitle(existing.data ? displayName(existing.data) : "") : text.title} name={existing.data ? secondaryName(existing.data) : undefined} testId="page-title" />
+      {existing.data ? <ManageLockedNote item={existing.data} className="mb-2 text-xs text-muted" /> : null}
       {editing ? (
         <Alert variant="info" className="mb-4" data-testid="revision-notice">
           {text.revisionNotice((existing.data?.revision ?? 0) + 1)}
@@ -229,7 +233,7 @@ export function GatewayFormPage() {
         data-testid="gateway-form"
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          if (!locked) submit();
         }}
       >
         <Card>
@@ -444,7 +448,7 @@ export function GatewayFormPage() {
             >
               {t.common.cancel}
             </Button>
-            <Button type="submit" data-testid="save-button" disabled={save.isPending || backends.length === 0}>
+            <Button type="submit" data-testid="save-button" disabled={save.isPending || backends.length === 0 || locked}>
               {save.isPending ? t.shared.saving : editing ? t.detail.deployable.saveRevision : t.shared.create}
             </Button>
           </div>

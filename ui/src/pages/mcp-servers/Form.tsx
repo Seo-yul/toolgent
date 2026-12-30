@@ -16,6 +16,7 @@ import type { BackendAPI, BackendAPIVersion, Binding, MCPServer, ToolOverride } 
 import { BindingsEditor } from "@/components/BindingsEditor";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { PageHeader } from "@/components/Layout";
+import { ManageLockedNote } from "@/components/OwnerAccessCard";
 import { NameFields, isNameFieldError, nameFieldErrors } from "@/components/NameFields";
 import { PageWidth } from "@/components/PageWidth";
 import { EMPTY_DRAFT, ResourcesEditor, draftFromResources, resourcesFromDraft, type ResourcesDraft } from "@/components/ResourcesEditor";
@@ -528,10 +529,13 @@ export function McpServerFormPage() {
 
   if (editing && existing.isLoading) return <p className="text-sm text-muted">{t.common.loading}</p>;
   if (editing && existing.error) return <ErrorMessage error={existing.error} />;
+  // 주소로 편집에 들어와도 편집 목록에 없으면 저장이 선 채로 꺼지고 머리 아래 한 줄이 소유자를 말한다 (P91 5.8절). 403 을 받으러 가지 않는다
+  const locked = Boolean(existing.data && !existing.data.permissions.manage);
 
   return (
     <PageWidth data-testid="mcp-server-form-page">
       <PageHeader title={editing ? t.shared.editTitle(existing.data ? displayName(existing.data) : "") : text.title} name={existing.data ? secondaryName(existing.data) : undefined} testId="page-title" />
+      {existing.data ? <ManageLockedNote item={existing.data} className="mb-2 text-xs text-muted" /> : null}
       {editing ? (
         <Alert variant="info" className="mb-4" data-testid="revision-notice">
           {text.revisionNotice((existing.data?.revision ?? 0) + 1)}
@@ -542,7 +546,7 @@ export function McpServerFormPage() {
         data-testid="mcp-server-form"
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          if (!locked) submit();
         }}
       >
         <Card>
@@ -638,7 +642,7 @@ export function McpServerFormPage() {
             <Button
               type="submit"
               data-testid="save-button"
-              disabled={save.isPending || versionsPending || clashes.length > 0}
+              disabled={save.isPending || versionsPending || clashes.length > 0 || locked}
               title={
                 clashes.length
                   ? text.clashTitle

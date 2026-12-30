@@ -91,6 +91,20 @@ def newer_source_warning(rev: AgentSpec | None) -> str | None:
     return coded_warning(TOOLS_SOURCE_NEWER, TOOLS_SOURCE_NEWER_TEXT, nodes)
 
 
+# 노출한 Agent 의 대화 목록이 누군가를 이름 댄다 (P91 5.5절). 외부 주소는 런타임이 노출의
+# `allowed_groups` 로 받으므로(D27) 대화 목록은 플랫폼의 대화에만 걸린다
+EXPOSURE_IGNORES_USE = "exposure_ignores_use"
+EXPOSURE_IGNORES_USE_WARNING = coded_warning(
+    EXPOSURE_IGNORES_USE,
+    "the external address follows the exposure's allowed groups, not this Agent's chat list",
+)
+
+
+def exposure_ignores_use(doc: Agent) -> bool:
+    """노출을 켰고 대화 목록이 비어 있지 않은가. 순수 함수다."""
+    return doc.exposure.enabled and not doc.access.use.empty
+
+
 def lacks_turn_tokens(doc: Agent, settings: Settings) -> bool:
     """이 Agent 가 `turn_tokens_unsupported` 를 내는가 (P53 6·7절). 그런 Agent 는 토큰을 받을 수
     있는 소스도 자기 이름으로 부른다. 순수 함수다."""
@@ -312,7 +326,8 @@ class AgentStatusView:
 
     async def finish(self, doc: Agent, out: dict[str, Any]) -> dict[str, Any]:
         """런타임 수치가 경고 목록을 통째로 바꾸므로(`map` 의 `out.update(stats)`) 플랫폼이 아는
-        경고(Skill, Tool 핀, 코드 실행의 게이트, 턴 위임, 뒤 판의 소스)는 그 뒤에 더한다.
+        경고(Skill, Tool 핀, 코드 실행의 게이트, 턴 위임, 뒤 판의 소스, 노출과 대화 목록)는 그 뒤에
+        더한다.
         본 phase 는 값이 바뀔 때만 문서에 적어 둔다. 상태를 안 붙이는 가벼운 목록(D35 F2)이 읽는
         "마지막으로 알려진" 값이 그것이다."""
         out["warnings"].extend(await self.skills.access_revoked(doc.tenant, doc.deployed))
@@ -324,6 +339,8 @@ class AgentStatusView:
         # 뒤 판이 배포한 리비전의 모르는 소스는 컴파일이 뺀다 (P46 A0)
         if (newer := newer_source_warning(doc.deployed)) is not None:
             out["warnings"].append(newer)
+        if exposure_ignores_use(doc):
+            out["warnings"].append(EXPOSURE_IGNORES_USE_WARNING)
         await self._remember_phase(doc, out["phase"])
         return out
 

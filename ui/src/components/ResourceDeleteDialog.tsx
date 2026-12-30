@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { ApiError } from "@/api/client";
 import { ErrorBody } from "@/components/ErrorMessage";
 import { ReferencesNotice, useReferences } from "@/components/ReferencesCard";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useT } from "@/i18n";
 import { DELETE_RULES, deleteTitle, type DeletableResource, type DeleteTarget } from "@/lib/deletion";
@@ -138,17 +139,18 @@ function TrashIcon() {
 
 /**
  * 목록 행 오른쪽 끝의 휴지통. 아이콘만 있는 ghost 버튼이라 aria-label 로 이름을 읽어 준다.
- * 행 클릭·링크와 겹치지 않게 이벤트 전파를 끊는다.
+ * 행 클릭·링크와 겹치지 않게 이벤트 전파를 끊는다. lockedReason 이 있으면 편집 목록에 없는 것이라(P91 5.8절) 꺼지고 그 까닭이 title 이다.
  */
-export function RowDeleteButton({ name, onClick, children }: { name: string; onClick: () => void; children?: ReactNode }) {
+export function RowDeleteButton({ name, onClick, children, lockedReason = null }: { name: string; onClick: () => void; children?: ReactNode; lockedReason?: string | null }) {
   const t = useT();
   return (
     <button
       type="button"
       aria-label={t.resources.delete.rowLabel(name)}
-      title={t.common.delete}
+      title={lockedReason ?? t.common.delete}
       data-testid={`row-delete-${name}`}
-      className="inline-flex size-7 items-center justify-center rounded-item text-muted transition-colors hover:bg-hover hover:text-err-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-err/50"
+      disabled={lockedReason !== null}
+      className="inline-flex size-7 items-center justify-center rounded-item text-muted transition-colors hover:bg-hover hover:text-err-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-err/50 disabled:pointer-events-none disabled:opacity-40"
       onClick={(e: MouseEvent<HTMLButtonElement>) => {
         e.stopPropagation();
         e.preventDefault();
@@ -157,5 +159,26 @@ export function RowDeleteButton({ name, onClick, children }: { name: string; onC
     >
       {children ?? <TrashIcon />}
     </button>
+  );
+}
+
+/**
+ * 목록 행의 배포 단추. 초안 행에서 상세의 배포 탭으로 간다. lockedReason 이 있으면 편집 목록에 없는 것이라(P91 5.8절) 링크 대신 꺼진
+ * 단추가 서고 그 까닭이 title 이다.
+ */
+export function RowDeployLink({ to, testId, lockedReason }: { to: string; testId: string; lockedReason: string | null }) {
+  const t = useT();
+  const label = t.shared.deployDialog.submit;
+  if (lockedReason !== null) {
+    return (
+      <Button variant="outline" size="sm" data-testid={testId} disabled title={lockedReason}>
+        {label}
+      </Button>
+    );
+  }
+  return (
+    <Link to={to} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid={testId}>
+      {label}
+    </Link>
   );
 }
