@@ -78,3 +78,46 @@ def test_verify_failure_carries_report():
     assert ei.value.code == "verify"
     assert ei.value.report["ok"] is False
     assert any(r["status"] == "fail" for r in ei.value.report["results"])
+
+
+_IMPORTING_WSDL = """<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:p="urn:p" xmlns:t="urn:t" targetNamespace="urn:t">
+  <types><xs:schema targetNamespace="urn:t">
+    <xs:import namespace="urn:p" schemaLocation="{location}"/>
+  </xs:schema></types>
+  <message name="in"><part name="body" element="p:Req"/></message>
+  <message name="out"><part name="body" element="p:Req"/></message>
+  <portType name="PT"><operation name="Op">
+    <input message="t:in"/><output message="t:out"/>
+  </operation></portType>
+  <binding name="B" type="t:PT">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="Op"><soap:operation soapAction="op"/>
+      <input><soap:body use="literal"/></input><output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+  <service name="S"><port name="P" binding="t:B">
+    <soap:address location="http://backend.invalid/op"/>
+  </port></service>
+</definitions>"""
+
+_HOST_XSD = """<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p"
+    elementFormDefault="qualified">
+  <xs:element name="Req"><xs:complexType><xs:sequence>
+    <xs:element name="HostOnlyField" type="xs:string"/>
+  </xs:sequence></xs:complexType></xs:element>
+</xs:schema>"""
+
+
+def test_wsdl_cannot_import_a_file_on_the_host(tmp_path):
+    # 올린 WSDL 이 서버의 다른 XSD 를 절대 경로로 가리켜도 그 내용이 스펙에 들어오지 않는다
+    # (spec2openapi 0.7.1 의 forbid_external). 오류에는 파일 이름만 남고 경로는 남지 않는다
+    host_xsd = tmp_path / "private.xsd"
+    host_xsd.write_text(_HOST_XSD)
+    wsdl = _IMPORTING_WSDL.format(location=host_xsd).encode()
+    with pytest.raises(PipelineError) as ei:
+        run(wsdl, filename="importing.wsdl")
+    assert ei.value.code == "conversion"
+    assert "private.xsd" in str(ei.value)
+    assert str(tmp_path) not in str(ei.value)
