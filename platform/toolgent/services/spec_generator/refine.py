@@ -52,8 +52,9 @@ PRESET_INSTRUCTIONS: dict[str, str] = {
     ),
     "normalize_operation_ids": (
         "Rename operationId values to a consistent lowerCamelCase verb-noun form (listPets,"
-        " getPetById, createOrder) using only [A-Za-z0-9_]. Every operationId must stay unique"
-        " across the document. Change the operationId field only for this purpose."
+        " getPetById, createOrder) of at most 56 characters using only [A-Za-z0-9_]. Every"
+        " operationId must stay unique across the document. Change the operationId field only for"
+        " this purpose."
     ),
 }
 

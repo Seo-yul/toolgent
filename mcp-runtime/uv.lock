@@ -463,7 +463,7 @@ requires-dist = [
     { name = "httpx2", specifier = ">=2,<3" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "spec2openapi", extras = ["mcp"], specifier = "==0.7.1" },
+    { name = "spec2openapi", extras = ["mcp"], specifier = "==0.8.1" },
     { name = "starlette", specifier = ">=1,<2" },
 ]
 
@@ -1541,16 +1541,16 @@ wheels = [
 
 [[package]]
 name = "spec2openapi"
-version = "0.7.1"
+version = "0.8.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lxml" },
     { name = "pyyaml" },
     { name = "zeep" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e4/85/47b73f38c391baa3b3676d09033fd2b678080fcc922450d8629fad54fe60/spec2openapi-0.7.1.tar.gz", hash = "sha256:664eff8867fbaaf5eb5b21ac26d86ca7fa1a4ea3b8f5c2df1ea32cd28ca16bab", size = 198726, upload-time = "2026-12-28T04:45:33.618005Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/ad/9b77556ebb0f63cd7482742b0c8fb2032b93e09542cded97ed80c59ae6e3/spec2openapi-0.8.1.tar.gz", hash = "sha256:bc70ef0217714074a4cb21eb22ec1440c776033f096223def7e3c660b4d7d811", size = 225818, upload-time = "2026-12-28T03:54:35.465Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/49/864c4c2cd0fda7a4796f4cf5a3b0916e4a3ea33100787f78c2d5b54d0633/spec2openapi-0.7.1-py3-none-any.whl", hash = "sha256:2d5398739de00fde2d02b258e21bdb40bd1bfce278e6083fb42af0eea26d114a", size = 123914, upload-time = "2026-12-28T04:45:32.398087Z" },
+    { url = "https://files.pythonhosted.org/packages/64/7a/0c86f66c05558a26e90a0d85fe97ce7a007870fb7f0779d4b04dcd16abb5/spec2openapi-0.8.1-py3-none-any.whl", hash = "sha256:a928df0e0ab74df6df1113172aa80fbfb989f547df6195f290d57e67adafb3a8", size = 134072, upload-time = "2026-12-28T03:54:34.14Z" },
 ]
 
 [package.optional-dependencies]

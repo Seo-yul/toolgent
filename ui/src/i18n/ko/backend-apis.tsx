@@ -267,6 +267,7 @@ export const backendApis = {
         description: "모든 오퍼레이션에 `operationId` 가 있는지 봅니다. 이 값이 MCP Tool 이름이 됩니다.",
       },
       "tool-name.safe": { title: "이름 규칙", description: "Tool 이름이 MCP 규칙(`[A-Za-z0-9_-]`, 64자 이내)에 맞는지 봅니다." },
+      "tool-name.length": { title: "이름 길이", description: "FastMCP 가 노출하는 Tool 이름이 56자를 넘지 않는지 봅니다. 넘으면 이름이 잘립니다." },
       "tool-name.normalized": { title: "정규화 영향 없음", description: "FastMCP 가 이름을 정규화하며 바꾸지 않는지 봅니다." },
       "tool-name.unique": { title: "이름 중복 없음", description: "Tool 이름이 서로 겹치지 않는지 봅니다." },
       "tool-name.normalization-collision": { title: "정규화 뒤 충돌 없음", description: "정규화한 뒤에 겹치는 이름이 생기지 않는지 봅니다." },

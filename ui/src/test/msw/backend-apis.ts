@@ -148,8 +148,8 @@ export const versionDetail: BackendAPIVersion = {
   report: {
     ok: true,
     complete: true,
-    // 실제 리포트처럼 CHECK_LEVELS 의 21개 체크가 모두 있다. 테스트가 id 집합을 사전과 대조한다.
-    summary: { pass: 18, warn: 1, fail: 0, skip: 2 },
+    // 실제 리포트처럼 CHECK_LEVELS 의 22개 체크가 모두 있다. 테스트가 id 집합을 사전과 대조한다.
+    summary: { pass: 19, warn: 1, fail: 0, skip: 2 },
     results: [
       { id: "document.mapping", status: "pass", message: null },
       { id: "document.openapi3", status: "pass", message: "openapi 3.0.3" },
@@ -157,6 +157,7 @@ export const versionDetail: BackendAPIVersion = {
       { id: "document.has-operations", status: "pass", message: "3 operations" },
       { id: "tool-name.present", status: "pass", message: null },
       { id: "tool-name.safe", status: "pass", message: null },
+      { id: "tool-name.length", status: "pass", message: null },
       { id: "tool-name.normalized", status: "pass", message: null },
       { id: "tool-name.unique", status: "pass", message: null },
       { id: "tool-name.normalization-collision", status: "pass", message: null },

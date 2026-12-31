@@ -20,7 +20,7 @@ ItemArgs = dict[str, str | list[str]]
 _SEVERITY: dict[str, int] = {"info": 0, "warn": 1, "error": 2}
 _STATUS_LEVEL: dict[str, ItemLevel] = {"fail": "error", "warn": "warn", "skip": "info"}
 
-# spec2openapi 0.7.0 체크 id 21개 → (최소 level, code).
+# spec2openapi 0.8.1 체크 id 22개 → (최소 level, code).
 # 결과 status 가 fail 이면 error, warn 이면 warn 이 기본이고,
 # 표의 level 이 그보다 높으면 표가 이긴다.
 # skip 은 표와 무관하게 info 다. 표에 없는 id 는 status 그대로 간다.
@@ -34,6 +34,7 @@ CHECK_LEVELS: dict[str, tuple[ItemLevel, str]] = {
     # tool-name
     "tool-name.present": ("error", "tool-name.present"),
     "tool-name.safe": ("error", "tool-name.safe"),
+    "tool-name.length": ("error", "tool-name.length"),
     "tool-name.normalized": ("warn", "tool-name.normalized"),
     "tool-name.unique": ("error", "tool-name.unique"),
     "tool-name.normalization-collision": ("error", "tool-name.normalization-collision"),

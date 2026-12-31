@@ -4,7 +4,7 @@ Backend API 로 MCP Server 를 만들거나, 배포된 것이 Ready 가 되기�
 ## 정의
 - MCP Server 는 어떤 백엔드의 어떤 버전에서 어떤 Tool 을 낼지 정한 문서다. backends[] 가 핵심이고 항목은 {backend_profile_id, spec_version, tools[], tool_overrides{}} 다.
 - tools 가 비어 있으면 그 버전의 Tool 전부가 노출된다. 적으면 그 이름만 노출된다. 이름은 Backend API 버전의 tool_names 에 있어야 한다.
-- tool_overrides 는 {operationId: {name?, description?}} 이고 이 문서에서만 다르게 부르는 이름과 설명이다. 이름 규칙은 `[A-Za-z0-9_]` 1~64자이고 밑줄이 양끝에 오거나 겹치면 안 된다.
+- tool_overrides 는 {operationId: {name?, description?}} 이고 이 문서에서만 다르게 부르는 이름과 설명이다. 이름 규칙은 `[A-Za-z0-9_]` 1~56자이고 밑줄이 양끝에 오거나 겹치면 안 된다.
 - 백엔드 여러 개를 한 문서에 합칠 수 있다. 오버라이드 뒤의 Tool 이름은 문서 전체에서 유일해야 한다.
 - 정의는 리비전을 가진다. create_mcp_server 가 리비전 1 이고 update_mcp_server(PUT, 전체 교체)마다 리비전이 하나 는다. name 은 바꿀 수 없고 display_name 은 바뀐다.
 - runtime{image, replicas, resources} 와 bindings[{data_service_id, env_prefix}] 는 선택이다. 기본값이면 보내지 않는다.

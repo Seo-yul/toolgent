@@ -32,6 +32,7 @@ export const CHECK_INFO = {
   // tool-name
   "tool-name.present": { group: "tool-name", severity: "error" },
   "tool-name.safe": { group: "tool-name", severity: "error" },
+  "tool-name.length": { group: "tool-name", severity: "error" },
   "tool-name.normalized": { group: "tool-name", severity: "warn" },
   "tool-name.unique": { group: "tool-name", severity: "error" },
   "tool-name.normalization-collision": { group: "tool-name", severity: "error" },

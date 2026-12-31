@@ -5,7 +5,7 @@ description = "toolgent control plane: spec pipeline, MCP server management"
 requires-python = ">=3.12"
 license = "LicenseRef-PolyForm-Strict-1.0.0"
 dependencies = [
-    "spec2openapi[mcp]==0.7.1",
+    "spec2openapi[mcp]==0.8.1",
     # mcp-runtime 과 같은 이유로 == 핀이다(mcp-runtime/pyproject.toml, library-fit-review [하]7).
     # spec2openapi 의 fastmcp>=3.0 은 상한이 없어서 상류가 httpx 지원을 걷은 fastmcp 를 내면
     # 그대로 끌려 들어온다. 범위 핀으로 풀지 않는다.

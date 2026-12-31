@@ -2,6 +2,7 @@ import pytest
 
 from tests.helpers.backend_apis import fixture_bytes
 from toolgent.pipeline.convert import MAX_UPLOAD_BYTES, PipelineError, run
+from toolgent.services.toolnames import fastmcp_default_name
 
 
 def _assert_complete(result):
@@ -121,3 +122,16 @@ def test_wsdl_cannot_import_a_file_on_the_host(tmp_path):
     assert ei.value.code == "conversion"
     assert "private.xsd" in str(ei.value)
     assert str(tmp_path) not in str(ei.value)
+
+
+def test_soap_operation_names_are_the_names_fastmcp_exposes():
+    # 변환이 긴 이름을 56자로 줄이고 이어진 밑줄을 하나로 모은다. 그래서 operationId 와 노출 이름이
+    # 같다
+    wsdl = fixture_bytes("calculator.wsdl").decode()
+    long = "GetCustomerAccountTransactionHistoryByDateRangeAndBranchCode"
+    for name, expected in ((long, long[:56]), ("Get__Order", "Get_Order")):
+        content = wsdl.replace('name="Add"', f'name="{name}"')
+        content = content.replace('"tns:Add"', f'"tns:{name}"')
+        names = run(content.encode(), filename="long.wsdl").tool_names
+        assert expected in names
+        assert [fastmcp_default_name(n) for n in names] == names
