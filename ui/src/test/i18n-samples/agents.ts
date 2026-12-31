@@ -41,6 +41,8 @@ export const samples: SampleFile["samples"] = {
   "agents.sessions.turns": [[3], [1]],
   "agents.sessions.input": [[120]],
   "agents.sessions.output": [[45]],
+  "agents.sessions.readableShared": [["2026. 9. 9. 10:00"]],
+  "agents.sessions.readableInspect": [["2026. 9. 2. 11:00"]],
   "agents.feedback.recent": [[7, "Helpful", 3, "Not helpful", 1]],
   "agents.feedback.exportHint": [[90]],
   "agents.testChat.talkingTo": [[2], [null]],

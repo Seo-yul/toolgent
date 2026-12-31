@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api.schemas import REQUIRED_DEFAULTS, DeleteResponse, RulesNotice
 from toolgent.api.schemas.hub import HubItemRef
+from toolgent.api.schemas.owners import OwnedFields
 from toolgent.services.exposure import ExposureInput
 from toolgent.store.exposure import Exposure
 from toolgent.store.mcp_servers import (
@@ -90,7 +91,7 @@ class BackendSelectionOut(BaseModel):
     tool_rules: dict[str, ServerToolRule] = Field(default_factory=dict)
 
 
-class MCPServerOut(BaseModel):
+class MCPServerOut(OwnedFields):
     """정의 쪽은 현재 리비전을 펼친 것이고 revisions 는 번호 목록이다. 배포 쪽은 `draft` 에서
     비어 있고 status 도 None 이다. `revision` 과 `deployed_revision` 의 차이가 "r5 저장됨,
     r2 배포됨" 이다."""

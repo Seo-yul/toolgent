@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from importlib.metadata import version as _pkg_version
 from typing import Any, Literal
@@ -200,6 +201,18 @@ def case_collisions(spec: dict[str, Any]) -> list[tuple[str, list[str]]]:
     return out
 
 
+# WSDL 오류에 든 서버의 절대 경로. 낱말의 처음에 있는 것만 보므로 URL 의 경로는 걸리지 않는다
+_SERVER_DIR_RE = re.compile(r"""(?:(?<=[\s'"(])|^)/(?:[^/\s'"]+/)+""")
+
+
+def _conversion_error(source_format: SourceFormat, detail: str) -> PipelineError:
+    """WSDL 은 임시 파일로 읽으므로 오류에 그 경로가 든다. 파일 이름만 남긴다. 다른 형식의 오류에
+    든 `/pets/{id}` 는 스펙의 경로라 그대로 둔다."""
+    if source_format == "wsdl":
+        detail = _SERVER_DIR_RE.sub("", detail)
+    return PipelineError("conversion", detail)
+
+
 def _convert(source_format: SourceFormat, content: bytes, doc: Any) -> dict[str, Any]:
     try:
         if source_format == "wsdl":
@@ -209,9 +222,9 @@ def _convert(source_format: SourceFormat, content: bytes, doc: Any) -> dict[str,
         if source_format == "openapi3":
             return doc
     except ConversionError as e:
-        raise PipelineError("conversion", str(e)) from e
+        raise _conversion_error(source_format, str(e)) from e
     except Exception as e:  # noqa: BLE001 - 라이브러리 내부 예외를 모두 conversion으로 묶는다
-        raise PipelineError("conversion", f"{type(e).__name__}: {e}") from e
+        raise _conversion_error(source_format, f"{type(e).__name__}: {e}") from e
     raise PipelineError("unsupported", f"unsupported source format: {source_format}")
 
 

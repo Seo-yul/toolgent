@@ -138,10 +138,11 @@ def test_citation_source_stays_closed_when_the_agent_masks(client, fake_clusters
     assert [a["id"] for a in r.json()] == [agent_id]
 
 
-def test_citation_source_of_another_session_needs_the_approver(client, fake_clusters, mongo):
-    """인용된 Knowledge 문서의 원문을 내려받기 헤더 다섯으로 낸다. 남의 세션도 승인자는 받고 그때
-    런타임에 승인자 헤더가 간다. 테넌트 문서를 밖으로 내는 읽기라 감사에 남는다. 승인 권한이 없는
-    사람은 남의 세션의 원문을 받지 못하고, 자기 세션은 승인자 헤더 없이 부른다."""
+def test_citation_source_is_for_the_people_who_read_the_conversation(client, fake_clusters, mongo):
+    """인용된 Knowledge 문서의 원문을 내려받기 헤더 다섯으로 낸다. 남의 세션은 승인자라도 그 대화를
+    읽지 못하면 403 이고, 소유자가 공유하면 받는다. 테넌트 문서를 밖으로 내는 읽기라 누가 읽든
+    감사에 남고 거절은 오류 행이다. 승인 권한이 없는 사람은 남의 세션의 원문을 받지 못하고, 자기
+    세션은 승인자 헤더 없이 부른다."""
     runtime, agent_id = _cited_agent(client, fake_clusters, mongo)
     mongo["audit_events"].delete_many({})
     r = client.get(_source_url(agent_id, 1))
@@ -153,15 +154,18 @@ def test_citation_source_of_another_session_needs_the_approver(client, fake_clus
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["content-security-policy"] == "sandbox; default-src 'none'"
-    assert client.get(_source_url(agent_id, 1, sid="other")).status_code == 200
-    assert runtime.state.calls[-1]["headers"][APPROVER_HEADER.lower()] == "1"
-    rows = list(mongo["audit_events"].find({"method": "GET"}))
-    assert [row["action"] for row in rows] == ["download_citation_source"] * 2
+    other = _source_url(agent_id, 1, sid="other")
+    assert detail_code(client.get(other)) == (403, "not_session_owner")
+    with as_principal(client, "someone-else", rbac.VIEWER):
+        assert client.put(f"{AG}/{agent_id}/sessions/other/share").status_code == 200
+    assert client.get(other).status_code == 200
+    rows = list(mongo["audit_events"].find({"method": "GET"}).sort("ts", 1))
+    assert [row["result"] for row in rows] == ["ok", "error", "ok"]
+    assert rows[0]["action"] == "download_citation_source"
     assert rows[0]["resource_id"] == agent_id
 
     with as_principal(client, "header", rbac.VIEWER):
-        other = client.get(_source_url(agent_id, 1, sid="other"))
-        assert detail_code(other) == (403, "not_session_owner")
+        assert detail_code(client.get(other)) == (403, "not_session_owner")
         assert client.get(_source_url(agent_id, 1)).status_code == 200
         assert APPROVER_HEADER.lower() not in runtime.state.calls[-1]["headers"]
 

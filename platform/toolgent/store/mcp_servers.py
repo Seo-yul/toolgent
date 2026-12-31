@@ -23,6 +23,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from pymongo import ASCENDING
 
+from toolgent.auth.object_access import OWNED_FIELDS, OwnedRecord
 from toolgent.store.auth_reapply import AUTH_FIELDS, AudienceSwitch, ConsumerAuthState
 from toolgent.store.backend_apis import AuthKind
 from toolgent.store.base import (
@@ -192,7 +193,7 @@ class ConditionsRecord(BaseModel):
     observed_at: UtcDatetime = Field(default_factory=utcnow)
 
 
-class MCPServer(Document, ConsumerAuthState):
+class MCPServer(Document, ConsumerAuthState, OwnedRecord):
     id: str = Field(default_factory=new_id)
     tenant: str
     name: str
@@ -336,6 +337,8 @@ DEPLOYMENT_FIELDS: frozenset[str] = frozenset(
 # 하나다(스윕과 draft 에서의 배포)
 CONDITIONS_RECORD = "conditions_record"
 TRANSITION_FIELDS: frozenset[str] = DEPLOYMENT_FIELDS - {CONDITIONS_RECORD}
+# 어느 저장 단위에도 들지 않고 제 라우트만 쓰는 칸. 소유자와 접근 기록이다 (P91 5.1·5.2절)
+OWN_UPDATE_FIELDS: frozenset[str] = OWNED_FIELDS
 
 
 class MongoMCPServerStore(MongoInstanceStore[MCPServer]):

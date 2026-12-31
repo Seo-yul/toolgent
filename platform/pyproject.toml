@@ -5,7 +5,7 @@ description = "toolgent control plane: spec pipeline, MCP server management"
 requires-python = ">=3.12"
 license = "LicenseRef-PolyForm-Strict-1.0.0"
 dependencies = [
-    "spec2openapi[mcp]==0.7.0",
+    "spec2openapi[mcp]==0.8.1",
     # mcp-runtime 과 같은 이유로 == 핀이다(mcp-runtime/pyproject.toml, library-fit-review [하]7).
     # spec2openapi 의 fastmcp>=3.0 은 상한이 없어서 상류가 httpx 지원을 걷은 fastmcp 를 내면
     # 그대로 끌려 들어온다. 범위 핀으로 풀지 않는다.
@@ -63,7 +63,7 @@ dependencies = [
     # 범위라 두 평면의 psycopg 가 하나다. distroless 이미지에 libpq 가 없어 binary 휠을 쓴다 (D29)
     "psycopg[binary,pool]>=3.2",
     # 문서의 PDF 텍스트 추출 (D32, D61). 문서 파싱 서비스의 하위 프로세스에서만 돈다
-    "pypdf>=6.21.4,<7",  # 6.21.3 이하는 HIGH CVE-2026-119203~119209
+    "pypdf>=7.2.0,<8",  # 7.1 이하는 HIGH CVE-2026-150312
     # 문서의 xlsx 추출 (D61). 읽기 전용·값만으로 연다. python-pptx 는 Pillow(이미지 해석기)를 끌어오므로
     # 쓰지 않는다. pptx·docx·hwpx 는 zip 과 안전 XML 파서로 직접 읽는다. openpyxl 은 자기 XML 파서를
     # 쓰므로 DTD 는 그 앞에서 거절한다(toolgent/documents/ooxml.py)
@@ -102,6 +102,11 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["toolgent"]
+
+[tool.uv]
+# orjson 은 3.13.0(최신)까지 힙을 넘어 쓰는 결함이 고쳐지지 않았다(CVE-2026-120506, CVE-2026-111186).
+# langsmith 만 끌어오고 없으면 표준 json 으로 돌므로 아예 깔지 않는다. 고친 판이 나오면 이 줄을 뺀다
+override-dependencies = ["orjson ; python_version < '3'"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

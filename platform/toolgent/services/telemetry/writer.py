@@ -9,8 +9,8 @@
   호출은 게이트웨이 기록을 기다리는 잇기 문서다(7절). 같은 호출의 행은 호출 id 로 한 번만 들어간다.
   원장에 넣지 못한 문서는 그것만 로그에 남는다. 미리 보기의 이벤트는 원본의 것이고 그 행의 부른
   쪽(`source.preview`)에 미리 보기의 id 가 남는다 (P44b 9절)
-- 저장한 이벤트는 훅(답변 피드백의 세션 지우기와 다시 생성, D61)과 OTLP 내보내기의 대기열에도
-  넘긴다. 다시 와도 결과가 같다
+- 저장한 이벤트는 훅(답변 피드백의 세션 지우기와 다시 생성(D61), 지운 세션의 읽기 허락)과 OTLP
+  내보내기의 대기열에도 넘긴다. 다시 와도 결과가 같다
 """
 
 from __future__ import annotations
@@ -43,6 +43,16 @@ logger = logging.getLogger("toolgent.telemetry")
 # 저장한 Agent 이벤트를 받는 훅. 겹쳐 읽은 이벤트도 다시 오므로 같은 이벤트를 두 번 받아도 결과가
 # 같아야 한다
 AgentEventsHook = Callable[[list[dict[str, Any]]], Awaitable[None]]
+
+
+def joined_hooks(*hooks: AgentEventsHook) -> AgentEventsHook:
+    """훅 여럿을 차례로 부르는 훅 하나다. 앞의 훅이 실패하면 뒤의 훅은 다음 폴링에 다시 받는다."""
+
+    async def run(docs: list[dict[str, Any]]) -> None:
+        for hook in hooks:
+            await hook(docs)
+
+    return run
 
 
 class TelemetryWriter:

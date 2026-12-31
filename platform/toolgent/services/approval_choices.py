@@ -38,7 +38,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -153,10 +153,6 @@ def strip_remember(decisions: Sequence[Any]) -> list[Any]:
     ]
 
 
-# 대기 요청을 읽는다. 기억할 것이 있을 때만 부른다
-PendingReader = Callable[[], Awaitable[Mapping[str, Any]]]
-
-
 # 기억할 수 있는 선택이다. 카드는 이 순서로 보인다
 CHOICES: tuple[Choice, ...] = (APPROVE, REJECT)
 
@@ -258,10 +254,11 @@ class ApprovalChoiceService:
         return out or None
 
     async def to_remember(
-        self, plan: TurnPlan, decisions: Sequence[Any], pending: PendingReader
+        self, plan: TurnPlan, decisions: Sequence[Any], pending: Mapping[str, Any]
     ) -> list[ApprovalChoice]:
         """결정의 `remember` 를 검사하고 런타임이 결정을 받은 뒤 적을 선택이다. 받을 수 없으면 422
-        remember_refused 다(모듈 머리). 대기 요청은 소유자를 확인한 뒤에만 읽는다."""
+        remember_refused 다(모듈 머리). pending 은 결정 라우트가 결정자를 가르려고 먼저 읽은 대기
+        요청이다."""
         wanted = [(i, d) for i, d in enumerate(decisions) if _remembers(d)]
         if not wanted:
             return []
@@ -274,10 +271,9 @@ class ApprovalChoiceService:
             raise _refused("a preview remembers no choices")
         if rules is None:
             raise _refused("the Agent's runtime image does not support remembered choices")
-        waiting = await pending()
-        if waiting.get("user_sub") != owner.sub:
+        if pending.get("user_sub") != owner.sub:
             raise _refused("the pending request is not the session owner's")
-        actions = waiting.get("action_requests") or []
+        actions = pending.get("action_requests") or []
         approves = any(d[REMEMBER_KEY] == APPROVE for _, d in wanted)
         run = approves and await self._in_run(doc, plan.session_id)
         now = self.now()

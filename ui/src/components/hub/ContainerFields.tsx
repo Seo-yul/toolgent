@@ -1,7 +1,8 @@
 /**
  * image 항목의 컨테이너 칸 (P55 5·8절): stdio 선택과 Args, Env, Secret env 의 줄. 카탈로그에서 연 폼은 카탈로그가 그 변수에 단
- * 설명과 꼭 필요하다는 표시를 줄 옆에 보인다. Secret env 의 값은 저장할 때만 가고 다시 보이지 않는다. 폼의 꼴과 요청으로 바꾸기는
- * `lib/hubCatalog` 의 `ContainerForm`·`containerBody` 다.
+ * 설명과 꼭 필요하다는 표시를 줄 옆에 보인다. Secret env 의 값은 저장할 때만 가고 다시 보이지 않는다. 그 값은 이 항목을 호출하는
+ * 모두가 함께 쓰는 계정 하나라 칸의 도움말이 그렇게 적는다(D121). 폼의 꼴과 요청으로 바꾸기는 `lib/hubCatalog` 의
+ * `ContainerForm`·`containerBody` 다.
  */
 import { useId } from "react";
 
@@ -28,7 +29,7 @@ export function ContainerFields({ value, onChange, server }: { value: ContainerF
       </label>
       <TextRows label={text.args} values={value.args} onChange={(args) => set({ args })} testId="hub-arg" inputClassName="font-mono" />
       <EnvRows testId="hub-env" label={text.env} hint={text.envHint} rows={value.env} secret={false} server={server} onChange={(env) => set({ env })} />
-      <EnvRows testId="hub-secret-env" label={text.secretEnv} hint={text.secretEnvHint} rows={value.secretEnv} secret server={server} onChange={(secretEnv) => set({ secretEnv })} />
+      <EnvRows testId="hub-secret-env" label={text.secretEnv} hint={[text.secretEnvHint, text.secretEnvShared].join(" ")} rows={value.secretEnv} secret server={server} onChange={(secretEnv) => set({ secretEnv })} />
     </>
   );
 }

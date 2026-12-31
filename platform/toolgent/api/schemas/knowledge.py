@@ -7,10 +7,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from toolgent.api.schemas import REQUIRED_DEFAULTS, DeleteResponse
+from toolgent.api.schemas.owners import OwnedFields
 from toolgent.store.knowledge import DocState, KnowledgeBase, KnowledgeDocument, KnowledgeStatus
 
 
-class KnowledgeBaseOut(KnowledgeBase):
+class KnowledgeBaseOut(OwnedFields, KnowledgeBase):
     """목록·상세·생성·수정 응답. `status` 는 문서 컬렉션 집계다."""
 
     model_config = REQUIRED_DEFAULTS

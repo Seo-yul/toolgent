@@ -46,7 +46,6 @@ export const shared = {
     preview: "이대로 저장하면",
     saved: (scope: string, hint: string): string => `정책을 저장했습니다. scope ${scope}, ${hint}.`,
     save: "정책 저장",
-    manageRequired: "정책을 바꾸려면 manage 권한이 필요합니다.",
     title: "Access policy",
     updated: "updated",
   },
@@ -58,7 +57,11 @@ export const shared = {
     ownerFixed: (owner: string): string => `${owner} 안에서만 열 수 있습니다.`,
     defaultRole: (role: string): string => `(기본: ${role})`,
     groupPlaceholder: "그룹 이름",
-    hint: "비우면 view 는 viewer 이상, consume·manage 는 developer 이상입니다. role 과 그룹은 둘 중 하나만 맞아도 됩니다.",
+    hint: "비우면 view 는 viewer 이상, consume·manage 는 developer 이상입니다.",
+    /** 그룹 칸이 있을 때 hint 뒤에 잇는다. local 모드에는 그룹 칸이 없다. */
+    hintEither: "role 과 그룹은 둘 중 하나만 맞아도 됩니다.",
+    /** local 모드인데 그룹이 저장돼 있을 때. 그 그룹은 지울 수만 있고, 그룹이 있는 동작에는 기본 role 이 적용되지 않는다. */
+    groupsUnused: "이 배포본은 local 모드라 그룹을 사용하지 않습니다. 저장된 그룹에 해당하는 사람이 없고, 그룹만 있는 동작에는 기본 role 도 적용되지 않습니다. 그룹을 지워 주세요.",
     crossTenant: (owner: string): string => `이 종류의 항목은 다른 테넌트에 열 수 없습니다. 테넌트는 ${owner}${particle(owner, "으로/로")} 고정됩니다.`,
     share: (scope: string): string => `다른 테넌트에 열려면 ${scope} 권한이 필요합니다. 테넌트 추가와 * 는 platform-admin 만 할 수 있습니다.`,
     collapsed: "비우면 기본 정책입니다",
@@ -160,6 +163,8 @@ export const shared = {
     rejectPlaceholder: "거부 사유 (선택)",
     submit: "결정 보내기",
     sent: "결정을 보냈습니다.",
+    /** 대화를 읽지 못하는 승인자의 카드 (P90). 승인과 거부만 보내고 사유나 고친 인자는 보내지 못한다. */
+    readersOnly: "대화를 읽을 수 있는 사람만 거부 사유를 입력하거나 인자를 수정할 수 있습니다.",
     /** 요청의 이유가 `outside` 일 때 (P43 4절). 아래 줄은 그 표시가 이 대화의 것임을 알린다. */
     outsideReason: "이 대화에 외부 내용이 들어와 승인이 필요합니다.",
     newChatHint: "새 대화는 외부 내용 없이 시작합니다.",
@@ -206,13 +211,15 @@ export const shared = {
     count: (pending: number, seconds: number): string => `보류 ${pending}건 (${seconds}초마다 갱신)`,
     empty: "보류 중인 승인이 없습니다.",
     pick: "왼쪽에서 세션을 선택하면 승인 요청이 보입니다.",
-    forbidden: "이 세션의 소유자이거나 agent:approve 권한이 있어야 결정할 수 있습니다.",
+    forbidden: "이 세션의 소유자이거나, agent:approve 권한이 있고 이 Agent 의 편집할 수 있는 사람에 들어 있어야 결정할 수 있습니다.",
     /** 결정을 보낸 뒤 재개 스트림의 상태 배지. 그 옆의 닫기 단추는 ui.modal.close 다. */
     outcome: { busy: "재개 중", failed: "실패", done: "재개됨" },
     /** 결과가 아직 없는 Tool 호출 줄의 끝. */
     running: "실행 중",
     turnDone: (turn: number, tokens: number): string => `턴 ${turn} 완료 · 토큰 ${tokens}`,
     interrupted: "다시 승인이 필요합니다. 목록에서 세션을 다시 선택해 주세요.",
+    /** 다른 사람의 대화에 결정을 보낸 뒤 (P90). 재개 스트림은 결과 상태만 싣는다. */
+    afterDecision: "결정을 보냈습니다. 이어지는 대화는 대화한 사람만 볼 수 있습니다.",
     pending: "pending",
     tool: "Tool",
     /** 자동 실행이 기다리는 승인의 마감 (P41 7절). 승인자에게만 보이는 실행 줄이다. */

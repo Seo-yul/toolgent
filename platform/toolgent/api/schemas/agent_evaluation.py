@@ -115,11 +115,12 @@ class EvaluationRunBody(BaseModel):
 
 
 class EvaluationRunOut(BaseModel):
-    """실행 하나. 판정(`verdicts`)과 합계(`totals`)는 내용을 담지 않아 `agent:approve` 를 가진
-    모두가 본다. started_by 는 시작한 사람이고 header_mode 면 턴이 Agent 의 자격으로 돌았다.
-    done_steps 는 돈 사례와 반복의 수, cases 와 repeats 는 그 차례의 크기다. reason 은 `error` 의
-    까닭이나 취소의 까닭이다. spec_digest 는 평가한 리비전 내용의 지문이고 grader 는 시작할 때의
-    채점 모델이다. graded_steps 는 `grading` 에서 채점을 마친 판정의 수다 (11절)."""
+    """실행 하나. 판정(`verdicts`)과 합계(`totals`)는 내용을 담지 않아 그 Agent 의 승인자
+    (`agent:approve` 와 그 Agent 의 manage) 모두가 본다. started_by 는 시작한 사람이고
+    header_mode 면 턴이 Agent 의 자격으로 돌았다. done_steps 는 돈 사례와 반복의 수, cases 와
+    repeats 는 그 차례의 크기다. reason 은 `error` 의 까닭이나 취소의 까닭이다. spec_digest 는
+    평가한 리비전 내용의 지문이고 grader 는 시작할 때의 채점 모델이다. graded_steps 는 `grading`
+    에서 채점을 마친 판정의 수다 (11절)."""
 
     model_config = REQUIRED_DEFAULTS
 

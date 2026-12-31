@@ -63,7 +63,8 @@ export function ServerToolRules({ server }: { server: MCPServer }) {
       sections={sections}
       loading={versions.some((v) => v.isPending)}
       loadError={versions.find((v) => v.error)?.error ?? null}
-      canEdit={hasScope(me, tenant, "mcp:write")}
+      // 규칙 저장은 새 리비전이라 편집 목록에 든 사람만 한다 (P91 5.6절)
+      canEdit={hasScope(me, tenant, "mcp:write") && server.permissions.manage}
       oidc={mode === "oidc"}
       agents={agents}
       version={server.revision}
@@ -112,7 +113,7 @@ export function GatewayToolRules({ gateway }: { gateway: Gateway }) {
       kind="gateway"
       sections={sections}
       loading={hub.isPending}
-      canEdit={hasScope(me, tenant, "gateway:write")}
+      canEdit={hasScope(me, tenant, "gateway:write") && gateway.permissions.manage}
       oidc={oidc}
       gatewayAgents={gatewayAgents}
       agents={agents}

@@ -35,6 +35,7 @@ from typing import Any, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING
 
+from toolgent.auth.object_access import OWNED_FIELDS, OwnedRecord
 from toolgent.store.auth_reapply import AUTH_FIELDS, ConsumerAuthState, DeployRender
 from toolgent.store.base import Document, UtcDatetime, drop_index_if_present, new_id, utcnow
 from toolgent.store.exposure import AgentExposure
@@ -372,7 +373,7 @@ class EvaluationGate(BaseModel):
 EVALUATION_GATE = "evaluation_gate"
 
 
-class Agent(Document, ConsumerAuthState):
+class Agent(Document, ConsumerAuthState, OwnedRecord):
     id: str = Field(default_factory=new_id)
     tenant: str
     name: str
@@ -615,9 +616,11 @@ RUNTIME_RECORD = "runtime"
 LLM_TOKEN_FIELDS = frozenset({"llm_tokens", "llm_cleanup"})
 TRANSITION_FIELDS: frozenset[str] = DEPLOYMENT_FIELDS - {RUNTIME_RECORD} - LLM_TOKEN_FIELDS
 # 어느 저장 단위에도 들지 않고 자기 갱신만 쓰는 칸. 쉬는 상태(P44 7절), 배포 기록(P45 6절), 배포
-# 게이트(P45 12절)다. 2.0.0-rc1 은 이 칸을 모르고 읽어 버리며, 배포 쪽 저장이 쓰지 않으므로 그 판의
-# 저장도 되돌리지 못한다
-OWN_UPDATE_FIELDS: frozenset[str] = frozenset({"sleep", DEPLOY_HISTORY, EVALUATION_GATE})
+# 게이트(P45 12절), 소유자와 접근 기록(P91 5.1·5.2절)이다. 2.0.0-rc1 은 이 칸을 모르고 읽어
+# 버리며, 배포 쪽 저장이 쓰지 않으므로 그 판의 저장도 되돌리지 못한다
+OWN_UPDATE_FIELDS: frozenset[str] = (
+    frozenset({"sleep", DEPLOY_HISTORY, EVALUATION_GATE}) | OWNED_FIELDS
+)
 # 쉬는 상태를 옮길 수 있는 배포 상태 (P44 7절). draft 와 해제·삭제 중인 문서는 해제가 상태를
 # 비우므로 옮기지 않는다
 SLEEP_DOC_STATES: tuple[str, ...] = ("deploying", "deployed", "failed")

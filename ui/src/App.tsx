@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
 import { BrowserRouter, MemoryRouter, Navigate, Route, Routes } from "react-router";
 
 import { Layout } from "@/components/Layout";
 import { useT } from "@/i18n";
+import { useClearOnSignOut } from "@/lib/auth";
 import { HomeChatPage } from "@/pages/home-chat/HomeChat";
 import { HubDetailPage } from "@/pages/hub/Detail";
 import { HubListPage } from "@/pages/hub/List";
@@ -69,6 +70,9 @@ export function AppRoutes() {
   useEffect(() => {
     document.title = product;
   }, [product]);
+  // 나간 사람이 읽은 대화와 데이터를 다음 사람이 같은 탭의 캐시로 보지 않게 비운다 (P90)
+  const queryClient = useQueryClient();
+  useClearOnSignOut(useCallback(() => queryClient.clear(), [queryClient]));
   return (
     <Routes>
       {/* local 인증 모드의 로그인 (D40). 껍데기 밖이다. 껍데기는 토큰이 없으면 여기로 보낸다 */}

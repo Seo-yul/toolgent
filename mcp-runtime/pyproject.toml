@@ -13,7 +13,7 @@ license = "LicenseRef-PolyForm-Strict-1.0.0"
 # 그래서 전이 의존에서 httpx 가 빠졌고 그것을 직접 import 하던 테스트를 httpx2 로 옮겼다.
 dependencies = [
     "fastmcp==4.1.2",
-    "spec2openapi[mcp]==0.7.0",
+    "spec2openapi[mcp]==0.8.1",
     "pydantic>=2",
     # Request·JSONResponse 를 직접 import 한다 (D29)
     "starlette>=1,<2",

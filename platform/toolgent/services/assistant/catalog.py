@@ -982,6 +982,12 @@ _DATA_PLANE = "Agent 의 데이터 플레인이다. 비서는 제어면만 다�
 # P36 6절: 사람이 답변마다 남긴 평가와 의견이다. 비서가 대신 매기거나 남의 의견을 모델 문맥으로
 # 옮기지 않는다
 _FEEDBACK = "사람이 답변에 남긴 평가와 의견이다. 비서가 대신 매기거나 읽어 옮기지 않는다"
+# P90 5.3절·5.4절: 대화를 남에게 열거나 그 공유를 끝내는 일이다. 프롬프트 주입 한 번으로 비서가
+# 자기 사용자의 대화를 공유하거나 남의 대화를 열지 않게 한다
+_SESSION_ACCESS = (
+    "대화의 내용을 남이 읽게 열거나 그 공유를 끝내는 일이다. 대화한 사람이나 사유를 적는 관리자가 "
+    "화면에서 직접 한다"
+)
 _INIT = "initContainer 가 토큰으로 읽는 파일이다"
 _PLATFORM = "플랫폼 자체의 상태·설정이다. 화면이 기동 때 읽는다"
 _REFINE = "다듬기(D25)는 사람이 화면의 diff 에서 골라 채택하는 것이 전제다"
@@ -1020,6 +1026,11 @@ _ROLLBACK = (
 _PUBLISH_AGENT = (
     "게시한 Agent 는 다른 Agent 의 호출을 자기 예산으로 받고 그 대화의 내용을 넘겨받는다. 주인이 "
     "화면의 게시 대화상자에서 정하고, 승인 카드의 새 문구 없이 비서 도구로 두지 않는다 (P46)"
+)
+
+_OWNER_ACCESS = (
+    "소유자를 넘기고 누가 편집하고 대화할지 정한다. 비서가 가져온 글에 심긴 지시로 객체를 넘기거나 "
+    "편집할 사람을 바꾸지 않도록 사람이 화면에서 한다(P91 5.3절)"
 )
 
 EXCLUDED: dict[tuple[str, str], str] = {
@@ -1133,6 +1144,9 @@ EXCLUDED: dict[tuple[str, str], str] = {
     # 사람의 대화를 지우거나 이름을 바꾼다. 프롬프트 주입 한 번으로 되돌릴 수 없는 일이 생긴다(P36)
     ("PATCH", f"{AG}/{{agent_id}}/sessions/{{session_id}}"): _DATA_PLANE,
     ("DELETE", f"{AG}/{{agent_id}}/sessions/{{session_id}}"): _DATA_PLANE,
+    ("PUT", f"{AG}/{{agent_id}}/sessions/{{session_id}}/share"): _SESSION_ACCESS,
+    ("DELETE", f"{AG}/{{agent_id}}/sessions/{{session_id}}/share"): _SESSION_ACCESS,
+    ("POST", f"{AG}/{{agent_id}}/sessions/{{session_id}}/inspect"): _SESSION_ACCESS,
     # 사람의 마지막 턴을 버리고 다시 만든다. 채팅과 같은 데이터 플레인이다(P36)
     ("POST", f"{AG}/{{agent_id}}/sessions/{{session_id}}/regenerate"): _DATA_PLANE,
     # 채팅에 붙일 파일을 업로드하고 지운다. 채팅과 같은 데이터 플레인이다(P36)
@@ -1265,6 +1279,25 @@ EXCLUDED: dict[tuple[str, str], str] = {
     ("POST", f"{AG_ITEM}/triggers/{{trigger_id}}/rotate-secret"): _RUNS,
     ("POST", f"{AG_ITEM}/triggers/{{trigger_id}}/pause"): _RUNS,
     ("POST", f"{AG_ITEM}/triggers/{{trigger_id}}/resume"): _RUNS,
+    # 소유자와 접근 기록 (P91 5.3절). 테넌트 멤버 목록은 사람 선택기가 읽는다
+    **{
+        ("PUT", f"{item}/{field}"): _OWNER_ACCESS
+        for item in (
+            AG_ITEM,
+            f"{GW}/{{gateway_id}}",
+            f"{MS}/{{server_id}}",
+            f"{BP}/{{api_id}}",
+            f"{DS}/{{ds_id}}",
+            f"{KB}/{{kb_id}}",
+        )
+        for field in ("owner", "access")
+    },
+    ("PUT", f"{HUB}/{{item_id}}/owner"): _OWNER_ACCESS,
+    ("PUT", f"{SK}/{{skill_id}}/owner"): _OWNER_ACCESS,
+    ("GET", "/api/tenants/{tenant}/people"): (
+        "소유자와 목록의 사람 선택기가 읽는 테넌트 멤버 목록이다. 비서는 소유자와 목록을 바꾸지 "
+        "않으므로 쓰지 않는다(P91 5.4절)"
+    ),
 }
 
 # 경로 접두사로 제외하는 것. 비서 자신의 API 는 동작이 늘어도 전부 재귀이므로 접두사 하나로 막는다

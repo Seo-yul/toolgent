@@ -54,8 +54,9 @@ export function TestChatDrawer({ isNew, agent, dirty }: TestChatDrawerProps) {
   const text = t.agents.testChat;
   const tenant = useTenant();
   const { me } = useAuthState();
-  // 미리 보기를 띄울 수 있는 사람인가. 없으면 서랍은 지금까지의 말과 대화 그대로다
-  const canPreview = hasScope(me, tenant, "agent:deploy");
+  // 미리 보기를 띄울 수 있는 사람인가. 없으면 서랍은 지금까지의 말과 대화 그대로다. 미리 보기는 그 Agent 의 편집 목록에 있는
+  // 사람만 띄운다(P91 5.5절, 서버의 미리 보기 라우트가 manage 를 본다)
+  const canPreview = hasScope(me, tenant, "agent:deploy") && (agent?.permissions.manage ?? true);
   const [open, setOpen] = useState(false);
   const [confirmingMove, setConfirmingMove] = useState(false);
   const ready = agent?.state === "deployed" && acceptsTurns(agent.status?.phase);

@@ -70,8 +70,8 @@ SYSTEM_PROMPT = """You write OpenAPI 3.0.3 documents that will be exposed as MCP
 Output rules (strict):
 - Reply with ONE JSON object: the complete OpenAPI document. No prose, no Markdown, no code fences.
 - The top level must have "openapi": "3.0.3", "info" (title, version), and a non-empty "paths".
-- Every operation MUST have an "operationId" matching [A-Za-z0-9_.-]{1,64}, unique across the
-  document, ideally already in [A-Za-z0-9_] (avoid '-' and '.').
+- Every operation MUST have an "operationId" of 1 to 56 characters, unique across the document, in
+  [A-Za-z0-9_] with no double underscore and no underscore at either end.
 - Every operation MUST have a "description" (or "summary") that says what the tool does.
 - Use "components.schemas" for request/response bodies and make every $ref resolvable.
 - Put the base URL in "servers" when one is known.

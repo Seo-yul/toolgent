@@ -10,7 +10,8 @@ import { useDialogShell } from "./dialog-shell";
 import { Input } from "./input";
 
 /**
- * 확인 대화상자. 파괴적인 동작(삭제) 앞에 한 번 더 묻는다.
+ * 확인 대화상자. 파괴적인 동작(삭제) 앞에 한 번 더 묻는다. 되돌릴 수 있는 동작(공유)은 confirmVariant 로 확인 버튼을
+ * 기본 색으로 그린다.
  *
  * - body 에 portal 로 그린다. 배경은 dim 이고, 패널은 팝오버와 같은 불투명 면이다.
  * - role="dialog" + aria-modal, 제목·설명을 aria-labelledby/describedby 로 잇는다.
@@ -40,6 +41,8 @@ export type ConfirmDialogProps = {
   error?: ReactNode;
   /** 확인·취소 사이에 끼울 추가 버튼(예: 강제 삭제). */
   extraActions?: ReactNode;
+  /** 확인 버튼의 색. 기본은 파괴적인 동작의 붉은 색이다. */
+  confirmVariant?: "destructive" | "default";
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -57,6 +60,7 @@ export function ConfirmDialog({
   pendingLabel,
   error,
   extraActions,
+  confirmVariant = "destructive",
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -150,7 +154,7 @@ export function ConfirmDialog({
             {cancelLabel ?? t.common.cancel}
           </Button>
           {extraActions}
-          <Button variant="destructive" data-testid="confirm-submit" disabled={!canConfirm} onClick={onConfirm}>
+          <Button variant={confirmVariant} data-testid="confirm-submit" disabled={!canConfirm} onClick={onConfirm}>
             {pending ? (pendingLabel ?? t.common.processing) : (confirmLabel ?? t.common.confirm)}
           </Button>
         </div>

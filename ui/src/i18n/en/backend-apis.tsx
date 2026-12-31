@@ -16,6 +16,8 @@ export const backendApis: Messages["backendApis"] = {
   connection: {
     endpointHint: "The address used to call this backend. It replaces the servers in the spec.",
     authHint: 'How to authenticate when calling the backend. With "none", no credentials are sent.',
+    shared: "Everyone and every Agent that calls a Tool of this Backend API shares the one account in this Secret.",
+    soapShared: "Every call to a Tool of this Backend API carries the header values in this Secret, whoever makes the call.",
     labels: {
       endpoint: "Endpoint",
       auth: "Auth",
@@ -231,6 +233,7 @@ export const backendApis: Messages["backendApis"] = {
         description: "Checks that every operation has an `operationId`. This value becomes the MCP Tool name.",
       },
       "tool-name.safe": { title: "Name rules", description: "Checks that Tool names follow the MCP rules (`[A-Za-z0-9_-]`, up to 64 characters)." },
+      "tool-name.length": { title: "Name length", description: "Checks that the Tool names FastMCP exposes fit in 56 characters. FastMCP cuts off longer names." },
       "tool-name.normalized": { title: "Unchanged by normalization", description: "Checks that FastMCP does not change names when it normalizes them." },
       "tool-name.unique": { title: "No duplicate names", description: "Checks that no two Tool names are the same." },
       "tool-name.normalization-collision": { title: "No collisions after normalization", description: "Checks that normalization does not make two names the same." },

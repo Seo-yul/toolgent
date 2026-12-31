@@ -6,10 +6,13 @@
 
 프록시는 D21 대로 플랫폼이 인바운드 인증을 하고 런타임에는 인스턴스 토큰을 Bearer 로 붙인다. 직행이
 아닌 경로는 pods/portforward 다(D41). SSE 응답은 끊기는 순간 본문을 닫는다.
-세션 소유자는 호출자의 `sub` 이고, `agent:approve` scope 가 있으면 런타임에 `X-Toolgent-Approver: 1`
-을 보내 소유자가 아니어도 보류 세션을 보고 결정하고 진행 중 턴을 멈출 수 있다. 런타임 능력에 기대는
-라우트(중지)는 이 에이전트의 기록에 그 이름이 있을 때만 런타임을 부른다(D65). 프록시 라우트가 함께
-쓰는 도우미(소유자·승인자 판정, 오류 형식, 능력 가르기, SSE 넘기기)는 `api/_agent_proxy.py` 에 있다.
+세션 소유자는 호출자의 `sub` 이다. 승인자(`agent:approve` 와 그 Agent 의 manage, P91 5.5절,
+`is_approver`)면 런타임에 `X-Toolgent-Approver: 1` 을 보내 소유자가 아니어도 보류 세션을 보고
+결정하고 진행 중 턴을 멈출 수 있다. 채팅, 다시 생성, 결정은 그 Agent 와 대화할 수 있는
+사람(use)만 부르고, 홈 챗의 목록도 그런 Agent 만 든다.
+런타임 능력에 기대는 라우트(중지)는 이 에이전트의 기록에 그 이름이 있을 때만 런타임을
+부른다(D65). 프록시 라우트가 함께 쓰는 도우미(소유자·승인자 판정, 오류 형식, 능력 가르기, SSE
+넘기기)는 `api/_agent_proxy.py` 에 있다.
 채팅과 결정 재개는 런타임을 부르기 전에 턴 위임을 열어 싣고 답을 보고 끝낸다
 (`services/turn_person.py`, P53).
 
@@ -23,31 +26,51 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 import anyio
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api._advanced import overrides_manifest
 from toolgent.api._agent_proxy import (
-    APPROVE_SCOPE,
+    ROW_CONTENT,
     check_owner,
     expect_status,
     get_agent_or_404,
     get_approval_choices,
     get_enabled_runs,
+    get_session_readers,
     get_turns,
     is_approver,
+    not_session_owner,
     owned_session,
+    owner_of,
     proxied_sse,
+    read_by_grant,
+    readable_session,
+    reduced_refusal,
+    reduced_sse,
     require_runtime_feature,
     runtime_rolling,
+    session_metadata,
+    session_row_of,
     stream_error,
     turn_attachments,
 )
-from toolgent.api._common import error, forbidden, not_found, references_out
+from toolgent.api._common import audit_read, error, forbidden, not_found, references_out
+from toolgent.api._owners import (
+    HubOwnersDep,
+    HubSourcesDep,
+    OwnedKind,
+    Owners,
+    judged,
+    mount_owner_routes,
+    owners_for,
+)
 from toolgent.api.deps import Tenant, User, bearer_token, require_scope
 from toolgent.api.hub import item_out_live, unpublish_item
 from toolgent.api.schemas import ERROR_RESPONSES, DeleteResponse
@@ -65,7 +88,9 @@ from toolgent.api.schemas.agents import (
     AgentPendingOut,
     AgentRevisionOut,
     AgentSaved,
+    AgentSessionInspectionOut,
     AgentSessionOut,
+    AgentSessionShareOut,
     AgentSessionsOut,
     AgentSummary,
     AgentTemplateOut,
@@ -85,21 +110,33 @@ from toolgent.api.schemas.mcp_servers import (
 from toolgent.api.schemas.references import ReferencesResponse
 from toolgent.api.schemas.skills import SkillBundleOut
 from toolgent.auth.hub_access import Access
+from toolgent.auth.object_access import can_act
 from toolgent.auth.principal import Principal
+from toolgent.errors import detail_of
 from toolgent.k8s.preflight import preflight_warnings
 from toolgent.names import check_name_unchanged, validate_display_name, validate_name
 from toolgent.services.agent_features import CANCEL, SESSION_ADMIN
 from toolgent.services.agent_graph import Issue, errors_of, issue_lines
 from toolgent.services.agent_rollback import spec_digest
+from toolgent.services.agent_runtime import ProxyResponse
 from toolgent.services.agent_sleep import TURN
 from toolgent.services.agent_templates import templates
 from toolgent.services.agents import AgentService, GraphReview
 from toolgent.services.approval_choices import ApprovalChoiceService, strip_remember
 from toolgent.services.chat_uploads import ChatUploadService
+from toolgent.services.runs.approvals import SESSION_CLOSED, RunApprovals
 from toolgent.services.runs.service import RunService
+from toolgent.services.runs.watch import CLOSED_SESSION_STATUS
+from toolgent.services.session_readers import (
+    APPROVE_SCOPE,
+    INSPECT_SCOPE,
+    SessionReaders,
+    SessionStanding,
+)
 from toolgent.services.telemetry.traces import AgentTraces
-from toolgent.services.turn_person import TURN_ID_HEADER, TurnDelegation
+from toolgent.services.turn_person import TURN_ID_HEADER, TurnDelegation, holds_input
 from toolgent.store.agent_instance_tokens import MongoAgentInstanceTokenStore, pinned_agent
+from toolgent.store.agent_runs import AgentRun
 from toolgent.store.agents import (
     Agent,
     AgentRevision,
@@ -110,7 +147,7 @@ from toolgent.store.agents import (
     ServiceSettings,
 )
 from toolgent.store.base import iso_utc
-from toolgent.store.hub import AGENT_DESCRIPTION_MAX
+from toolgent.store.hub import AGENT_DESCRIPTION_MAX, HubItem
 
 logger = logging.getLogger("toolgent.api.agents")
 
@@ -159,6 +196,12 @@ Uploads = Annotated[ChatUploadService, Depends(get_chat_uploads)]
 Turns = Annotated[TurnDelegation, Depends(get_turns)]
 # 기억한 승인 선택 (P43 5절). 세 턴 라우트가 싣고 결정이 기억하며 계정 화면이 보고 지운다
 Choices = Annotated[ApprovalChoiceService, Depends(get_approval_choices)]
+# 세션의 내용을 누가 읽는가 (P90 5.1절). 공유와 열람을 열고 부른 사람의 자격을 답한다
+Readers = Annotated[SessionReaders, Depends(get_session_readers)]
+# 런타임이 기다리는 승인 요청이 없을 때의 코드다. 대기 요청 읽기는 404, 결정은 409 다
+NOT_PENDING = "not_pending"
+# 대기 요청 읽기가 기다리는 것이 없다고 답하는 404 의 코드다. 실행 세션이면 실행의 검사가 답한다
+NOT_WAITING = frozenset({NOT_PENDING, "session_not_found"})
 # 백그라운드 실행을 켰을 때만 있다 (P41)
 EnabledRuns = Annotated[RunService | None, Depends(get_enabled_runs)]
 # viewer 는 읽기와 채팅만, developer 이상이 저장·배포·재배포·해제를 한다 (D35)
@@ -167,7 +210,50 @@ WRITE = Depends(require_scope("agent:write"))
 DEPLOY = Depends(require_scope("agent:deploy"))
 CHAT = Depends(require_scope("agent:chat"))
 APPROVE = Depends(require_scope(APPROVE_SCOPE))
+INSPECT = Depends(require_scope(INSPECT_SCOPE))
 HUB_WRITE = Depends(require_scope("hub:write"))
+KIND = "agent"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="agent_id",
+    read=READ,
+    load=lambda request, tenant, agent_id: get_agent_or_404(
+        request.app.state.agents, tenant, agent_id
+    ),
+    store=lambda request: request.app.state.agents,
+    deleting=lambda doc: doc.state == "deleting",
+    published=lambda request, doc: _published_items(request, doc),
+)
+AgentOwners = owners_for(KIND)
+# 턴 라우트(채팅, 다시 생성, 결정)는 이 Agent 와 대화할 수 있는 사람만 부른다 (P91 5.5절).
+# 남의 대기 호출을 결정하는 승인자는 그 위에 `is_approver` 다
+USE = judged(OWNED, "use")
+Usable = Annotated[Agent, USE]
+# 정의를 바꾸고 배포하고 게시하고 지우는 라우트는 이 Agent 를 편집할 수 있는 사람만 부른다 (P91
+# 5.6절). 판정한 문서를 받으므로 핸들러가 다시 읽지 않는다. 다른 라우터(평가, 미리 보기, 실행)도
+# 이것을 쓴다
+MANAGE = judged(OWNED, "manage")
+Managed = Annotated[Agent, MANAGE]
+
+
+async def approved_agent(tenant: Tenant, user: User, store: Agents, agent_id: str) -> Agent:
+    """남이 남긴 내용(평가, 대화에서 복사한 사례와 그 실행 결과)을 모아 읽는 라우트의 Agent 다.
+    승인자 규칙(`is_approver`, `agent:approve` 와 그 Agent 의 manage)을 따른다. scope 는 라우트의
+    `APPROVE` 가 먼저 보고, 여기서는 manage 가 없으면 403 `forbidden`(`action: manage`)이다 (P91
+    5.5절)."""
+    doc = await get_agent_or_404(store, tenant, agent_id)
+    if not is_approver(user, doc):
+        raise forbidden(
+            f"only an approver ({APPROVE_SCOPE} and the right to edit this agent) reads this",
+            action="manage",
+        )
+    return doc
+
+
+# 평가 목록과 내보내기, 평가 세트·사례·실행의 읽기가 쓴다
+Approved = Annotated[Agent, Depends(approved_agent)]
 
 
 class AgentGraphBody(BaseModel):
@@ -287,11 +373,14 @@ def _skip(skip: SkipEvaluation | None) -> str | None:
     return skip.reason if skip is not None else None
 
 
-async def _deployed_out(service: AgentService, doc: Agent, warnings: list[str]) -> dict[str, Any]:
+async def _deployed_out(
+    service: AgentService, owners: Owners, doc: Agent, warnings: list[str]
+) -> dict[str, Any]:
     """배포, 재배포, 되돌리기의 답. 클러스터 preflight 경고를 동작의 경고 앞에 붙인다."""
     cluster = await service.tenancy.clusters.get(doc.cluster_id)
     preflight = preflight_warnings(cluster.status.preflight if cluster else None)
-    return _out(doc, await service.status(doc), warnings=preflight + warnings)
+    out = _out(doc, await service.status(doc), warnings=preflight + warnings)
+    return await owners.one(out, doc)
 
 
 def _revision_out(rev: AgentRevision) -> dict[str, Any]:
@@ -329,14 +418,16 @@ async def validate_agent_graph(
 
 
 @router.get("/summary", response_model=list[AgentSummary], dependencies=[READ])
-async def list_agent_summaries(tenant: Tenant, store: Agents) -> list[dict[str, Any]]:
+async def list_agent_summaries(tenant: Tenant, user: User, store: Agents) -> list[dict[str, Any]]:
     """상태 왕복 없는 가벼운 목록 (D35 F2). 홈 챗의 에이전트 고르개가 첫 요청으로 쓴다. 배포된
-    것만 든다(draft 는 부를 수 없다).
+    것만 든다(draft 는 부를 수 없다). 부른 사람이 대화할 수 있는(use) Agent 만 든다 (P91
+    5.5절).
 
     경로가 `/{agent_id}` 보다 먼저 선언돼야 `summary` 가 문서 id 로 읽히지 않는다."""
     return [
         {"id": a.id, "name": a.name, "display_name": a.display_name, "phase": a.last_phase}
         for a in await store.list(tenant)
+        if can_act(user, a, "use")
     ]
 
 
@@ -348,7 +439,7 @@ async def list_agent_summaries(tenant: Tenant, store: Agents) -> list[dict[str, 
     dependencies=[WRITE],
 )
 async def create_agent(
-    tenant: Tenant, service: Service, body: AgentBody, user: User
+    tenant: Tenant, service: Service, body: AgentBody, user: User, owners: AgentOwners
 ) -> dict[str, Any]:
     """정의만 받아 draft 로 저장한다. 배포는 `POST /{id}/deploy` 다."""
     name = validate_name(body.name)
@@ -361,28 +452,31 @@ async def create_agent(
         layout=body.layout,
         principal=user,
     )
-    return _out(doc, issues=issues, revision_created=True)
+    return await owners.one(_out(doc, issues=issues, revision_created=True), doc)
 
 
 @router.get(
     "", response_model=list[AgentOut], response_model_exclude_unset=True, dependencies=[READ]
 )
-async def list_agents(tenant: Tenant, store: Agents, service: Service) -> list[dict[str, Any]]:
+async def list_agents(
+    tenant: Tenant, store: Agents, service: Service, owners: AgentOwners
+) -> list[dict[str, Any]]:
     """draft 를 포함한 전부. status 는 배포된 것만 매 요청 Deployment 를 왕복하고, 런타임 수치는
     직행 경로에서만 싣는다(원격 클러스터에서 에이전트 수만큼 터널을 열지 않는다)."""
     docs = await store.list(tenant, include_draft=True)
     states = await asyncio.gather(*(service.status(d, listing=True) for d in docs))
-    return [_out(d, st) for d, st in zip(docs, states, strict=True)]
+    outs = [_out(d, st) for d, st in zip(docs, states, strict=True)]
+    return await owners.many(outs, docs)
 
 
 @router.get(
     "/{agent_id}", response_model=AgentOut, response_model_exclude_unset=True, dependencies=[READ]
 )
 async def get_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str
+    tenant: Tenant, store: Agents, service: Service, agent_id: str, owners: AgentOwners
 ) -> dict[str, Any]:
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return _out(doc, await service.status(doc))
+    return await owners.one(_out(doc, await service.status(doc)), doc)
 
 
 @router.get("/{agent_id}/references", response_model=ReferencesResponse, dependencies=[READ])
@@ -402,18 +496,16 @@ async def agent_references(
     dependencies=[WRITE],
 )
 async def put_agent(
-    tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     body: AgentUpdateBody,
     user: User,
+    owners: AgentOwners,
 ) -> dict[str, Any]:
     """전체 교체. graph·service 가 바뀌면 새 리비전이고 layout 만 바뀌면 리비전 없이 저장된다.
     배포 핀은 그대로라 "r5 저장됨, r2 배포됨" 이 된다. name 은 바꿀 수 없다 (422 name_immutable).
     `expect_revision` 이 최신 리비전이 아니면 409 revision_conflict{revision} 이다. layout 을 빼면
     지금 저장된 배치 가운데 남는 노드의 것을 그대로 둔다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     check_name_unchanged(body.name, doc.name)
     display_name = validate_display_name(body.display_name, default=doc.display_name)
     # 보내지 않은 layout 과 빈 layout 을 가른다. 빈 것은 배치를 모두 비운다
@@ -426,16 +518,16 @@ async def put_agent(
         principal=user,
         expect_revision=body.expect_revision,
     )
-    return _out(doc, await service.status(doc), issues=issues, revision_created=created)
+    out = _out(doc, await service.status(doc), issues=issues, revision_created=created)
+    return await owners.one(out, doc)
 
 
 @router.delete("/{agent_id}", response_model=AgentDeleteResponse, dependencies=[WRITE])
 async def delete_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, user: User
+    tenant: Tenant, doc: Managed, service: Service, user: User
 ) -> dict[str, Any]:
     """정의와 클러스터의 것을 모두 지운다. draft 는 agent:write 로 되고, 배포 쪽이 있으면
     agent:deploy 도 있어야 한다 (403 의 모양은 require_scope 와 같다)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     if doc.is_deployed and "agent:deploy" not in user.scopes_in(tenant):
         raise forbidden("scope agent:deploy required", scope="agent:deploy", tenant=tenant)
     state_before = doc.state
@@ -484,7 +576,13 @@ async def get_revision(tenant: Tenant, store: Agents, agent_id: str, n: int) -> 
     dependencies=[WRITE],
 )
 async def clone_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, body: CloneRequest, user: User
+    tenant: Tenant,
+    store: Agents,
+    service: Service,
+    agent_id: str,
+    body: CloneRequest,
+    user: User,
+    owners: AgentOwners,
 ) -> dict[str, Any]:
     """현재 리비전의 정의를 베낀 draft. exposure 를 주면 배포 설정으로 남는다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
@@ -493,7 +591,7 @@ async def clone_agent(
     copy, issues = await service.clone(
         doc, name=name, display_name=display_name, exposure=body.exposure, principal=user
     )
-    return _out(copy, issues=issues, revision_created=True)
+    return await owners.one(_out(copy, issues=issues, revision_created=True), copy)
 
 
 # -- 배포 --------------------------------------------------------------------------------
@@ -507,11 +605,14 @@ async def clone_agent(
     dependencies=[DEPLOY],
 )
 async def deploy_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, body: DeployRequest, user: User
+    doc: Managed,
+    service: Service,
+    body: DeployRequest,
+    user: User,
+    owners: AgentOwners,
 ) -> dict[str, Any]:
     """현재 리비전을 핀해 런타임을 띄운다. 클러스터 객체가 새로 생기므로 201 이다. draft 가
     아니면 409 already_deployed."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     doc, issues = await service.deploy(
         doc,
         cluster_id=body.cluster_id,
@@ -526,7 +627,7 @@ async def deploy_agent(
         skip_evaluation=_skip(body.skip_evaluation),
     )
     doc = await service.provision(doc)
-    return await _deployed_out(service, doc, issue_lines(issues))
+    return await _deployed_out(service, owners, doc, issue_lines(issues))
 
 
 @router.post(
@@ -536,16 +637,14 @@ async def deploy_agent(
     dependencies=[DEPLOY],
 )
 async def redeploy_agent(
-    tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     user: User,
+    owners: AgentOwners,
     body: RedeployRequest | None = None,
 ) -> dict[str, Any]:
     """핀을 현재 리비전으로 옮기고 provider 키를 다시 복사해 재적용한다. 본문에 exposure·replicas·
     resources 가 있으면 그것도 바꾼다. 보류 세션이 있는데 리비전이 바뀌면 warnings 에 적는다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     sent = body.model_fields_set if body is not None else set()
     doc, warnings = await service.redeploy(
         doc,
@@ -558,7 +657,7 @@ async def redeploy_agent(
         principal=user,
         skip_evaluation=_skip(body.skip_evaluation if body is not None else None),
     )
-    return await _deployed_out(service, doc, warnings)
+    return await _deployed_out(service, owners, doc, warnings)
 
 
 @router.post(
@@ -568,12 +667,11 @@ async def redeploy_agent(
     dependencies=[WRITE, DEPLOY],
 )
 async def rollback_agent(
-    tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     body: RollbackRequest,
     user: User,
+    owners: AgentOwners,
 ) -> dict[str, Any]:
     """리비전 `revision` 의 정의를 새 리비전으로 저장하고 그것을 재배포한다 (P45 6절). 그 내용이
     현재 리비전과 같으면 리비전을 만들지 않는다. 배포됐거나 실패한 Agent 에서만 된다. 없는 리비전은
@@ -581,14 +679,13 @@ async def rollback_agent(
     `invalid_graph` 만 아무것도 바꾸지 않는다. 저장 뒤 재배포의 검사(`cluster_mismatch`, 샌드박스,
     네임스페이스, 런타임 기능)가 막으면 새 리비전은 저장된 채 남는다. 배포는 오늘의 런타임 이미지,
     provider 설정, Tool 목록으로 돈다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     doc, warnings = await service.rollback(
         doc,
         revision=body.revision,
         principal=user,
         skip_evaluation=_skip(body.skip_evaluation),
     )
-    return await _deployed_out(service, doc, warnings)
+    return await _deployed_out(service, owners, doc, warnings)
 
 
 @router.post(
@@ -597,13 +694,10 @@ async def rollback_agent(
     response_model_exclude_unset=True,
     dependencies=[DEPLOY],
 )
-async def undeploy_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str
-) -> dict[str, Any]:
+async def undeploy_agent(doc: Managed, service: Service, owners: AgentOwners) -> dict[str, Any]:
     """클러스터에서 내리고 정의는 남긴다. 장기 기억은 남는다 (같은 id 로 다시 배포된다)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     doc = await service.undeploy(doc)
-    return _out(doc, None)
+    return await owners.one(_out(doc, None), doc)
 
 
 @router.post(
@@ -612,15 +706,12 @@ async def undeploy_agent(
     response_model_exclude_unset=True,
     dependencies=[DEPLOY],
 )
-async def sleep_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str
-) -> dict[str, Any]:
+async def sleep_agent(doc: Managed, service: Service, owners: AgentOwners) -> dict[str, Any]:
     """쓰지 않는 Agent 를 지금 0 으로 줄인다 (P44 7절). 쉬는 창과 상관없고, 0 으로 줄이기를
     적용한 뒤 상태로 답한다. 잠들 수 없으면 409 agent_sleep_ineligible 이고 `ineligible` 이 그
     까닭이다. 턴이 리스를 쥐고 있으면 409 agent_busy 다. 이미 잠들었으면 그대로 답한다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     await service.sleep.sleep_now(doc)
-    return _out(doc, await service.status(doc))
+    return await owners.one(_out(doc, await service.status(doc)), doc)
 
 
 @router.post(
@@ -630,16 +721,13 @@ async def sleep_agent(
     response_model_exclude_unset=True,
     dependencies=[CHAT],
 )
-async def wake_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str
-) -> dict[str, Any]:
+async def wake_agent(doc: Usable, service: Service, owners: AgentOwners) -> dict[str, Any]:
     """잠든 Agent 의 파드를 다시 띄운다 (P44 8절). 파드가 뜨기를 기다리지 않고 상태로 답한다.
     깨어 있는 Agent 도 같은 답이고 활동만 적힌다. 홈 챗이 사람이 잠든 Agent 를 고를 때 한 번
-    부른다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    부른다. 턴 앞의 일이라 그 Agent 와 대화할 수 있는 사람(use)만 부른다 (P91 5.5절)."""
     service.proxy.require_deployed(doc, action="wake")
     await service.sleep.wake(doc)
-    return _out(doc, await service.status(doc))
+    return await owners.one(_out(doc, await service.status(doc)), doc)
 
 
 # -- 허브 게시 (P46 6.1절) ----------------------------------------------------------------------
@@ -669,12 +757,12 @@ class AgentPublishBody(BaseModel):
 )
 async def publish_agent(
     tenant: Tenant,
-    store: Agents,
+    doc: Managed,
     service: Service,
-    agent_id: str,
     body: AgentPublishBody,
     response: Response,
     user: User,
+    hub_owners: HubOwnersDep,
 ) -> dict[str, Any]:
     """허브에 `agent` 항목으로 게시한다. 같은 테넌트의 다른 Agent 가 캔버스에서 이 항목을 Tool 로
     붙인다. 이미 게시돼 있으면 200 으로 그 항목을 돌려준다. 턴을 받는 Agent 만 되고(409
@@ -682,7 +770,6 @@ async def publish_agent(
     agent_source_runs_unmet), 이벤트 수집이 켜져 있고(409 runs_need_events) 런타임 이미지가
     `runs` 와 `turn_tokens` 를 알려야 한다(409 runtime_feature_missing). Agent 호출이 꺼져 있으면
     409 agent_calls_disabled 다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     name = validate_name(body.name) if body.name is not None else None
     display_name = validate_display_name(body.display_name, default=doc.display_name)
     description = body.description.strip()
@@ -699,21 +786,22 @@ async def publish_agent(
     )
     if not created:
         response.status_code = status.HTTP_200_OK
-    return await item_out_live(service.publishing.hub, item, principal=user, tenant=tenant)
+    return await item_out_live(
+        service.publishing.hub, item, principal=user, tenant=tenant, owners=hub_owners
+    )
 
 
 @router.delete(
     "/{agent_id}/publish", response_model=DeleteResponse, dependencies=[WRITE, HUB_WRITE]
 )
 async def unpublish_agent(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, user: User
+    tenant: Tenant, doc: Managed, service: Service, user: User, sources: HubSourcesDep
 ) -> dict[str, Any]:
     """게시 해제. `DELETE /hub/{id}` 와 같은 판정이다. 항목의 manage 가 없으면 403, 게시돼 있지
     않으면 404 not_published 다. 이 항목을 Tool 로 쓰는 Agent 가 있어도 해제되고, 그 Agent 의 저장과
     배포와 호출이 그때부터 거절된다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     hub = service.publishing.hub
-    return await unpublish_item(hub, user, tenant, await hub.agent_item(doc))
+    return await unpublish_item(hub, sources, user, tenant, await hub.agent_item(doc))
 
 
 # -- Advanced 편집 (F7a 공통) -------------------------------------------------------------------
@@ -730,9 +818,8 @@ async def get_agent_manifest(
 
 @router.put("/{agent_id}/overrides", response_model=OverridesResponse, dependencies=[DEPLOY])
 async def put_agent_overrides(
-    tenant: Tenant, store: Agents, service: Service, agent_id: str, body: OverridesBody
+    doc: Managed, service: Service, body: OverridesBody
 ) -> dict[str, Any]:
-    doc = await get_agent_or_404(store, tenant, agent_id)
     return await service.set_overrides(doc, patch=body.patch, manifest=overrides_manifest(body))
 
 
@@ -742,13 +829,8 @@ async def put_agent_overrides(
     dependencies=[DEPLOY],
 )
 async def agent_drift_action(
-    tenant: Tenant,
-    store: Agents,
-    service: Service,
-    agent_id: str,
-    action: Literal["reset", "absorb"],
+    doc: Managed, service: Service, action: Literal["reset", "absorb"]
 ) -> dict[str, Any]:
-    doc = await get_agent_or_404(store, tenant, agent_id)
     if action == "reset":
         return await service.drift_reset(doc)
     return await service.drift_absorb(doc)
@@ -759,14 +841,12 @@ async def agent_drift_action(
 
 @router.post("/{agent_id}/chat", responses=SSE_RESPONSES, dependencies=[CHAT])
 async def chat(
-    tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     service: Service,
     uploads: Uploads,
     turns: Turns,
     choices: Choices,
-    agent_id: str,
     body: AgentChatBody,
 ) -> StreamingResponse:
     """런타임 `/chat` 으로 SSE 프록시. `{session_id?, message, ephemeral?, attachments?}` 에
@@ -775,8 +855,8 @@ async def chat(
     사람의 턴 위임을 열어 싣는다(P53, `services/turn_person.py`). 실어야 할 토큰을 만들지 못하면
     런타임을 부르지 않고 503 turn_tokens_unavailable 이다. 그 사람이 세션 소유자로 턴을 열면 그가
     기억한 승인 선택을 싣는다(P43 5절). 잠든 Agent 는 위임과 업로드 전에 깨우고 503
-    agent_waking 이다(P44 8절)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    agent_waking 이다(P44 8절). 그 Agent 와 대화할 수 없는 사람은 403 `forbidden`(`action:
+    use`)이다(P91 5.5절)."""
     return await chat_with(doc, user, service, uploads, turns, choices, body)
 
 
@@ -830,6 +910,7 @@ async def list_agent_sessions(
     store: Agents,
     service: Service,
     traces: Traces,
+    readers: Readers,
     run_service: EnabledRuns,
     agent_id: str,
     status: Literal["active", "pending", "closed"] | None = None,
@@ -838,22 +919,31 @@ async def list_agent_sessions(
     q: Annotated[str | None, Query(min_length=1, max_length=SESSION_TITLE_MAX_CHARS)] = None,
     runs: Literal["include", "only"] | None = None,
 ) -> dict[str, Any]:
-    """세션 색인 목록. 기본은 자기 세션이고 all_users 는 agent:approve 가 있을 때만 전체다. 세션마다
-    원장의 금액(`cost_usd`)이 붙고 원장에 행이 없으면 null 이다(P37 12절). q 는
-    제목 검색이라 기록에 `session_admin` 이 있어야 한다(P36). 롤링 중에는 기록에 이름이 있어도 q 를
-    모르는 옛 파드가 그 쿼리를 버리고 거르지 않은 목록을 200 으로 줄 수 있다. 그래서 런타임이 받은
-    q 를 되돌려주지 않았으면 409 runtime_rolling 이다.
+    """세션 색인 목록. 기본은 자기 세션이고 all_users 는 승인자일 때만 전체다. 세션마다
+    원장의 금액(`cost_usd`)이 붙고 원장에 행이 없으면 null 이다(P37 12절). 부른 사람이 그 세션에서
+    갖는 자격(`access`)과 허락으로 읽을 수 있는 끝(`access_until`)도 붙고, 읽지 못하는 세션의 줄에는
+    제목이 없다(P90 5.2절). q 는 자기 세션의 제목 검색이라 all_users 와 함께 주면 422
+    invalid_value 이고, 기록에 `session_admin` 이 있어야 한다(P36). 롤링 중에는 기록에 이름이 있어도
+    q 를 모르는 옛 파드가 그 쿼리를 버리고 거르지 않은 목록을 200 으로 줄 수 있다. 그래서 런타임이
+    받은 q 를 되돌려주지 않았으면 409 runtime_rolling 이다.
 
     runs 는 백그라운드 실행의 세션을 넣거나(`include`) 그것만 본다(`only`, P41 7절). 실행을 켰으면
     줄마다 그 실행(`run`: id, 상태, 마감)을 붙이고, `only` 는 실행 세션만, 그 가운데 `pending` 은
     승인을 기다리는 실행의 세션만 남긴다. 승인자의 받은 결정함이 `all_users` 와 함께 쓴다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
+    if q is not None and all_users:
+        raise error(
+            422,
+            "invalid_value",
+            "a title search runs over your own sessions; q cannot be combined with all_users",
+            field="q",
+        )
     if q is not None:
         require_runtime_feature(doc, SESSION_ADMIN)
     st, body = await service.proxy.sessions(
         doc,
         user_sub=user.sub,
-        approver=is_approver(user, tenant),
+        approver=is_approver(user, doc),
         status=status,
         limit=limit,
         all_users=all_users,
@@ -869,8 +959,10 @@ async def list_agent_sessions(
             tenant, agent_id, sessions, runs=runs, status=status
         )
     costs = await traces.session_costs(doc, [s["session_id"] for s in sessions])
+    standings = await readers.access_of(doc, {s["session_id"]: owner_of(s) for s in sessions}, user)
     for s in sessions:
         s["cost_usd"] = costs.get(s["session_id"])
+        with_access(s, standings[s["session_id"]])
     return body
 
 
@@ -878,21 +970,53 @@ async def list_agent_sessions(
     "/{agent_id}/sessions/{session_id}", response_model=AgentSessionOut, dependencies=[READ]
 )
 async def get_agent_session(
+    request: Request,
     tenant: Tenant,
     user: User,
     store: Agents,
     service: Service,
+    readers: Readers,
     agent_id: str,
     session_id: str,
     view: Literal["progress"] | None = None,
 ) -> dict[str, Any]:
-    """세션 상세(대화 요약·토큰·상태). 소유자 또는 agent:approve. `view=progress` 는 진행 중 턴을
-    따라가는 가벼운 읽기다. 체크포인트와 메시지 요약을 읽지 않고, 화면이 다시 읽을 간격
-    `poll_seconds` 를 싣는다(P78 2·4절)."""
+    """세션 상세(대화 요약·토큰·상태). `view=progress` 는 진행 중 턴을 따라가는 가벼운 읽기다.
+    체크포인트와 메시지 요약을 읽지 않고, 화면이 다시 읽을 간격 `poll_seconds` 를 싣는다(P78
+    2·4절). 세션 한 줄에 부른 사람의 자격(`access`)이 붙는다(P90 5.2절).
+
+    소유자는 통째로 받고 열린 공유(`share`)와 이 세션을 연 열람 기록(`inspections`)도 받는다(P90
+    5.3절·5.4절). 공유나 열람으로 읽는 사람도 통째로 받고 그 읽기는 감사에 남는다. 읽지 못하는
+    승인자는 제목을 뺀 세션 한 줄과 보류 여부만 받는다. 그 밖의 사람은 403
+    not_session_owner 다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return await owned_session(
-        service, doc, session_id, user, approver=is_approver(user, tenant), view=view
-    )
+    body, standing = await readable_session(service, readers, doc, session_id, user, view=view)
+    if not standing.reads:
+        body = session_metadata(body)
+    await read_by_grant(request, readers, doc, session_id, standing, user)
+    return with_standing(body, standing)
+
+
+def with_access(row: dict[str, Any], standing: SessionStanding) -> None:
+    """세션 한 줄에 부른 사람의 자격과 허락의 끝을 붙인다. 읽지 못하는 사람의 줄에서는 내용
+    (`ROW_CONTENT`)을 뺀다."""
+    row["access"] = standing.access
+    row["access_until"] = standing.until
+    if not standing.reads:
+        for key in ROW_CONTENT:
+            row.pop(key, None)
+
+
+def with_standing(body: Any, standing: SessionStanding) -> Any:
+    """런타임의 세션 상세에 부른 사람의 자격을 붙인다. 공유와 열람 기록은 서비스가 소유자에게만
+    채우므로 다른 사람의 답에는 null 과 빈 목록이다."""
+    row = session_row_of(body)
+    if row is None:
+        return body
+    with_access(row, standing)
+    share = standing.share
+    body["share"] = AgentSessionShareOut.of(share) if share is not None else None
+    body["inspections"] = [AgentSessionInspectionOut.of(g) for g in standing.inspections]
+    return body
 
 
 @router.get(
@@ -901,6 +1025,7 @@ async def get_agent_session(
     dependencies=[READ],
 )
 async def get_agent_pending(
+    request: Request,
     tenant: Tenant,
     user: User,
     store: Agents,
@@ -909,26 +1034,119 @@ async def get_agent_pending(
     agent_id: str,
     session_id: str,
 ) -> dict[str, Any]:
-    """보류 승인 요청 (action_requests·review_configs). 소유자 또는 agent:approve. 부른 사람이
-    기록된 세션 소유자면 요청마다 기억할 수 있는 선택(`remember_options`)과 그 기한
-    (`remember_days`)을 더한다(P43 5절). 승인 카드가 그 선택만 보인다."""
+    """보류 승인 요청 (action_requests·review_configs). 소유자 또는 승인자이고, 소유자가
+    아닌 사람의 읽기는 감사에 남는다(P90 5.5절). 부른 사람이 기록된 세션 소유자면 요청마다 기억할
+    수 있는 선택(`remember_options`)과 그 기한(`remember_days`)을 더한다(P43 5절). 승인 카드가 그
+    선택만 보인다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return await pending_of(doc, tenant, user, service, choices, session_id)
+    approver = is_approver(user, doc)
+    return await pending_of(
+        request, doc, tenant, user, service, choices, session_id, approver=approver
+    )
+
+
+async def read_pending(
+    service: AgentService, doc: Agent, session_id: str, user: Principal, approver: bool
+) -> dict[str, Any]:
+    """런타임의 보류 승인 요청이다. 소유자이거나 approver 일 때만 돌려준다. 대기 요청의
+    `user_sub` 가 세션 소유자다."""
+    st, body = await service.proxy.pending(doc, session_id, user_sub=user.sub, approver=approver)
+    expect_status(st, body)
+    check_owner(body, user.sub, approver)
+    return body
+
+
+@dataclass(frozen=True)
+class DecisionAnswer:
+    """결정자에게 줄 답의 꼴이다(P90 5.5절). 대기 요청의 사람(`whole`)은 런타임의 스트림과 거절을
+    그대로 받고, 다른 결정자는 줄인 것을 받는다. `pending` 은 런타임의 대기 요청이고, 런타임
+    세션이 이미 기다리지 않는 실행 세션에서는 비어 있다."""
+
+    pending: dict[str, Any]
+    whole: bool
+
+    async def stream(self, proxied: ProxyResponse) -> StreamingResponse:
+        return await (proxied_sse if self.whole else reduced_sse)(proxied)
+
+    def refusal(self, refusal: HTTPException) -> HTTPException:
+        return refusal if self.whole else reduced_refusal(refusal)
+
+
+async def decision_answer(
+    service: AgentService,
+    readers: SessionReaders,
+    approvals: RunApprovals | None,
+    doc: Agent,
+    session_id: str,
+    user: Principal,
+    approver: bool,
+    decisions: Sequence[Any],
+) -> DecisionAnswer:
+    """결정자를 가른다(P90 5.5절). 대기 요청을 먼저 읽고 그 `user_sub` 인 사람만 통째로 받는다.
+    대화를 읽지 못하는 사람이 입력을 실으면 실행을 옮기거나 런타임을 부르기 전에 403
+    not_session_owner 다. 런타임이 기다리는 것이 없다고 답하면 실행 세션은 실행의 사람을 소유자로
+    삼아 판단을 실행의 검사(409 run_closed, 410 session_closed)에 넘긴다."""
+    try:
+        pending = await read_pending(service, doc, session_id, user, approver)
+        owner = owner_of(pending)
+    except HTTPException as e:
+        run = await _run_not_waiting(service, approvals, doc, session_id, user, approver, e)
+        pending, owner = {}, run.acts_as.sub
+    whole = owner == user.sub
+    if not whole and holds_input(decisions):
+        standing = await readers.standing(doc, session_id, owner, user)
+        if not standing.reads:
+            raise not_session_owner(
+                "only someone who reads the conversation adds a reason or changes the arguments"
+            )
+    return DecisionAnswer(pending, whole)
+
+
+async def _run_not_waiting(
+    service: AgentService,
+    approvals: RunApprovals | None,
+    doc: Agent,
+    session_id: str,
+    user: Principal,
+    approver: bool,
+    refusal: HTTPException,
+) -> AgentRun:
+    """대기 요청 읽기의 거절이 기다리는 것이 없다는 404(`NOT_WAITING`)이고 그 세션이 실행
+    세션이면 그 실행이다. 아니면 거절을 올린다. 실행 세션이 아닌 세션의 not_pending 은 런타임의
+    결정 경로와 같은 답이다. 대기 요청 읽기는 닫힌 세션(TTL 이 지난 것 포함)에도 not_pending 이라
+    세션을 한 번 읽어 가른다. 닫혔으면 410 session_closed, 아니면 409 다."""
+    code = detail_of(refusal).get("code")
+    if refusal.status_code == 404 and code in NOT_WAITING:
+        run = await approvals.run_of(doc.tenant, doc.id, session_id) if approvals else None
+        if run is not None:
+            return run
+        if code == NOT_PENDING:
+            body = await owned_session(
+                service, doc, session_id, user, approver=approver, view="progress"
+            )
+            if (session_row_of(body) or {}).get("status") == CLOSED_SESSION_STATUS:
+                raise error(410, SESSION_CLOSED, "the session is closed")
+            raise error(409, NOT_PENDING, str(detail_of(refusal).get("detail") or ""))
+    raise refusal
 
 
 async def pending_of(
+    request: Request,
     doc: Agent,
     tenant: str,
     user: Principal,
     service: AgentService,
     choices: ApprovalChoiceService,
     session_id: str,
+    *,
+    approver: bool,
 ) -> dict[str, Any]:
-    """찾은 문서의 보류 승인 요청. Agent 라우트와 미리 보기 라우트가 함께 쓴다."""
-    approver = is_approver(user, tenant)
-    st, body = await service.proxy.pending(doc, session_id, user_sub=user.sub, approver=approver)
-    expect_status(st, body)
-    check_owner(body, user.sub, approver)
+    """찾은 문서의 보류 승인 요청. Agent 라우트와 미리 보기 라우트가 함께 쓴다. approver 는 부른
+    라우트가 정한 승인자 여부다. Agent 라우트는 그 Agent 로, 미리 보기 라우트는 원본으로 판정한다
+    (P91 5.5절)."""
+    body = await read_pending(service, doc, session_id, user, approver)
+    if owner_of(body) != user.sub:
+        audit_read(request)
     options = await choices.card_options(doc, session_id, user.sub, body)
     if options is not None:
         body = {**body, "remember_options": options, "remember_days": choices.days}
@@ -943,18 +1161,25 @@ async def pending_of(
 async def post_agent_decisions(
     tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     service: Service,
     turns: Turns,
     choices: Choices,
+    readers: Readers,
     run_service: EnabledRuns,
-    agent_id: str,
     session_id: str,
     body: AgentDecisionsBody,
 ) -> StreamingResponse:
-    """보류 세션을 재개한다 (`/chat` 과 같은 SSE). 소유자 또는 agent:approve 가 결정하고 결정자의
+    """보류 세션을 재개한다 (`/chat` 과 같은 SSE). 소유자 또는 승인자가 결정하고 결정자의
     sub 가 런타임 이벤트에 남는다. 승인자가 입력 없이 결정하면 소유자의, 그 밖에는 결정자 자신의 턴
-    위임을 연다(P53 5.3절).
+    위임을 연다(P53 5.3절). 결정하는 사람은 그 Agent 와 대화할 수 있어야 하고(use), 승인자가
+    소유자의 이름으로 재개하는데 소유자가 그 Agent 와 대화할 수 없으면 403 `forbidden` 이다(P91
+    5.5절).
+
+    대기 요청을 먼저 읽어 결정자를 가른다(P90 5.5절). 대기 요청의 `user_sub` 인 사람만 통째의
+    스트림을 받고, 나머지 결정자는 `interrupt`·`done`·`error` 만 남긴 줄인 스트림을 받는다. 대화를
+    읽지 못하는 승인자는 승인과 글 없는 거절만 보낸다. 그 밖의 결정은 실행을 옮기거나 런타임을
+    부르기 전에 403 not_session_owner 다.
 
     백그라운드 실행의 세션이면 플랫폼이 결과를 정한다(P41 7절, `services/runs/approvals.py`). 묶인
     사람도 승인자도 아니면 아무것도 쓰기 전에 403 이다. 런타임을 부르기 전에 승인 대기 실행을
@@ -966,9 +1191,19 @@ async def post_agent_decisions(
     받을 수 없으면 아무것도 보내기 전에 422 remember_refused 이고, 런타임이 결정을 받은 뒤에 적는다.
     재개가 세션 소유자의 이름으로 돌면 그가 기억한 선택을 싣고, 실행 세션에는 거부만 싣는다.
     잠든 Agent 는 실행을 옮기거나 위임을 열기 전에 깨우고 503 agent_waking 이다(P44 8절)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    approver = is_approver(user, doc)
     return await decide_with(
-        doc, tenant, user, service, turns, choices, run_service, session_id, body
+        doc,
+        tenant,
+        user,
+        service,
+        turns,
+        choices,
+        readers,
+        run_service,
+        session_id,
+        body,
+        approver=approver,
     )
 
 
@@ -979,26 +1214,25 @@ async def decide_with(
     service: AgentService,
     turns: TurnDelegation,
     choices: ApprovalChoiceService,
+    readers: SessionReaders,
     run_service: RunService | None,
     session_id: str,
     body: AgentDecisionsBody,
+    *,
+    approver: bool,
 ) -> StreamingResponse:
     """찾은 문서의 보류 세션 재개. Agent 라우트와 미리 보기 라우트가 함께 쓴다. 미리 보기에는
-    실행이 없어 run_service 가 None 이다."""
+    실행이 없어 run_service 가 None 이다. 대기 요청은 실행을 옮기기 전에 한 번 읽어 결정자를 가르고
+    기억할 선택의 검사에도 쓴다. approver 는 부른 라우트가 정한 승인자 여부다. Agent 라우트는 그
+    Agent 로, 미리 보기 라우트는 원본으로 판정한다 (P91 5.5절)."""
     await service.sleep.admit(doc, TURN)
-    approver = is_approver(user, tenant)
     approvals = run_service.approvals if run_service is not None else None
+    answer = await decision_answer(
+        service, readers, approvals, doc, session_id, user, approver, body.decisions
+    )
     run = None
     if approvals is not None:
         run = await approvals.begin(tenant, doc.id, session_id, sub=user.sub, approver=approver)
-
-    async def read_pending() -> dict[str, Any]:
-        st, pending = await service.proxy.pending(
-            doc, session_id, user_sub=user.sub, approver=approver
-        )
-        expect_status(st, pending)
-        return pending
-
     try:
         plan = await turns.decide(
             doc,
@@ -1010,7 +1244,7 @@ async def decide_with(
             long_bound=run.long_bound if run is not None else None,
         )
         async with turns.preparing(plan):
-            to_save = await choices.to_remember(plan, body.decisions, read_pending)
+            to_save = await choices.to_remember(plan, body.decisions, answer.pending)
             delivered = await choices.for_turn(plan, run=run is not None)
     except BaseException:
         # 런타임을 부르기 전이라 턴이 열리지 않았다. 요청이 취소됐어도 막이 안에서 되돌린다
@@ -1037,12 +1271,11 @@ async def decide_with(
         with anyio.CancelScope(shield=True):
             await choices.save(to_save)
     if run is None or approvals is None:
-        return await proxied_sse(proxied)
+        return await answer.stream(proxied)
     if proxied.status >= 400:
         refusal = await stream_error(proxied)
-        detail = refusal.detail if isinstance(refusal.detail, dict) else {}
-        await approvals.refused(run, proxied.status, detail.get("code"))
-        raise refusal
+        await approvals.refused(run, proxied.status, detail_of(refusal).get("code"))
+        raise answer.refusal(refusal)
     try:
         await approvals.accepted(run, proxied.headers.get(TURN_ID_HEADER))
     except Exception as e:  # noqa: BLE001 - 턴은 이미 다시 열렸다. 표시와 이벤트가 끝낸다
@@ -1051,7 +1284,7 @@ async def decide_with(
         # 요청이 취소돼 응답을 내지 못한다. 본문을 닫아 런타임 연결을 놓는다
         await proxied.body.aclose()
         raise
-    return await proxied_sse(proxied)
+    return await answer.stream(proxied)
 
 
 @router.post(
@@ -1069,13 +1302,14 @@ async def cancel_agent_turn(
     session_id: str,
     body: AgentCancelBody | None = None,
 ) -> dict[str, Any]:
-    """진행 중 턴을 멈춘다(D65). 결정과 같은 주체(소유자 또는 agent:approve)이고 감사에 남는다.
+    """진행 중 턴을 멈춘다(D65). 결정과 같은 주체(소유자 또는 승인자)이고 감사에 남는다.
     스트림은 `error{code: turn_cancelled}` 로 끝난다. 본문은 없어도 되고, `turn_id` 를 주면 그
     시도일 때만 멈춘다(P78 2절). 진행 중 턴이 없거나 다른 시도면 409 no_turn_in_progress, 기록에
     `cancel` 이 없으면 런타임을 부르지 않고 409 runtime_feature_missing 이다. 롤링 중에 `cancel` 을
     모르는 옛 파드가 받으면 409 runtime_rolling 이다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return await cancel_with(doc, tenant, user, service, session_id, body)
+    approver = is_approver(user, doc)
+    return await cancel_with(doc, tenant, user, service, session_id, body, approver=approver)
 
 
 async def cancel_with(
@@ -1085,14 +1319,18 @@ async def cancel_with(
     service: AgentService,
     session_id: str,
     body: AgentCancelBody | None,
+    *,
+    approver: bool,
 ) -> dict[str, Any]:
-    """찾은 문서의 진행 중 턴 멈추기. Agent 라우트와 미리 보기 라우트가 함께 쓴다."""
+    """찾은 문서의 진행 중 턴 멈추기. Agent 라우트와 미리 보기 라우트가 함께 쓴다. approver 는
+    부른 라우트가 정한 승인자 여부다. Agent 라우트는 그 Agent 로, 미리 보기 라우트는 원본으로
+    판정한다 (P91 5.5절)."""
     require_runtime_feature(doc, CANCEL)
     st, out = await service.proxy.cancel(
         doc,
         session_id,
         user_sub=user.sub,
-        approver=is_approver(user, tenant),
+        approver=approver,
         turn_id=body.turn_id if body is not None else None,
     )
     expect_status(st, out, ok=status.HTTP_202_ACCEPTED, feature=CANCEL)
@@ -1167,3 +1405,11 @@ async def read_agent_skill(
     그 이름으로 붙인 Skill 리비전 하나를 준다. 핀에 없는 이름은 404 다."""
     doc = await _pinned_agent(store, tokens, agent_id, request)
     return await service.skill_bundle(doc, name)
+
+
+async def _published_items(request: Request, doc: Agent) -> list[HubItem]:
+    item = await request.app.state.hub_items.get_by_agent(doc.id)
+    return [item] if item is not None else []
+
+
+mount_owner_routes(router, OWNED)

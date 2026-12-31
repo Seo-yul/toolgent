@@ -1,11 +1,11 @@
 """Agent 답변의 피드백 (P36 6절, D61).
 
-세션 소유자가 끝난 턴마다 좋아요·아쉬워요와 이유, 의견을 남기면 남의 전사를 읽을 수 있는 사람
-(`agent:approve`)이 그것을 모아 보고 평가 단계(P45)가 읽을 NDJSON 으로 내보낸다. 현재 상태는
-`store/agent_feedback.py` 에 턴마다 한 건이고, 만들기·고치기·거두기마다 `agent_events` 에
-`feedback` 이벤트 하나를 남긴다. 이벤트에는 사람과 의견을 싣지 않는다. 그래도 같은 목록의
-`turn_start` 와 `session_id`·`turn_id` 로 이으면 사람이 드러나므로 이벤트 목록 라우트는 이
-이벤트를 `agent:approve` 에게만 보인다. 트레이스와는 `turn_id` 로 잇는다.
+세션 소유자가 끝난 턴마다 좋아요·아쉬워요와 이유, 의견을 남기면 그 Agent 의 승인자
+(`agent:approve` 와 그 Agent 의 manage)가 그것을 모아 보고 평가 단계(P45)가 읽을 NDJSON 으로
+내보낸다. 현재 상태는 `store/agent_feedback.py` 에 턴마다 한 건이고, 만들기·고치기·거두기마다
+`agent_events` 에 `feedback` 이벤트 하나를 남긴다. 이벤트에는 사람과 의견을 싣지 않는다. 그래도
+같은 목록의 `turn_start` 와 `session_id`·`turn_id` 로 이으면 사람이 드러나므로 이벤트 목록
+라우트는 이 이벤트를 승인자에게만 보인다. 트레이스와는 `turn_id` 로 잇는다.
 
 턴 확인은 런타임 세션 상세의 전사다. 소유자 판정은 라우터가 런타임 응답으로 하고(승인자 헤더 없이
 부른다), 여기서는 전사의 `done` 가운데 그 `turn_id` 를 찾아 턴 번호를 얻는다. 없으면 404
@@ -43,6 +43,7 @@ from toolgent.services.telemetry.normalize import (
     SOURCE_PLATFORM,
     TURN_END,
     agent_event_fields,
+    event_session,
 )
 from toolgent.store.agent_events import MongoAgentEventStore
 from toolgent.store.agent_feedback import (
@@ -248,7 +249,7 @@ class AgentFeedbackService:
             ]
         )
 
-    # -- agent:approve ------------------------------------------------------------------
+    # -- 승인자 -------------------------------------------------------------------------
 
     async def page(
         self,
@@ -328,11 +329,9 @@ class AgentFeedbackService:
                 logger.warning("feedback hook skipped a %s event: %s", d.get("event"), e)
 
     async def _apply_runtime_event(self, doc: dict[str, Any]) -> None:
-        tenant, agent_id, session_id = (
-            _text(doc.get(key)) for key in ("tenant", "instance_id", "session_id")
-        )
-        if not (tenant and agent_id and session_id):
+        if (place := event_session(doc)) is None:
             return
+        tenant, agent_id, session_id = place
         if doc.get("event") == SESSION_DELETED:
             await self.store.delete_session(tenant, agent_id, session_id)
         elif doc.get("event") == TURN_END and (replaced := _replaced_turn(doc)):

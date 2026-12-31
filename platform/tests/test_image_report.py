@@ -498,12 +498,19 @@ def test_a_list_never_accepts_for_another_scope(tmp_path) -> None:
 
 def test_the_sandbox_list_accepts_nothing_the_server_reaches() -> None:
     """서버(PID 1)가 닿는 OpenSSL(hashlib·hmac·ssl), libffi(ctypes), glibc 의 발견은 막는다. 그래서
-    sandbox 목록에는 그 statement 가 없다. 사용자 코드만 닿는다는 까닭은 서버가 싣는 모듈을 고정한
-    시험에 기댄다."""
+    sandbox 목록에는 검토해 이름을 적은 것 말고 그 statement 가 없다. 사용자 코드만 닿는다는 까닭은
+    서버가 싣는 모듈을 고정한 시험에 기댄다."""
     doc = json.loads(SANDBOX_VEX.read_text(encoding="utf-8"))
-    names = {purl_package(p["@id"])[0] for s in doc["statements"] for p in s["products"]}
+    # yi_US 로캘에서만 생기는 glibc 의 CVE 다. 까닭이 사용자 코드가 아니라 이미지에 그 로캘이 없다는
+    # 것이라 서버에도 맞는다
+    reviewed = {"CVE-2026-146838": "vulnerable_code_not_in_execute_path"}
     reached = {"openssl", "libssl3t64", "libffi8", "libc6", "libc-bin"}
-    assert names & reached == set()
+    on_reached = {
+        s["vulnerability"]["name"]: s["justification"]
+        for s in doc["statements"]
+        if {purl_package(p["@id"])[0] for p in s["products"]} & reached
+    }
+    assert on_reached == reviewed
     for statement in doc["statements"]:
         if statement["justification"] == "inline_mitigations_already_exist":
             assert "sandbox/tests/test_imports.py" in statement["impact_statement"]
@@ -753,7 +760,7 @@ def test_an_unreachable_source_prints_unknown_and_does_not_fail() -> None:
     # 조회하지 못한 판의 수용 항목은 "이번에 없다" 고 알리지 않는다. 남는 것은 이 빌드에 없는 판과,
     # 이 시험이 재지 않는 이미지의 Debian 패키지다
     unseen = judge.unseen()
-    assert not any("pkg" in line for line in unseen)
+    assert not any("pkg:" in line for line in unseen)
     entries = {e for line in unseen for e in line.strip().split("  ", 1)[1].split(", ")}
     assert not entries & {f"{n} {v}" for n, v in VERSIONS.items()}
 

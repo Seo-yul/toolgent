@@ -18,8 +18,15 @@ from typing import Any, ClassVar, Literal
 from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
+from toolgent.auth.object_access import OWNED_FIELDS, OwnedRecord
 from toolgent.store.auth_reapply import stale_mark_expr
-from toolgent.store.base import Document, fields_of, guarded_filter, set_fields_where
+from toolgent.store.base import (
+    Document,
+    fields_of,
+    guarded_filter,
+    save_by_seq,
+    set_fields_where,
+)
 
 # draft 를 뺀 다섯. 클러스터에 무엇인가 있거나 있으려 하는 상태다
 DEPLOY_STATES: tuple[str, ...] = ("deploying", "deployed", "failed", "undeploying", "deleting")
@@ -31,6 +38,17 @@ DeployEnd = Literal["deployed", "failed"]
 # 배포 쪽 칸만 읽는 질의가 빼는 큰 칸. 리비전 이력과 저장된 overrides 다. 이 칸이 빠진 문서는
 # `current` 를 읽지 못한다
 DEPLOYED_ONLY: dict[str, int] = {"revisions": 0, "overrides": 0}
+
+
+class SourceRecord(OwnedRecord):
+    """게시한 허브 항목의 원본을 판정할 때 읽는 면 (P91 5.1절, 5.2절). 테넌트, 소유자, 접근
+    기록이라 `object_access.can_act` 가 그대로 판정한다."""
+
+    tenant: str
+
+
+# `records_of` 가 읽는 칸
+SOURCE_PROJECTION: dict[str, int] = {"tenant": 1, **dict.fromkeys(OWNED_FIELDS, 1)}
 
 
 def _expected(
@@ -147,6 +165,12 @@ class MongoInstanceStore[D: Document]:
             self.coll, doc_id, fields, expect_state=expect_state, also=also, push=push
         )
 
+    async def save_edit(self, doc: D, names: Collection[str]) -> bool:
+        """사람의 저장 (P68 2절). 서버가 읽은 `seq` 이고 살아 있는 편집 클레임이 없을 때만 names
+        칸만 쓰고 `seq` 를 올린다. 맞지 않으면 False 다. 소유자와 접근 기록(P91 5.3절)이 쓰고,
+        `EditClaimStore.save_edit` 과 같은 꼴이다."""
+        return await save_by_seq(self.coll, doc, fields_of(doc, names))
+
     async def mark_stale(
         self,
         doc_id: str,
@@ -204,6 +228,14 @@ class MongoInstanceStore[D: Document]:
             return {}
         cursor = self.coll.find(self._scoped({"_id": {"$in": list(ids)}}))
         return {d["_id"]: self.model.from_doc(d) for d in await cursor.to_list()}
+
+    async def records_of(self, ids: Collection[str]) -> dict[str, SourceRecord]:
+        """id → 테넌트, 소유자, 접근 기록. 게시한 허브 항목이 원본의 소유자를 읽고 원본의 manage 를
+        판정한다 (P91 5.1절, 5.2절). 그 세 칸만 읽는다. 없는 id 는 결과에 없다."""
+        if not ids:
+            return {}
+        cursor = self.coll.find(self._scoped({"_id": {"$in": list(ids)}}), SOURCE_PROJECTION)
+        return {d["_id"]: SourceRecord.model_validate(d) async for d in cursor}
 
     async def existing_ids(self, ids: Collection[str]) -> set[str]:
         """ids 가운데 이 보기에 있는 문서의 id. 문서를 읽지 않고 있는지만 본다."""

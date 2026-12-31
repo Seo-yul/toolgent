@@ -69,7 +69,10 @@ describe("backend apis", () => {
     await user.type(editor, "# edited");
     await user.type(screen.getByTestId("bp-name"), "calc");
     await user.type(screen.getByTestId("bp-endpoint"), "https://calc.example.com");
+    // 자격증명은 호출자 모두가 함께 사용하는 계정 하나다 (D121). Auth 가 none 이면 자격증명이 없어 적지 않는다
+    expect(screen.queryByTestId("bp-shared")).not.toBeInTheDocument();
     await selectValue(user, "bp-auth", "bearer");
+    expect(screen.getByTestId("bp-shared")).toHaveTextContent("이 Backend API 의 Tool 을 호출하는 모든 사람과 Agent 가 이 Secret 의 자격증명으로 같은 계정 하나를 사용합니다.");
     await user.type(screen.getByTestId("bp-secret"), "calc-cred");
     await user.click(screen.getByTestId("save-button"));
 
@@ -102,7 +105,8 @@ describe("backend apis", () => {
     expect(screen.queryByTestId("bp-soap-secret")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("verify-button"));
     await screen.findByTestId("verify-result");
-    expect(screen.getByText(ko.backendApis.detail.soapHeadersHint)).toBeInTheDocument();
+    // 도움말 뒤에 그 헤더 값이 호출자와 상관없이 같다는 문장이 잇는다
+    expect(screen.getByTestId("bp-soap-secret")).toHaveAccessibleDescription(`${ko.backendApis.detail.soapHeadersHint} ${ko.backendApis.connection.soapShared}`);
     await user.type(screen.getByTestId("bp-name"), "calc");
     await user.type(screen.getByTestId("bp-soap-secret"), "calc-soap");
     await user.click(screen.getByTestId("save-button"));
@@ -153,6 +157,9 @@ describe("backend apis", () => {
     expect(within(report).getByTestId("check-status-fastmcp.roundtrip")).toHaveTextContent("skip");
 
     // 접속 정보 PATCH
+    expect(screen.getByTestId("conn-shared")).toHaveTextContent("이 Secret 의 자격증명으로 같은 계정 하나를 사용합니다.");
+    // SOAP Header Secret 의 헤더 값도 호출자와 상관없이 같다
+    expect(screen.getByTestId("conn-soap-secret")).toHaveAccessibleDescription(expect.stringContaining("누가 호출하든 이 Secret 의 헤더 값을 똑같이 보냅니다."));
     const endpoint = screen.getByTestId("conn-endpoint");
     await user.clear(endpoint);
     await user.type(endpoint, "https://orders-v2.example.com");
@@ -185,7 +192,7 @@ describe("backend apis", () => {
     render(<TestApp initialPath="/backend-apis/bp-orders" />);
     const field = await screen.findByTestId("conn-soap-secret");
     expect(screen.getByText(ko.backendApis.connection.labels.soapHeadersSecret)).toBeInTheDocument();
-    expect(screen.getByText(ko.backendApis.detail.soapHeadersHint)).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription(`${ko.backendApis.detail.soapHeadersHint} ${ko.backendApis.connection.soapShared}`);
     await user.type(field, "orders-soap");
     await user.click(screen.getByTestId("connection-save"));
     await screen.findByTestId("connection-saved");
@@ -203,6 +210,8 @@ describe("backend apis", () => {
     render(<TestApp initialPath="/backend-apis/bp-pets" />);
     await screen.findByTestId("conn-endpoint");
     expect(screen.queryByTestId("conn-soap-secret")).toBeNull();
+    // Auth 가 none 이면 함께 쓰는 자격증명이 없다
+    expect(screen.queryByTestId("conn-shared")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("connection-save"));
     await screen.findByTestId("connection-saved");
     expect(lastRequest("PATCH", "/backend-apis/bp-pets")?.body).not.toHaveProperty("soap_headers_secret");

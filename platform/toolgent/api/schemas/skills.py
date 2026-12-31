@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from toolgent.api.schemas import REQUIRED_DEFAULTS
 from toolgent.api.schemas.hub import AccessOut, PermissionsOut
+from toolgent.api.schemas.owners import PersonRefOut
 from toolgent.store.skills import (
     Skill,
     SkillFile,
@@ -37,6 +38,12 @@ class SkillLatestOut(SkillLatest):
     files: list[SkillFileMetaOut]  # type: ignore[assignment]
 
 
+class SkillPermissionsOut(PermissionsOut):
+    """Skill 의 동작에 소유자를 넘기고 정책을 고치는 것(P91 5.3절)을 더한 것."""
+
+    owner: bool
+
+
 class SkillOut(Skill):
     """목록과 상세. permissions 는 요청 주체의 판정이고 scope 는 access 에서 파생한 값이다."""
 
@@ -44,7 +51,9 @@ class SkillOut(Skill):
 
     latest: SkillLatestOut
     access: AccessOut
-    permissions: PermissionsOut
+    # 저장된 sub 대신 소유자 줄 (P91 5.1절)
+    owner: PersonRefOut | None  # type: ignore[assignment]
+    permissions: SkillPermissionsOut
     scope: Literal["tenant", "shared"]
 
 

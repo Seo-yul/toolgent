@@ -48,6 +48,21 @@ describe("traces", () => {
     expect(await screen.findByTestId("trace-none")).toHaveTextContent("이 턴에는 트레이스가 없습니다.");
   });
 
+  it("대화를 읽지 못하는 사람의 트레이스는 본문 대신 누가 볼 수 있는지 한 줄로 말한다 (P90)", async () => {
+    const hidden = traceFixture(TRACE_ID);
+    server.use(http.get("/agents/:id/traces/:traceId", () => HttpResponse.json({ ...hidden, bodies_hidden: true, spans: hidden.spans.map((sp) => ({ ...sp, body: null })) })));
+    renderWithProviders(<TraceDrawer agentId="ag-support" target={{ traceId: TRACE_ID }} onClose={() => {}} />);
+    expect(await screen.findByTestId("trace-run-0-bodies-hidden")).toHaveTextContent(ko.agents.trace.bodiesHidden);
+    // 시간과 배지는 내용이 아니라 그대로 선다
+    expect(screen.getByTestId("trace-run-0-timeline")).toBeInTheDocument();
+  });
+
+  it("본문을 실은 트레이스에는 그 줄이 없다", async () => {
+    renderWithProviders(<TraceDrawer agentId="ag-support" target={{ traceId: TRACE_ID }} onClose={() => {}} />);
+    expect(await screen.findByTestId("trace-run-0-timeline")).toBeInTheDocument();
+    expect(screen.queryByTestId("trace-run-0-bodies-hidden")).toBeNull();
+  });
+
   it("턴이 다른 Agent 를 불렀으면 실행들 아래에 그 호출을 상태, 토큰, 비용, 실행 링크와 함께 적는다", async () => {
     const calls = [
       { run_id: "r-1", agent_id: "ag-research", agent_name: "research", status: "succeeded" as const, reason: null, task: false, usage: { input_tokens: 1000, output_tokens: 500 }, cost_usd: 0.02 },

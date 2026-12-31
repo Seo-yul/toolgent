@@ -21,6 +21,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
+from toolgent.auth.object_access import person_owner
 from toolgent.config import Settings
 from toolgent.error_codes import status_of
 from toolgent.errors import ServiceError, revision_conflict
@@ -249,11 +250,13 @@ class BackendAPIService:
         self.db = db
 
     async def upload(
-        self, tenant: str, up: BackendAPIUpload, *, user_sub: str
+        self, tenant: str, up: BackendAPIUpload, profile: BackendAPI | None, *, user_sub: str
     ) -> tuple[BackendAPI, BackendAPIVersion, bool]:
         """스펙을 올려 새 버전을 만든다. 프로필이 없으면 접속 정보와 함께 만들고, 있으면 보낸
         접속 정보 칸만 덮어쓴다. 원본이 최신 버전과 같으면 새 버전 없이 그 버전을 돌려주고 셋째
-        값이 거짓이다.
+        값이 거짓이다. profile 은 부른 쪽이 그 이름으로 읽고 편집 권한을 판정한 프로필이고 없으면
+        None 이다. 판정과 쓰기가 같은 읽기를 쓰도록 여기서 다시 읽지 않는다 (P91 5.6절). 그사이
+        누가 같은 이름을 만들었으면 만들기가 409 name_conflict 다.
 
         있는 프로필의 바뀐 접속 정보는 검사를 통과한 뒤 버전 리스 안에서 본문을 쓰기 직전에
         저장한다. 그래서 검사에서 거절되거나 리스·최신 버전 확인에서 409 로 끝난 업로드는 접속
@@ -263,7 +266,6 @@ class BackendAPIService:
         conn = up.connection
         source_sha256 = hashlib.sha256(up.content).hexdigest()
 
-        profile = await self.store.get_by_name(tenant, up.name)
         latest = await self.store.latest_version(profile.id) if profile else None
         changed: set[str] = set()
         if profile is not None:
@@ -296,6 +298,7 @@ class BackendAPIService:
         if profile is None:
             profile = BackendAPI(
                 updated_by=user_sub,
+                owner=person_owner(user_sub),
                 tenant=tenant,
                 name=up.name,
                 display_name=up.display_name,

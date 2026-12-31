@@ -2,9 +2,10 @@
 
 세션 소유자는 `agent:chat` 으로 끝난 턴마다 평가를 만들고 고치고 거두며, 다시 연 세션의 단추 상태를
 자기 평가로 되살린다. 승인자라도 남의 턴은 평가하지 못한다. 그래서 런타임 세션 상세를 승인자 헤더
-없이 호출자 sub 로 부르고 그 전사에서 턴을 찾는다. `agent:approve` 는 남의 전사를 읽는 사람과 같은
-범위로 모든 평가를 목록으로 보고 NDJSON 으로 내보낸다. 내보내기는 남의 평가를 밖으로 내는 자리라
-읽기인데도 감사에 남는다(`audit/middleware.py` 의 `AUDITED_READ_PATHS`).
+없이 호출자 sub 로 부르고 그 전사에서 턴을 찾는다. 그 Agent 의 승인자(`is_approver`,
+`agent:approve` 와 그 Agent 의 편집 권한)는 모든 평가를 목록으로 보고 NDJSON 으로 내보낸다
+(P91 5.5절). 내보내기는 남의 평가를 밖으로 내는 자리라 읽기인데도 감사에 남는다
+(`audit/middleware.py` 의 `AUDITED_READ_PATHS`).
 
 피드백은 플랫폼 Mongo 에 있어 런타임 능력 이름이 없다. `turn_id` 가 없는 옛 전사의 턴은
 404 turn_not_found 이고 화면은 그 턴에 엄지를 세우지 않는다.
@@ -20,7 +21,7 @@ from starlette.responses import Response
 
 from toolgent.api._agent_proxy import get_agent_or_404, owned_session
 from toolgent.api._download import NDJSON, download_response
-from toolgent.api.agents import APPROVE, CHAT, Agents, Service
+from toolgent.api.agents import APPROVE, CHAT, Agents, Approved, Service
 from toolgent.api.audit import parse_ts
 from toolgent.api.deps import Tenant, User
 from toolgent.api.schemas import ERROR_RESPONSES
@@ -113,17 +114,14 @@ async def list_session_feedback(
 
 @router.get("/{agent_id}/feedback", response_model=AgentFeedbackListOut, dependencies=[APPROVE])
 async def list_agent_feedback(
-    tenant: Tenant,
-    store: Agents,
+    doc: Approved,
     feedback: Feedback,
-    agent_id: str,
     rating: Rating | None = None,
     tag: FeedbackTag | None = None,
     before: str | None = None,
     limit: Annotated[int, Query(ge=1, le=PAGE_MAX)] = 100,
 ) -> dict[str, Any]:
     """이 Agent 의 평가를 새것부터 본다. 다음 쪽은 응답의 `next_before` 를 `before` 로 준다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     rows, next_before = await feedback.page(doc, rating=rating, tag=tag, before=before, limit=limit)
     return {
         "items": [fb.model_dump() for fb in rows],
@@ -134,17 +132,14 @@ async def list_agent_feedback(
 
 @router.get("/{agent_id}/feedback/export", responses=EXPORT_RESPONSES, dependencies=[APPROVE])
 async def export_agent_feedback(
-    tenant: Tenant,
-    store: Agents,
+    doc: Approved,
     feedback: Feedback,
-    agent_id: str,
     since: str | None = None,
     until: str | None = None,
     rating: Rating | None = None,
 ) -> Response:
     """평가를 NDJSON 으로 내려받는다. 구간은 기본이 지금까지 90일이고 최대 90일, 1만 줄이다.
     파일 이름은 Agent 이름과 구간이다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
     start, end = parse_ts(since, "since"), parse_ts(until, "until")
     lines = await feedback.export(doc, since=start, until=end, rating=rating)
     return download_response(lines, _export_name(doc.name, start, end), media_type=NDJSON)

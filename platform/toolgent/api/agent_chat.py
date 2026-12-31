@@ -1,26 +1,33 @@
-"""Agent 채팅의 세션 관리(이름 바꾸기·지우기), 다시 생성, 인용 원문, 내 장기 기억, 첨부 업로드,
-세션 파일 라우트다(P36 4절·5절·7절·8절·9절·10절, D61).
+"""Agent 채팅의 세션 관리(이름 바꾸기·지우기), 공유와 열람, 다시 생성, 인용 원문, 내 장기 기억,
+첨부 업로드, 세션 파일 라우트다(P36 4절·5절·7절·8절·9절·10절, D61, P90 5.3절·5.4절).
 
 채팅이 쓰는 런타임 프록시 가운데 세션 관리와 다시 생성을 `api/agents.py` 밖에 둔다. 모두
 `agent:chat` 이다. 주체는 언제나 호출자의 sub 이고 승인자 헤더를 붙이지 않는다. 남의 대화를
-지우거나 이름을 바꾸거나 다시 생성할 까닭이 없어서 `agent:approve` 가 있어도 남의 세션은 런타임의
-403 not_session_owner 다.
+지우거나 이름을 바꾸거나 다시 생성할 까닭이 없어서 승인자(`agent:approve` 와 그 Agent 의 manage)라도
+남의 세션은 런타임의 403 not_session_owner 다.
+
+공유와 열람(P90 5.3절·5.4절)은 소유자가 아닌 사람이 세션의 내용을 읽게 하는 허락이다
+(`services/session_readers.py`). 공유(`share`)는 소유자가 열고 끝낸다. 열 때 런타임에 그 세션의
+소유자를 물어 허락에 적고, 끝낼 때는 묻지 않아 Agent 가 잠들어 있어도 된다. 열람(`inspect`)은
+`agent:inspect` 가 사유를 적고 남의 세션을 자기에게 연다. 셋 다 쓰기라 감사 미들웨어가 남긴다.
 
 세션 관리 두 라우트는 런타임 능력 `session_admin`, 다시 생성은 `regenerate` 에 기댄다. 이 에이전트의
 기록에 그 이름이 없으면 런타임을 부르지 않고 409 runtime_feature_missing 이고, 롤링 중에 그 라우트를
 모르는 옛 파드가 받으면 409 runtime_rolling 이다(`api/_agent_proxy.py`). 쓰기라 감사 미들웨어가
 그대로 남긴다.
 
-인용 원문은 읽기다. 주체는 세션 상세와 같이 소유자나 `agent:approve` 이고 `knowledge:read` 도
-요구한다. 런타임 능력 `citations` 에 기대고, 판정은 `services/agent_citations.py` 가 한다. 테넌트
-문서를 밖으로 내는 자리라 읽기인데도 감사에 남는다(`audit/middleware.py` 의 `AUDITED_READ_PATHS`).
+인용 원문은 읽기다. 주체는 그 세션의 내용을 읽는 사람, 곧 소유자나 공유·열람으로 읽는 사람이고
+(P90 5.2절) `knowledge:read` 도 요구한다. 런타임 능력 `citations` 에 기대고, 판정은
+`services/agent_citations.py` 가 한다. 테넌트 문서를 밖으로 내는 자리라 읽기인데도 누가 읽든 감사에
+남는다(`audit/middleware.py` 의 `AUDITED_READ_PATHS`).
 
 세션 파일(`files`)은 그 세션에 업로드한 첨부와 에이전트가 파일 도구로 쓴 파일의 목록과 내려받기다.
-주체는 세션 상세와 같이 소유자나 `agent:approve` 이고, 런타임이 쿼리의 sub 를 세션 소유자와 직접
-대조한다(목록 응답에는 소유자를 확인할 세션 한 줄이 없다). 런타임 능력 `session_files` 에 기댄다.
-런타임 URL 은 경로 조각마다 다시 인코딩하고, 내려받기 헤더는 런타임의 것을 버리고 `_download` 가
-다시 만든다. 자기 세션 파일 읽기는 세션 상세처럼 감사에 남기지 않는다. 승인자로 부른 다운로드는 남이
-업로드한 파일을 밖으로 낼 수 있어 성공해도 감사에 남긴다(`audit_read`).
+주체는 소유자나 공유·열람으로 읽는 사람이고, 런타임이 쿼리의 sub 를 세션 소유자와 직접 대조한다
+(목록 응답에는 소유자를 확인할 세션 한 줄이 없다). 그래서 승인자 헤더는 열린 허락으로 읽는
+사람에게만 싣고(`SessionReaders.granted_standing`), 그 밖의 사람은 런타임의 403
+not_session_owner 다. 런타임 능력 `session_files` 에 기댄다. 런타임 URL 은 경로 조각마다 다시
+인코딩하고, 내려받기 헤더는 런타임의 것을 버리고 `_download` 가 다시 만든다. 자기 세션 파일 읽기는
+세션 상세처럼 감사에 남기지 않는다. 허락으로 읽은 목록과 파일은 감사에 남긴다(`read_by_grant`).
 
 내 장기 기억(`memories/me`)은 목록·읽기·하나 지우기이고 런타임 능력 `memory_files` 에 기댄다. 주체는
 늘 호출자 sub 이고 런타임이 그 sub 의 네임스페이스만 읽으므로 tenant admin 도 남의 기억을 읽는 길이
@@ -49,16 +56,31 @@ from starlette.responses import Response
 from toolgent.api._agent_proxy import (
     expect_status,
     get_agent_or_404,
-    is_approver,
-    owned_session,
+    not_session_owner,
     proxied_download,
     proxied_sse,
+    read_by_grant,
+    readable_session,
     require_runtime_feature,
+    session_owner_sub,
 )
-from toolgent.api._common import audit_read, audit_target
+from toolgent.api._common import audit_target, error, not_found
 from toolgent.api._download import download_openapi, download_response
 from toolgent.api.agent_feedback import Feedback
-from toolgent.api.agents import CHAT, READ, SSE_RESPONSES, Agents, Choices, Service, Turns, Uploads
+from toolgent.api.agents import (
+    CHAT,
+    INSPECT,
+    READ,
+    SSE_RESPONSES,
+    Agents,
+    Choices,
+    Readers,
+    Service,
+    Turns,
+    Uploads,
+    Usable,
+)
+from toolgent.api.auth import display_name
 from toolgent.api.deps import Tenant, User, require_scope
 from toolgent.api.schemas import ERROR_RESPONSES, ErrorResponse
 from toolgent.api.schemas.agents import (
@@ -68,8 +90,11 @@ from toolgent.api.schemas.agents import (
     AgentRegenerateBody,
     AgentSessionDeleteOut,
     AgentSessionFilesOut,
+    AgentSessionInspectBody,
+    AgentSessionInspectionOut,
     AgentSessionPatchOut,
     AgentSessionRenameBody,
+    AgentSessionShareOut,
 )
 from toolgent.api.schemas.chat_uploads import AgentUploadOut
 from toolgent.auth.principal import Principal
@@ -88,6 +113,7 @@ from toolgent.services.agent_sleep import TURN
 from toolgent.services.agents import AgentService
 from toolgent.services.approval_choices import ApprovalChoiceService
 from toolgent.services.chat_uploads import ChatUploadService
+from toolgent.services.session_readers import SessionReaders
 from toolgent.services.turn_person import TurnDelegation
 from toolgent.store.agents import Agent
 from toolgent.urls import API_PREFIX
@@ -95,6 +121,7 @@ from toolgent.urls import API_PREFIX
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/agents", tags=["agents"])
 
 SESSION_PATH = "/{agent_id}/sessions/{session_id}"
+SHARE_PATH = f"{SESSION_PATH}/share"
 MY_MEMORIES_PATH = "/{agent_id}/memories/me"
 MY_MEMORY_FILE_PATH = f"{MY_MEMORIES_PATH}/files/{{key:path}}"
 KNOWLEDGE_READ = Depends(require_scope("knowledge:read"))
@@ -157,36 +184,116 @@ async def delete_agent_session(
     store: Agents,
     service: Service,
     feedback: Feedback,
+    readers: Readers,
     agent_id: str,
     session_id: str,
 ) -> dict[str, Any]:
-    """세션을 지운다. 체크포인트, 전사, 색인 행과 그 세션의 답변 피드백이 사라지고 장기 기억과
-    감사 기록은 남는다. 도는 턴이 있으면 409 turn_in_progress 다."""
+    """세션을 지운다. 체크포인트, 전사, 색인 행과 그 세션의 답변 피드백, 공유와 열람 기록이
+    사라지고 장기 기억과 감사 기록은 남는다. 도는 턴이 있으면 409 turn_in_progress 다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
     require_runtime_feature(doc, SESSION_ADMIN)
     st, out = await service.proxy.delete_session(doc, session_id, user_sub=user.sub)
     expect_status(st, out, feature=SESSION_ADMIN)
     await feedback.forget_session(doc, session_id)
+    await readers.forget_session(doc, session_id)
     return out
 
 
-@router.post(f"{SESSION_PATH}/regenerate", responses=SSE_RESPONSES, dependencies=[CHAT])
-async def regenerate_agent_turn(
+@router.put(SHARE_PATH, response_model=AgentSessionShareOut, dependencies=[CHAT])
+async def share_agent_session(
     tenant: Tenant,
     user: User,
     store: Agents,
     service: Service,
+    readers: Readers,
+    agent_id: str,
+    session_id: str,
+) -> AgentSessionShareOut:
+    """이 세션을 Agent 를 만드는 사람들에게 7일 동안 공유한다. 소유자만 연다. 열려 있는 동안 그
+    Agent 의 승인자(`agent:approve` 와 그 Agent 의 manage)가 이 세션의 내용을 읽는다. 이미 열려
+    있으면 끝을 지금부터 7일 뒤로 늦춘다. 남의 세션과 소유자를 알 수 없는 세션은 403
+    not_session_owner, 잠든 Agent 는 409 agent_asleep 이다."""
+    doc = await get_agent_or_404(store, tenant, agent_id)
+    owner_sub = await session_owner_sub(service, doc, session_id, user)
+    if owner_sub != user.sub:
+        raise not_session_owner("only the owner of a session shares it")
+    return AgentSessionShareOut.of(await readers.share(doc, session_id, owner_sub))
+
+
+@router.delete(
+    SHARE_PATH,
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    dependencies=[CHAT],
+)
+async def end_agent_session_share(
+    tenant: Tenant, user: User, store: Agents, readers: Readers, agent_id: str, session_id: str
+) -> Response:
+    """공유를 끝낸다. 자기가 연 공유만 끝낸다. 끝낸 공유가 없으면 없는 공유와 남의 공유를 가르지
+    않고 404 not_found 다. 그래서 감사 행이 끝내지 못한 것을 오류로 남긴다. 런타임에 묻지 않으므로
+    Agent 가 잠들어 있어도 끝낼 수 있다."""
+    doc = await get_agent_or_404(store, tenant, agent_id)
+    if not await readers.end_share(doc, session_id, user.sub):
+        raise not_found(f"no open share of yours on session {session_id}")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    f"{SESSION_PATH}/inspect",
+    response_model=AgentSessionInspectionOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[INSPECT],
+)
+async def inspect_agent_session(
+    tenant: Tenant,
+    user: User,
+    store: Agents,
+    service: Service,
+    readers: Readers,
+    agent_id: str,
+    session_id: str,
+    body: AgentSessionInspectBody,
+) -> AgentSessionInspectionOut:
+    """사유를 적고 남의 세션을 자기에게 1시간 동안 연다. `agent:inspect` 가 있어야 하고 그 scope 는
+    읽을 때마다 다시 본다. 세션 소유자는 연 사람과 때, 사유를 세션 상세에서 본다. 자기 세션은
+    422 invalid_value, 소유자를 알 수 없는 세션은 403 not_session_owner, 잠든 Agent 는 409
+    agent_asleep 이다."""
+    doc = await get_agent_or_404(store, tenant, agent_id)
+    owner_sub = await session_owner_sub(service, doc, session_id, user)
+    if owner_sub is None:
+        raise not_session_owner("the session has no known owner, so it cannot be inspected")
+    if owner_sub == user.sub:
+        raise error(
+            422,
+            "invalid_value",
+            "this is your own session; an inspection is for another person's session",
+        )
+    grant = await readers.inspect(
+        doc,
+        session_id,
+        owner_sub,
+        reader_sub=user.sub,
+        reader_name=display_name(user) or "",
+        reason=body.reason,
+    )
+    return AgentSessionInspectionOut.of(grant)
+
+
+@router.post(f"{SESSION_PATH}/regenerate", responses=SSE_RESPONSES, dependencies=[CHAT])
+async def regenerate_agent_turn(
+    user: User,
+    doc: Usable,
+    service: Service,
     turns: Turns,
     choices: Choices,
-    agent_id: str,
     session_id: str,
     body: AgentRegenerateBody,
 ) -> StreamingResponse:
     """마지막 턴의 답변을 다시 생성한다. 응답은 `/chat` 과 같은 SSE 다. `message` 가 있으면
     마지막 질문을 그 글로 바꿔 보낸다. 마지막 턴이 없으면 409 nothing_to_regenerate, 승인 대기
     중이면 409 session_pending 이다. 채팅처럼 부른 사람의 턴 위임을 열고 그가 기억한 승인 선택을
-    싣는다(P53, P43 5절). 잠든 Agent 는 위임 전에 깨우고 503 agent_waking 이다(P44 8절)."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    싣는다(P53, P43 5절). 잠든 Agent 는 위임 전에 깨우고 503 agent_waking 이다(P44 8절). 그
+    Agent 와 대화할 수 없는 사람은 403 `forbidden` 이다(P91 5.5절)."""
     return await regenerate_with(doc, user, service, turns, choices, session_id, body)
 
 
@@ -228,61 +335,80 @@ async def regenerate_with(
     dependencies=[READ, KNOWLEDGE_READ],
 )
 async def download_citation_source(
+    request: Request,
     tenant: Tenant,
     user: User,
     store: Agents,
     service: Service,
+    readers: Readers,
     sources: Sources,
     agent_id: str,
     session_id: str,
     n: Annotated[int, Path(ge=1)],
 ) -> Response:
-    """그 세션의 답이 인용한 번호 `n` 의 Knowledge 문서 원문을 내려받는다. 인용되지 않은 번호와
-    배포된 리비전에 없는 Knowledge Base 는 404 citation_not_found, Tool 이나 출력 위치에 가림
-    가드레일이 있는 에이전트는 403 source_masked 다."""
+    """그 세션의 답이 인용한 번호 `n` 의 Knowledge 문서 원문을 내려받는다. 소유자와 공유·열람으로
+    읽는 사람만 받고 그 밖의 사람은 403 not_session_owner 다. 인용되지 않은 번호와 배포된 리비전에
+    없는 Knowledge Base 는 404 citation_not_found, Tool 이나 출력 위치에 가림 가드레일이 있는
+    에이전트는 403 source_masked 다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return await citation_source_of(doc, tenant, user, service, sources, session_id, n)
+    return await citation_source_of(request, doc, user, service, readers, sources, session_id, n)
 
 
 async def citation_source_of(
+    request: Request,
     doc: Agent,
-    tenant: str,
     user: Principal,
     service: AgentService,
+    readers: SessionReaders,
     sources: CitationSources,
     session_id: str,
     n: int,
 ) -> Response:
     """찾은 문서의 세션이 인용한 원문. Agent 라우트와 미리 보기 라우트가 함께 쓴다."""
     require_runtime_feature(doc, CITATIONS)
-    session = await owned_session(
-        service, doc, session_id, user, approver=is_approver(user, tenant)
-    )
+    session, standing = await readable_session(service, readers, doc, session_id, user)
+    if not standing.reads:
+        raise not_session_owner()
     source = await sources.source(doc, session, n)
+    await read_by_grant(request, readers, doc, session_id, standing, user)
     return download_response(source.body, source.name)
 
 
 @router.get(f"{SESSION_PATH}/files", response_model=AgentSessionFilesOut, dependencies=[READ])
 async def list_session_files(
-    tenant: Tenant, user: User, store: Agents, service: Service, agent_id: str, session_id: str
+    request: Request,
+    tenant: Tenant,
+    user: User,
+    store: Agents,
+    service: Service,
+    readers: Readers,
+    agent_id: str,
+    session_id: str,
 ) -> dict[str, Any]:
     """세션 파일 목록이다. 업로드한 파일(`origin: upload`), 코드 실행 Agent 의 작업 공간 파일
-    (`origin: workspace`)과 에이전트가 파일 Tool 로 쓴 텍스트 파일(`origin: agent`)이다. 소유자 또는
-    agent:approve 이고, 닫힌 세션은 파일이 지워져 410 session_closed 다."""
+    (`origin: workspace`)과 에이전트가 파일 Tool 로 쓴 텍스트 파일(`origin: agent`)이다. 소유자나
+    공유·열람으로 읽는 사람이고 그 밖의 사람은 런타임의 403 not_session_owner 다. 허락으로 읽은
+    목록은 감사에 남는다. 닫힌 세션은 파일이 지워져 410 session_closed 다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return await session_files_of(doc, tenant, user, service, session_id)
+    return await session_files_of(request, doc, user, service, readers, session_id)
 
 
 async def session_files_of(
-    doc: Agent, tenant: str, user: Principal, service: AgentService, session_id: str
+    request: Request,
+    doc: Agent,
+    user: Principal,
+    service: AgentService,
+    readers: SessionReaders,
+    session_id: str,
 ) -> dict[str, Any]:
     """찾은 문서의 세션 파일 목록. Agent 라우트와 미리 보기 라우트가 함께 쓴다."""
     require_runtime_feature(doc, SESSION_FILES)
-    approver = is_approver(user, tenant)
+    standing = await readers.granted_standing(doc, session_id, user)
     st, out = await service.proxy.session_files(
-        doc, session_id, user_sub=user.sub, approver=approver
+        doc, session_id, user_sub=user.sub, approver=standing.by_grant
     )
     expect_status(st, out, feature=SESSION_FILES)
+    await read_by_grant(request, readers, doc, session_id, standing, user)
     return out
 
 
@@ -298,6 +424,7 @@ async def download_session_file(
     user: User,
     store: Agents,
     service: Service,
+    readers: Readers,
     agent_id: str,
     session_id: str,
     path: str,
@@ -305,29 +432,30 @@ async def download_session_file(
     """세션 파일 하나를 내려받는다. path 는 목록의 경로에서 앞 `/` 를 뗀 것이다. 없으면 404
     file_not_found, 10MiB 를 넘으면 413 file_too_large, `.`·`..` 조각이 든 경로는 422 invalid_path
     다. 작업 공간 파일 가운데 열면 코드가 돌 수 있는 형식은 403 file_refused_executable 이다(P40
-    6절). 어떤 형식도 문서로 열리지 않는 첨부로 온다. 승인자로 부른 다운로드는 감사에 남는다."""
+    6절). 어떤 형식도 문서로 열리지 않는 첨부로 온다. 주체는 목록과 같고, 허락으로 부른 다운로드는
+    감사에 남는다."""
     doc = await get_agent_or_404(store, tenant, agent_id)
-    return await session_file_of(request, doc, tenant, user, service, session_id, path)
+    return await session_file_of(request, doc, user, service, readers, session_id, path)
 
 
 async def session_file_of(
     request: Request,
     doc: Agent,
-    tenant: str,
     user: Principal,
     service: AgentService,
+    readers: SessionReaders,
     session_id: str,
     path: str,
 ) -> Response:
     """찾은 문서의 세션 파일 하나. Agent 라우트와 미리 보기 라우트가 함께 쓴다."""
     require_runtime_feature(doc, SESSION_FILES)
-    approver = is_approver(user, tenant)
-    if approver:
-        audit_read(request)
+    standing = await readers.granted_standing(doc, session_id, user)
     proxied = await service.proxy.session_file(
-        doc, session_id, path, user_sub=user.sub, approver=approver
+        doc, session_id, path, user_sub=user.sub, approver=standing.by_grant
     )
-    return await proxied_download(proxied, path, feature=SESSION_FILES)
+    response = await proxied_download(proxied, path, feature=SESSION_FILES)
+    await read_by_grant(request, readers, doc, session_id, standing, user)
+    return response
 
 
 @router.get(MY_MEMORIES_PATH, response_model=AgentMemoriesOut, dependencies=[CHAT])
@@ -379,16 +507,15 @@ async def upload_chat_attachment(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     service: Service,
     uploads: Uploads,
-    agent_id: str,
     file: Annotated[UploadFile, File()],
 ) -> AgentUploadOut:
     """채팅에 붙일 파일 하나를 업로드한다(문서 10MiB, 이미지 2MiB). 문서는 지금 글을 뽑아 쪽 수와
     글자 수를 돌려주고, 보낼 때는 `id` 만 `/chat` 의 `attachments` 에 싣는다. 1시간 안에 보내지
-    않으면 사라진다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    않으면 사라진다. 파일은 턴에만 쓰이므로 그 Agent 와 대화할 수 있는 사람(use)만 올린다 (P91
+    5.5절)."""
     return await upload_to(request, doc, tenant, user, service, uploads, file)
 
 
@@ -426,13 +553,12 @@ async def delete_chat_attachment(
     request: Request,
     tenant: Tenant,
     user: User,
-    store: Agents,
+    doc: Usable,
     uploads: Uploads,
-    agent_id: str,
     upload_id: str,
 ) -> Response:
-    """보내지 않은 업로드를 지운다. 입력칸에서 칩을 지운 자리다. 이미 보냈거나 만료됐어도 204 다."""
-    doc = await get_agent_or_404(store, tenant, agent_id)
+    """보내지 않은 업로드를 지운다. 입력칸에서 칩을 지운 자리다. 이미 보냈거나 만료됐어도 204 다.
+    올리기와 같이 그 Agent 와 대화할 수 있는 사람(use)만 부른다 (P91 5.5절)."""
     return await remove_upload(request, doc, tenant, user, uploads, upload_id)
 
 

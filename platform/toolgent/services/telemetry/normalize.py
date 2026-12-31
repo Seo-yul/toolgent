@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from toolgent.store.agent_events import BODY
@@ -80,6 +81,8 @@ MODEL_RETRY = "model_retry"
 REJECTED = "rejected"
 # 소유자가 세션을 지웠다(D61). 그 세션의 본문을 지우고 표를 남긴다
 SESSION_DELETED = "session_deleted"
+# 웹 Tool 이 주소를 거절했다(P39b 16절). 그 `host` 는 사람이 물은 것에서 나온다
+WEB_GUARD = "web_guard"
 # 다시 생성한 턴이 대신한 턴의 id 다(turn_end 의 칸)
 REPLACED_TURN_ID = "replaced_turn_id"
 # 런타임 큐가 넘쳐도 마지막까지 지키는 비용 이벤트다(shipper.COST_EVENTS). 원장과 턴의 토큰이 읽는다
@@ -103,6 +106,7 @@ RUNTIME_EVENT_NAMES = (
     "MODEL_RETRY",
     "REJECTED",
     "SESSION_DELETED",
+    "WEB_GUARD",
     "REPLACED_TURN_ID",
 )
 # 코드 실행 샌드박스가 열리고 닫혔다 (P40 5절). 세션과 사람을 싣는다
@@ -122,6 +126,23 @@ INT64_MIN, INT64_MAX = -(2**63), 2**63 - 1
 SOURCE_PUSH = "push"
 SOURCE_LOG = "log"
 SOURCE_PLATFORM = "platform"
+
+
+def event_session(doc: dict[str, Any]) -> tuple[str, str, str] | None:
+    """저장한 이벤트의 (테넌트, 인스턴스, 세션)이다. 셋 다 비지 않은 글자일 때만 준다. 줄은 파드
+    로그라 밖의 글이 섞일 수 있어, 질의에 넣는 훅이 이 값만 쓴다."""
+    place = tuple(doc.get(key) for key in ("tenant", "instance_id", "session_id"))
+    if all(isinstance(v, str) and v for v in place):
+        return place  # type: ignore[return-value]
+    return None
+
+
+def deleted_sessions(docs: Iterable[dict[str, Any]]) -> Iterator[tuple[str, str, str]]:
+    """저장한 이벤트 가운데 런타임이 세션을 지운 것(`session_deleted`)의 (테넌트, 인스턴스,
+    세션)이다. 수집기 훅이 그 세션에 묶인 것을 지운다."""
+    for doc in docs:
+        if doc.get("event") == SESSION_DELETED and (place := event_session(doc)) is not None:
+            yield place
 
 
 def run_failed(status: Any) -> bool:

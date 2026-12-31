@@ -10,6 +10,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from toolgent.api.schemas import REQUIRED_DEFAULTS, DeleteResponse, RulesNotice
 from toolgent.api.schemas.mcp_servers import ExposureOut, ExposureStatus
+from toolgent.api.schemas.owners import OwnedFields
 from toolgent.services.exposure import ExposureInput
 from toolgent.services.gateway_status import BadgeCode
 from toolgent.store.gateways import (
@@ -100,7 +101,7 @@ class GatewayStatus(BaseModel):
     observed_generation: int | None = None
 
 
-class GatewayOut(BaseModel):
+class GatewayOut(OwnedFields):
     """정의 쪽은 현재 리비전을 펼친 것이고 revisions 는 번호 목록이다. auth 는 플랫폼 auth_mode 가
     정하는 읽기 전용 인증 경계(oidc | local | anonymous)다. 배포 쪽은 `draft` 에서 비어 있고
     status 도 None 이다. `revision` 과 `deployed_revision` 의 차이가 "r5 저장됨, r2 배포됨" 이다.

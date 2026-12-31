@@ -1,6 +1,8 @@
 /**
  * image 항목 상세의 두 카드 (P55 8절). 컨테이너 카드는 stdio, args, env, Secret env 이름과 값이 있는지를 보이고, 만든 사람과
  * tenant-admin 에게(`permissions.replace_secret_env`) "Secret 값 바꾸기" 를 연다. 카탈로그 출처는 종류와 상관없이 요약 카드에 있다.
+ * image 항목은 네임스페이스마다 파드 하나라 서버가 저장하는 내용과 Secret env 의 계정을 호출하는 모두가 함께 쓴다. 카드가 그렇게
+ * 적는다(D121). 서버가 상태를 두는지는 화면이 알 수 없어 모든 image 항목에 적는다.
  * 허용 카드는 허브 키가 이 항목을 허용한 기록(`source.admission`)이고, 허브 이미지 설정이 켜진 뒤 만든 항목에만 있다.
  */
 import { useState } from "react";
@@ -85,6 +87,14 @@ export function ImageContainerCard({ item }: { item: HubItem }) {
             </>
           ) : null}
         </dl>
+        <p className="text-xs text-muted" data-testid="hub-image-state">
+          {t.hub.new.imageState}
+        </p>
+        {secrets.length ? (
+          <p className="text-xs text-muted" data-testid="hub-secrets-shared">
+            {t.hub.new.secretEnvShared}
+          </p>
+        ) : null}
         {item.secret_env_updated_by && item.secret_env_updated_at ? (
           <p className="text-xs text-muted" data-testid="hub-secrets-replaced">
             {text.replacedBy(userLabel(item.secret_env_updated_by), formatDate(t, item.secret_env_updated_at))}

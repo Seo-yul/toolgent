@@ -3,9 +3,10 @@ import { HttpResponse, type HttpHandler } from "msw";
 
 import type { DataService } from "@/api/types";
 
-import { NOW, apiError, http, record } from "./core";
+import { NOW, apiError, http, ownedFixture, record } from "./core";
 
 export const dsPostgres: DataService = {
+  ...ownedFixture(),
   id: "ds-pg",
   tenant: "default",
   name: "orders-db",
@@ -30,6 +31,7 @@ export const dsPostgres: DataService = {
 };
 
 export const dsRedis: DataService = {
+  ...ownedFixture(),
   id: "ds-redis",
   tenant: "default",
   name: "cache",

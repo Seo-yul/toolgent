@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/Seo-yul/toolgent/security/vex/base-images.openvex.json",
   "author": "https://github.com/Seo-yul/toolgent",
-  "timestamp": "2026-12-01T00:00:00+09:00",
-  "version": 7,
+  "timestamp": "2026-12-31T00:00:00+09:00",
+  "version": 8,
   "statements": [
     {
       "vulnerability": {"name": "CVE-2025-69720"},
@@ -186,11 +186,12 @@
     {
       "vulnerability": {"name": "CVE-2026-119586"},
       "products": [
-        {"@id": "pkg:generic/sqlite@3.53.1"}
+        {"@id": "pkg:generic/sqlite@3.53.1"},
+        {"@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"}
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
-      "impact_statement": "취약한 코드는 C 로 된 sqlite3 명령줄 셸의 .recover 명령이다. python-build-standalone 빌드에는 그 셸이 없고(압축 파일에 bin/sqlite3 가 없다), 있는 것은 Python 의 sqlite3 모듈과 그 python -m sqlite3 이며 거기에는 .recover 가 없다. python-build-standalone 이 SQLite 3.54.1 이상으로 구운 빌드를 uv 가 받게 되면 핀을 올리고 이 항목을 뺀다."
+      "impact_statement": "취약한 코드는 C 로 된 sqlite3 명령줄 셸의 .recover 명령이다. python-build-standalone 빌드에는 그 셸이 없고(압축 파일에 bin/sqlite3 가 없다), 있는 것은 Python 의 sqlite3 모듈과 그 python -m sqlite3 이며 거기에는 .recover 가 없다. python-build-standalone 이 SQLite 3.54.1 이상으로 구운 빌드를 uv 가 받게 되면 핀을 올리고 이 항목을 뺀다. Debian 은 그 셸을 sqlite3 패키지에 싣고 mock-oidc 이미지에는 라이브러리(libsqlite3-0)만 있다. Debian 이 libsqlite3-0 을 고치면 apt-get upgrade 가 받으므로 Debian purl 을 뺀다."
     },
     {
       "vulnerability": {"name": "CVE-2026-113351"},
@@ -303,6 +304,52 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "취약한 코드는 OpenSSL 의 QUIC 구현이고, QUIC 서버가 상대가 연 스트림을 거절한 뒤 그 스트림의 상태를 연결이 끝날 때까지 쥐는 자리다. TLS 와 DTLS 에는 없다. Debian 의 libssl3t64 는 플랫폼·MCP 런타임·Agent 런타임·web-tools 이미지의 distroless 바탕과 mock-oidc 이미지의 python 바탕에 든 것이다. 앞의 네 이미지에서는 어느 프로세스도 그 OpenSSL 을 싣지 않는다(CPython 은 자기에게 묶인 OpenSSL 을 쓴다). mock-oidc 에서는 바탕 이미지의 CPython 이 ssl·hashlib 모듈로 싣지만, 그 모듈은 OpenSSL 의 QUIC API 를 부르지 않고 mock-oidc 는 TCP 위의 HTTP 만 받는다. openssl 명령과 openssl-provider-legacy 도 그 바탕에 든 것이고 파드의 명령은 openssl 명령을 부르지 않는다. 이 이미지들의 코드와 lock 의 패키지 가운데 OpenSSL 의 QUIC 을 쓰는 것은 없다. mock-oidc 는 개발용 시험 IdP 라 설치본에 올리지 않는다(Toolgent 차트에 없다). Debian 은 trixie 에서 이 CVE 를 다음 판과 함께 고치기로 미뤘다(postponed). 고친 판이 나오면 mock-oidc 의 apt-get upgrade 가 받고 distroless 바탕은 고정을 옮길 때 받으므로 이 항목을 뺀다. QUIC 을 쓰는 코드나 패키지가 이 이미지들에 들어오면 다시 검토한다."
+    },
+    {
+      "vulnerability": {"name": "CVE-2026-154739"},
+      "products": [
+        {"@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"}
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "취약한 코드는 쪽 크기가 65536 인 FTS5 표에 NEAR 질의를 할 때만 돈다. mock-oidc 이미지의 Debian libsqlite3-0 은 python 바탕 이미지에 든 것이고, 그 CPython 의 sqlite3 모듈을 import 할 때만 실린다. mock-oidc 의 코드와 lock 의 패키지는 sqlite3 를 import 하지 않는다(platform/tests/test_image_report.py 가 코드를 보고, SQLite 를 여는 패키지가 lock 에 들어오면 실패한다). mock-oidc 는 개발용 시험 IdP 라 설치본에 올리지 않는다(Toolgent 차트에 없다). Debian 이 trixie 의 libsqlite3-0 을 고치면 mock-oidc 의 apt-get upgrade 가 받으므로 Debian purl 을 뺀다."
+    },
+    {
+      "vulnerability": {"name": "CVE-2026-154740"},
+      "products": [
+        {"@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"}
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "취약한 코드는 망가진 FTS5 색인에 접두 MATCH 질의를 할 때만 돈다. mock-oidc 이미지의 Debian libsqlite3-0 은 python 바탕 이미지에 든 것이고, 그 CPython 의 sqlite3 모듈을 import 할 때만 실린다. mock-oidc 의 코드와 lock 의 패키지는 sqlite3 를 import 하지 않는다(platform/tests/test_image_report.py 가 코드를 보고, SQLite 를 여는 패키지가 lock 에 들어오면 실패한다). mock-oidc 는 개발용 시험 IdP 라 설치본에 올리지 않는다(Toolgent 차트에 없다). Debian 이 trixie 의 libsqlite3-0 을 고치면 mock-oidc 의 apt-get upgrade 가 받으므로 Debian purl 을 뺀다."
+    },
+    {
+      "vulnerability": {"name": "CVE-2026-159452"},
+      "products": [
+        {"@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"}
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "취약한 코드는 망가진 FTS5 색인에 열을 거르는 MATCH 질의를 할 때만 돈다. mock-oidc 이미지의 Debian libsqlite3-0 은 python 바탕 이미지에 든 것이고, 그 CPython 의 sqlite3 모듈을 import 할 때만 실린다. mock-oidc 의 코드와 lock 의 패키지는 sqlite3 를 import 하지 않는다(platform/tests/test_image_report.py 가 코드를 보고, SQLite 를 여는 패키지가 lock 에 들어오면 실패한다). mock-oidc 는 개발용 시험 IdP 라 설치본에 올리지 않는다(Toolgent 차트에 없다). Debian 이 trixie 의 libsqlite3-0 을 고치면 mock-oidc 의 apt-get upgrade 가 받으므로 Debian purl 을 뺀다."
+    },
+    {
+      "vulnerability": {"name": "CVE-2026-91094"},
+      "products": [
+        {"@id": "pkg:deb/debian/dpkg@1.22.22"}
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "취약한 코드는 3.0 (quilt) 소스 패키지를 푸는 dpkg-source 이고 Debian 은 이것을 dpkg-dev 와 libdpkg-perl 에 싣는다. mock-oidc 이미지에는 dpkg 만 있어 그 코드가 없다. Debian 이 trixie 의 dpkg 를 고치면 굽기의 apt-get upgrade 가 받으므로 이 항목을 뺀다."
+    },
+    {
+      "vulnerability": {"name": "CVE-2026-146838"},
+      "products": [
+        {"@id": "pkg:deb/debian/libc-bin@2.41-12%2Bdeb13u6"},
+        {"@id": "pkg:deb/debian/libc6@2.41-12%2Bdeb13u6"}
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "취약한 것은 문자 집합이 CP1255 나 CP1258 인 로캘에서 wcrtomb·wcsrtombs 를 부를 때다. CP1255 를 쓰는 로캘은 yi_US 뿐이고 CP1258 을 쓰는 로캘은 없다. 이미지의 로캘은 C.utf8 하나이고(distroless 이미지 넷은 /usr/lib/locale/C.utf8 만 옮겨 담고, mock-oidc 의 python 바탕에는 locales 패키지가 없다) 어느 코드도 로캘을 바꾸지 않는다. Debian 이 trixie 의 glibc 를 고치면 바탕 고정을 옮기고 이 항목을 뺀다."
     }
   ]
 }

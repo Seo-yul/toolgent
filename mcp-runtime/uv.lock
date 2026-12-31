@@ -436,47 +436,6 @@ wheels = [
 ]
 
 [[package]]
-name = "toolgent-mcp-runtime"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "fastmcp" },
-    { name = "httpx2" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-    { name = "spec2openapi", extra = ["mcp"] },
-    { name = "starlette" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "certifi" },
-    { name = "cryptography" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastmcp", specifier = "==4.1.2" },
-    { name = "httpx2", specifier = ">=2,<3" },
-    { name = "pydantic", specifier = ">=2" },
-    { name = "pyyaml", specifier = ">=6.0" },
-    { name = "spec2openapi", extras = ["mcp"], specifier = "==0.7.0" },
-    { name = "starlette", specifier = ">=1,<2" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "certifi" },
-    { name = "cryptography", specifier = ">=46,<51" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pytest-asyncio", specifier = ">=0.24" },
-    { name = "ruff", specifier = ">=0.6" },
-]
-
-[[package]]
 name = "dnspython"
 version = "2.9.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1541,16 +1500,16 @@ wheels = [
 
 [[package]]
 name = "spec2openapi"
-version = "0.7.0"
+version = "0.8.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lxml" },
     { name = "pyyaml" },
     { name = "zeep" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e2/e6/b9e21f44b8edc819e5c851090380bbb5b2d150022bf30298e206ccb2ed2f/spec2openapi-0.7.0.tar.gz", hash = "sha256:b6acf46832eeaf4f9774833806d3bc0a25e42553645877db43aad263c6cfcb69", size = 195251, upload-time = "2026-09-18T00:29:28.901Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/ad/9b77556ebb0f63cd7482742b0c8fb2032b93e09542cded97ed80c59ae6e3/spec2openapi-0.8.1.tar.gz", hash = "sha256:bc70ef0217714074a4cb21eb22ec1440c776033f096223def7e3c660b4d7d811", size = 225818, upload-time = "2026-12-28T03:54:35.465Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2d/82/725378ea5969a26805503973e4d95475602c4b66047cf20583d7dc240dad/spec2openapi-0.7.0-py3-none-any.whl", hash = "sha256:399a358c7daa2f66596292c56f8414b921a568b03932bff2703361cdc7fe52a4", size = 123208, upload-time = "2026-09-18T00:29:27.464Z" },
+    { url = "https://files.pythonhosted.org/packages/64/7a/0c86f66c05558a26e90a0d85fe97ce7a007870fb7f0779d4b04dcd16abb5/spec2openapi-0.8.1-py3-none-any.whl", hash = "sha256:a928df0e0ab74df6df1113172aa80fbfb989f547df6195f290d57e67adafb3a8", size = 134072, upload-time = "2026-12-28T03:54:34.14Z" },
 ]
 
 [package.optional-dependencies]
@@ -1583,6 +1542,47 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b5/b4/205b0d5241d934e8add0c38aa924c4f9fb7330834ff11e5444db964ec3f9/starlette-1.6.0.tar.gz", hash = "sha256:d4e3ac5e546444960c710297a3c9fc3f7ebae1b7e963f3d36173b49da535be9b", size = 2716969, upload-time = "2026-08-08T18:27:57.512Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c8/cb/6a6a47d5b464bd08695d254f3da6e7986cc70c9fa5d778eda57538edfe56/starlette-1.6.0-py3-none-any.whl", hash = "sha256:a86dd39d14bb45f85a3d18525215a9ef0cfd1f192ac793220e72598c90335f0c", size = 75969, upload-time = "2026-08-08T18:27:56.196Z" },
+]
+
+[[package]]
+name = "toolgent-mcp-runtime"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "fastmcp" },
+    { name = "httpx2" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "spec2openapi", extra = ["mcp"] },
+    { name = "starlette" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "certifi" },
+    { name = "cryptography" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastmcp", specifier = "==4.1.2" },
+    { name = "httpx2", specifier = ">=2,<3" },
+    { name = "pydantic", specifier = ">=2" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "spec2openapi", extras = ["mcp"], specifier = "==0.8.1" },
+    { name = "starlette", specifier = ">=1,<2" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "certifi" },
+    { name = "cryptography", specifier = ">=46,<51" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+    { name = "ruff", specifier = ">=0.6" },
 ]
 
 [[package]]
@@ -1863,7 +1863,7 @@ wheels = [
 
 [[package]]
 name = "zeep"
-version = "4.3.3"
+version = "5.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
@@ -1874,7 +1874,7 @@ dependencies = [
     { name = "requests-file" },
     { name = "requests-toolbelt" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7e/c2/e06e5f177d818d0fc34fcbe2f98c175af2cba63b7d90f4bfcb6fe360d343/zeep-4.3.3.tar.gz", hash = "sha256:99d5059f92f721020998695fd9c85289ccb03ec5a2398ad49c6dbe43f19cfb94", size = 167372, upload-time = "2026-06-18T17:17:58.994Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9e/6a/3961b2b51a95c56cb193be1bfd71084eaab6b6cf2883da20045b9bee94a4/zeep-5.0.1.tar.gz", hash = "sha256:34563309c7e7c4cc320bf1d6ce16d28a34abd32936780599fc994905f70c52e2", size = 189085, upload-time = "2026-12-28T10:43:09.475Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b5/87/5c1d29f52fc32da98b75dc8a681cd0de78c9cfd5c10493cd7fb730e1d4b0/zeep-4.3.3-py3-none-any.whl", hash = "sha256:5adfae35582848819f8bb97b6ea9f1a34a2d4851a539f830e14dbab09961dd18", size = 102054, upload-time = "2026-06-18T17:17:57.223Z" },
+    { url = "https://files.pythonhosted.org/packages/15/52/71a289117f30ef1aa1210c2ce492213b10ac028e4a017421931e1d4e7b59/zeep-5.0.1-py3-none-any.whl", hash = "sha256:f236657a31f126aacfc06b37781a5632c01a96ca759bbc6efb0648d8575fcbd8", size = 109505, upload-time = "2026-12-28T10:43:07.707Z" },
 ]

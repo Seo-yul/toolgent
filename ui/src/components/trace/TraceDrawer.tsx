@@ -4,7 +4,8 @@
  * 이벤트가 없는 턴(옛 런타임)은 "이 턴은 트레이스가 없습니다" 다. 턴이 다른 Agent 를 Tool 로 불렀으면 실행들 아래에 그 호출을
  * 상태, 토큰, 비용과 함께 적고 호출받은 Agent 의 자동 실행 탭에서 그 실행을 여는 링크를 단다(P46 6.5절).
  *
- * 채팅의 턴 마감 줄과 세션 탭의 턴 표가 연다. 소유자가 아니면 서버가 403 이다. 턴이 막 끝나면 이벤트가 아직 저장소에 없어
+ * 채팅의 턴 마감 줄과 세션 탭의 턴 표가 연다. 소유자도 승인자도 아니면 서버가 403 이다. 대화를 읽지 못하는 승인자에게는 서버가
+ * 본문을 빼고 `bodies_hidden` 을 싣고, 창은 본문 자리에 그 까닭 한 줄을 적는다(P90). 턴이 막 끝나면 이벤트가 아직 저장소에 없어
  * 404 일 수 있다. 그때는 "모으는 중" 을 보이며 몇 번 다시 읽고, 그래도 없으면 트레이스가 없다고 한다.
  */
 import { useQuery } from "@tanstack/react-query";
@@ -21,7 +22,7 @@ import { Modal } from "@/components/ui/modal";
 import { useT, type Messages } from "@/i18n";
 import { runStatusName } from "@/lib/agentEvents";
 import { idpConfirmDays, useAuthState } from "@/lib/auth";
-import { agentTurnsKey } from "@/lib/queryKeys";
+import { agentTracesKey, agentTurnsKey } from "@/lib/queryKeys";
 import { runReasonText, runStatusText, runStatusVariant } from "@/lib/runs";
 import { useTenant } from "@/lib/tenant";
 import { formatUsd, tokensOf } from "@/lib/usage";
@@ -138,7 +139,7 @@ function RunSection({ agentId, traceId, run, index }: { agentId: string; traceId
   const text = t.agents.trace;
   const tenant = useTenant();
   const q = useQuery({
-    queryKey: ["agents", tenant, agentId, "trace", traceId],
+    queryKey: [...agentTracesKey(tenant, agentId), traceId],
     queryFn: () => getAgentTrace(agentId, traceId),
     // 막 끝난 턴은 이벤트가 아직 없어 404 다. 그것만 몇 번 다시 읽는다
     retry: (count, error) => notFound(error) && count < COLLECT_RETRIES,
@@ -168,6 +169,11 @@ function RunSection({ agentId, traceId, run, index }: { agentId: string; traceId
       ) : (
         <ErrorMessage error={q.error} testId={`trace-run-${index}-error`} />
       )}
+      {q.data?.bodies_hidden ? (
+        <p className="text-xs text-muted" data-testid={`trace-run-${index}-bodies-hidden`}>
+          {text.bodiesHidden}
+        </p>
+      ) : null}
       {q.data ? <TraceTimeline trace={q.data} testId={`trace-run-${index}-timeline`} /> : null}
     </section>
   );

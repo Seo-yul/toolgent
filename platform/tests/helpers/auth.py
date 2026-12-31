@@ -92,15 +92,22 @@ def slot_keys(jwks: dict, platform_kid: str) -> list[dict]:
     return slots
 
 
+def principal_of(
+    sub: str, role: str, *, tenant: str = "default", name: str | None = None
+) -> Principal:
+    """tenant(기본 테넌트)에서 그 role 을 가진 sub 다. name 을 주면 토큰의 `name` 클레임이다."""
+    raw = {"name": name} if name is not None else {}
+    return Principal(sub=sub, memberships=[Membership(tenant=tenant, role=role)], raw=raw)
+
+
 @contextmanager
 def as_principal(
-    client: TestClient, sub: str, role: str, *, tenant: str = "default"
+    client: TestClient, sub: str, role: str, *, tenant: str = "default", name: str | None = None
 ) -> Iterator[None]:
-    """이 블록 안의 요청은 tenant(기본 테넌트)에서 그 role 을 가진 sub 가 보낸 것이다. header 모드
-    클라이언트에서 주체 하나만 바꿔 볼 때 쓴다. 헤더는 달지 않으므로 다른 테넌트로 보낼 때는 요청에
+    """이 블록 안의 요청은 `principal_of(sub, role, ...)` 가 보낸 것이다. header 모드 클라이언트에서
+    주체 하나만 바꿔 볼 때 쓴다. 헤더는 달지 않으므로 다른 테넌트로 보낼 때는 요청에
     X-Toolgent-Tenant 를 따로 넘긴다."""
-    membership = Membership(tenant=tenant, role=role)
-    principal = Principal(sub=sub, memberships=[membership])
+    principal = principal_of(sub, role, tenant=tenant, name=name)
     client.app.dependency_overrides[require_user] = lambda: principal
     try:
         yield

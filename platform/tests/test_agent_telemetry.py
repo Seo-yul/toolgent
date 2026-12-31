@@ -157,10 +157,21 @@ def test_sessions_carry_their_cost_and_events_filter_by_trace(client, fake_clust
     assert client.get(f"{agent.url}/events", params={"event": "turn_end"}).json()[0]["span_id"]
 
 
-def test_bodies_are_only_for_approvers() -> None:
+def test_a_row_for_someone_who_cannot_read_the_conversation_loses_its_body() -> None:
+    """본문을 뺀 줄에는 `body_hidden` 이 붙고, 본문이 없던 줄에는 붙지 않는다. 웹 Tool 의 거절이
+    실은 `host` 는 사람이 물은 것에서 나오므로 함께 빠진다."""
     row = {"event": "turn_end", "body": {"text": "비밀"}, "data": {"status": "done"}}
     assert visible_event(row, bodies=True) == row
-    assert visible_event(row, bodies=False) == {"event": "turn_end", "data": {"status": "done"}}
+    assert visible_event(row, bodies=False) == {
+        "event": "turn_end",
+        "data": {"status": "done"},
+        "body_hidden": True,
+    }
+    plain = {"event": "turn_start", "data": {"turn": 1}}
+    assert visible_event(plain, bodies=False) == plain
+    guard = {"event": "web_guard", "data": {"code": "url_blocked", "host": "mail.example.com"}}
+    assert visible_event(guard, bodies=True) == guard
+    assert visible_event(guard, bodies=False)["data"] == {"code": "url_blocked"}
 
 
 def test_a_repaired_run_without_its_turn_start_is_still_a_run() -> None:

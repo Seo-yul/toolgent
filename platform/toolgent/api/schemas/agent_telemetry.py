@@ -219,7 +219,8 @@ class AgentMetricsOut(BaseModel):
 
 class AgentEventOut(BaseModel):
     """`agent_events` 한 건. 런타임이 밀어 보냈거나(`source: push`) 수집기가 파드 로그에서 읽은
-    것(`log`)이다. 본문(`body`)은 record_bodies 가 켜졌을 때만 있고 `agent:approve` 만 본다."""
+    것(`log`)이다. 본문(`body`)은 record_bodies 가 켜졌을 때만 있고 그 줄의 대화를 읽는 사람만
+    본다 (P90 5.2절)."""
 
     model_config = ConfigDict(**REQUIRED_DEFAULTS, extra="allow")
 
@@ -251,6 +252,9 @@ class AgentEventOut(BaseModel):
     instance: dict[str, Any] | None = None
     data: dict[str, Any] = {}
     body: dict[str, Any] | None = None
+    # 부른 사람이 그 대화를 읽지 못해 이 줄의 본문을 뺐다 (P90 5.6절). 본문이 처음부터 없던 줄에는
+    # 없다
+    body_hidden: bool | None = None
     collected_at: UtcDatetime | None = None
 
 
@@ -373,3 +377,5 @@ class AgentTraceOut(BaseModel):
     truncated: bool
     truncated_by: Literal["spans", "events"] | None
     limit: int
+    # 부른 사람이 그 대화를 읽지 못해 span 과 점의 본문(`body`)을 뺐다 (P90 5.6절)
+    bodies_hidden: bool = False

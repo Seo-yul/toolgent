@@ -33,6 +33,7 @@ import anyio
 from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
+from toolgent.auth.object_access import person_owner
 from toolgent.auth.principal import Principal
 from toolgent.config import Settings
 from toolgent.config.resolve import EffectiveConfig, ProfileRuntime, resolve_effective
@@ -160,6 +161,7 @@ from toolgent.services.redis_tls_consumers import (
     tls_redis_bindings,
 )
 from toolgent.services.sandboxes import SandboxService
+from toolgent.services.session_readers import SessionReaders
 from toolgent.services.svc_tokens import SvcTokens
 from toolgent.services.tenancy import TenancyService
 from toolgent.services.tool_effects import (
@@ -371,6 +373,7 @@ class AgentService(ExposureValidationMixin, AgentRollbackMixin, BaseInstanceServ
         hub: HubService,
         run_hooks: AgentRunHooks | None = None,
         choices: ApprovalChoiceService | None = None,
+        readers: SessionReaders | None = None,
         sandboxes: SandboxService | None = None,
         runs: MongoAgentRunStore | None = None,
         previews: AgentPreviewHooks | None = None,
@@ -413,6 +416,8 @@ class AgentService(ExposureValidationMixin, AgentRollbackMixin, BaseInstanceServ
         self.run_hooks = run_hooks
         # 사람이 기억한 승인 선택 (P43 5절). 배포가 바꾼 규칙의 선택을 걷고 삭제가 모두 지운다
         self.choices = choices
+        # 세션의 공유와 열람 기록 (P90 5.8절). 삭제가 그 Agent 의 것을 모두 지운다
+        self.readers = readers
         # 코드 실행 샌드박스 (P40 5절). 해제와 삭제가 그 Agent 의 샌드박스를 닫는다
         self.sandboxes = sandboxes
         # 원본을 지우면 그 미리 보기를 끝낸다 (P44b 10절)
@@ -732,6 +737,8 @@ class AgentService(ExposureValidationMixin, AgentRollbackMixin, BaseInstanceServ
             # 입력을 통째로 버리므로 빈 Exposure() 를 넘기면 켜서 보낸 노출도 같이 사라진다
             exposure=agent_exposure_from(exposure_from_input(exposure), exposure),
             updated_by=principal.sub,
+            # 만든 사람이 소유자다. 복제본도 이 길로 와서 복제한 사람이 소유자이고 기록은 빈다
+            owner=person_owner(principal.sub),
         )
         await self.agents.create(doc)
         return doc, issues
@@ -1601,8 +1608,8 @@ class AgentService(ExposureValidationMixin, AgentRollbackMixin, BaseInstanceServ
             await self.memories.forget(doc)
 
     async def _teardown(self, doc: Agent, *, deleting: bool) -> None:
-        """K8s 를 정리한다. 샌드박스를 먼저 닫는다. 삭제면 장기 기억, 답변 피드백, 실행 기록과
-        기억한 선택도 지운다.
+        """K8s 를 정리한다. 샌드박스를 먼저 닫는다. 삭제면 장기 기억, 답변 피드백, 실행 기록,
+        기억한 선택과 세션의 공유·열람 기록도 지운다.
         실패하면 문서가 deleting 으로 남아 리컨실이 다시 지운다. **해제는 장기 기억을 남긴다.** 같은
         id 로 다시 배포되기 때문이다."""
         if self.sandboxes is not None:
@@ -1619,6 +1626,8 @@ class AgentService(ExposureValidationMixin, AgentRollbackMixin, BaseInstanceServ
                 await self.run_hooks.forget_agent(doc.tenant, doc.id)
             if self.choices is not None:
                 await self.choices.forget_agent(doc.id)
+            if self.readers is not None:
+                await self.readers.forget_agent(doc)
             await self._forget_evaluations(doc)
 
     async def _stop_running(self, doc: Agent, *, wait: bool) -> None:
@@ -1753,6 +1762,7 @@ class AgentService(ExposureValidationMixin, AgentRollbackMixin, BaseInstanceServ
         await self._forget_feedback_of_draft(doc)
         await self._forget_runs_of_draft(doc)
         await self._forget_choices_of_draft(doc)
+        await self._forget_session_access_of_draft(doc)
         await self._forget_evaluations(doc)
 
     async def _prune_choices(self, doc: Agent) -> None:
@@ -1766,6 +1776,14 @@ class AgentService(ExposureValidationMixin, AgentRollbackMixin, BaseInstanceServ
         if self.choices is not None:
             await _best_effort(
                 doc, "approval choices not deleted", self.choices.forget_agent(doc.id)
+            )
+
+    async def _forget_session_access_of_draft(self, doc: Agent) -> None:
+        """draft 삭제의 마지막 단계다. 남은 공유는 끝나는 때에 TTL 이 걷고, 남은 열람 기록은 읽을
+        세션이 없어 아무에게도 보이지 않는다."""
+        if self.readers is not None:
+            await _best_effort(
+                doc, "session shares and inspections not deleted", self.readers.forget_agent(doc)
             )
 
     async def _forget_feedback_of_draft(self, doc: Agent) -> None:

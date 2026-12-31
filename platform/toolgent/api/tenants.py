@@ -8,8 +8,10 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from toolgent.api._common import check_tenant, error, forbidden, patched_fields
+from toolgent.api._owners import People
 from toolgent.api.deps import User, require_scope
 from toolgent.api.schemas import ERROR_RESPONSES
+from toolgent.api.schemas.owners import TenantPersonOut
 from toolgent.api.schemas.tenancy import TenantMembership, TenantSettingsOut
 from toolgent.auth import rbac
 from toolgent.errors import revision_conflict
@@ -66,6 +68,18 @@ async def list_my_tenants(store: TenantStore, principal: User) -> list[dict[str,
         {"tenant": t, "role": by_tenant[t]}
         for t in sorted(by_tenant, key=lambda t: (t != rbac.ALL_TENANTS, t))
     ]
+
+
+@router.get(
+    "/{tenant}/people",
+    response_model=list[TenantPersonOut],
+    dependencies=[Depends(require_scope("people:read", path_tenant=True))],
+)
+async def list_tenant_people(people: People, tenant: str) -> list[dict[str, str]]:
+    """테넌트 멤버 [{sub, name, role}] (이름순).
+
+    소유자와 편집·대화 대상을 고르는 사람 선택기가 쓴다."""
+    return await people.members(check_tenant(tenant))
 
 
 @router.get(

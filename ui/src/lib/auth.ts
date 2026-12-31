@@ -11,7 +11,7 @@
  *            아니면 max_age 로, 그래도 안 되면 prompt=login 과 max_age 로 다시 로그인하고, 그것도 안 되면 멈춘다(6.4절).
  * oidc-client-ts 는 oidc 모드일 때만 동적으로 들여온다 (테스트는 스텁으로 바꾼다).
  */
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { AuthConfig, MeOut, TokenOut } from "@/api/types";
 import { createStore } from "@/lib/storage";
@@ -59,6 +59,19 @@ export function getAccessToken(): string | null {
 
 export function useAuthState(): AuthState {
   return useSyncExternalStore(store.subscribe, () => state, () => state);
+}
+
+/**
+ * 로그인한 사람이 나가거나(로그아웃, 401) 다른 사람으로 바뀌면 `clear` 로 화면이 읽어 둔 데이터를 비운다 (P90). 같은 탭에서 다음
+ * 사람이 앞 사람의 대화를 캐시로 보지 않게 한다. 처음 로그인할 때는 비울 것이 없어 부르지 않는다.
+ */
+export function useClearOnSignOut(clear: () => void): void {
+  const sub = useAuthState().me?.sub ?? null;
+  const last = useRef(sub);
+  useEffect(() => {
+    if (last.current !== null && last.current !== sub) clear();
+    last.current = sub;
+  }, [clear, sub]);
 }
 
 /**
@@ -488,6 +501,7 @@ async function completeCallback(): Promise<string | null> {
  * 로그아웃. oidc 는 IdP 세션까지 끊는다. 우리 토큰만 지우면 다음 로그인이 IdP 의 SSO 세션으로 소리 없이
  * 다시 붙어, 공용 PC 에서 나갔다고 믿은 사람이 실제로는 나가지 못한다. IdP 가 end_session 을
  * 안 내면(discovery 에 없으면) 우리 쪽만 지운다. local 은 토큰에 상태가 없어 지우는 것이 곧 로그아웃이다.
+ * 사람이 사라지면 화면의 쿼리 캐시는 `useClearOnSignOut` 이 비운다 (P90).
  */
 export async function logout(): Promise<void> {
   if (state.mode === "local") {

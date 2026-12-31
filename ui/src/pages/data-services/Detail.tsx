@@ -15,6 +15,7 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import { PageHeader } from "@/components/Layout";
 import { NameFields, isNameFieldError, nameFieldErrors, type NameValue } from "@/components/NameFields";
 import { NotFoundPage } from "@/components/NotFoundPage";
+import { ManageLockedNote, OwnerAccessCard } from "@/components/OwnerAccessCard";
 import { PageWidth } from "@/components/PageWidth";
 import { ReferencesCard } from "@/components/ReferencesCard";
 import { ResourceDeleteDialog } from "@/components/ResourceDeleteDialog";
@@ -128,6 +129,8 @@ export function DataServiceDetailPage() {
   const gate = queryGate(q);
   if (gate) return gate;
   const d = q.data!;
+  // 편집 목록에 없으면 접속 확인·삭제·저장이 선 채로 꺼진다. 접속 확인도 verified_at 을 쓰는 쓰기다 (P91 5.6·5.8절)
+  const locked = !d.permissions.manage;
   // redis 의 verify 는 PING 뒤 INFO·MODULE LIST 결과를 redis 에 싣는다 (D33). 타입이 느슨해 여기서 좁힌다
   const redis = verifyResult ? redisVerify(verifyResult) : null;
   // db 가 0 이 아닌 Redis 는 모듈이 다 있어도 체크포인터로 못 쓴다. verify 가 ok 여도 경고로 내린다 (P17 F5)
@@ -143,15 +146,16 @@ export function DataServiceDetailPage() {
         testId="page-title"
         actions={
           <>
-            <Button variant="secondary" data-testid="verify-button" disabled={verify.isPending} onClick={() => verify.mutate()}>
+            <Button variant="secondary" data-testid="verify-button" disabled={verify.isPending || locked} onClick={() => verify.mutate()}>
               {verify.isPending ? text.verifying : text.verify}
             </Button>
-            <Button variant="danger" data-testid="delete-button" onClick={() => setDeleting(true)}>
+            <Button variant="danger" data-testid="delete-button" disabled={locked} onClick={() => setDeleting(true)}>
               {t.common.delete}
             </Button>
           </>
         }
       />
+      <ManageLockedNote item={d} />
       <ResourceDeleteDialog
         resource="data-service"
         target={deleting ? { id: d.id, name: d.name } : null}
@@ -301,7 +305,7 @@ export function DataServiceDetailPage() {
                 </Alert>
               ) : null}
               <div className="flex justify-end">
-                <Button type="submit" data-testid="save-button" disabled={patch.isPending}>
+                <Button type="submit" data-testid="save-button" disabled={patch.isPending || locked}>
                   {patch.isPending ? t.shared.saving : t.shared.save}
                 </Button>
               </div>
@@ -311,6 +315,7 @@ export function DataServiceDetailPage() {
       </div>
 
       <ReferencesCard resource="data-service" id={d.id} />
+      <OwnerAccessCard kind="data-service" item={d} />
     </PageWidth>
   );
 }

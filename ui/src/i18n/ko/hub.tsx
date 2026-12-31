@@ -254,6 +254,8 @@ export const hub = {
     kindHint: "entry: URL 만 등록하고 Gateway 가 그 주소를 직접 부릅니다 / image: 컨테이너로 배포합니다",
     urlHint: "원격 MCP 서버의 주소입니다. 플랫폼이 이 주소로 tools/list 를 불러 Tool 목록을 채웁니다.",
     imageHint: "MCP 서버 컨테이너 이미지입니다. 다른 테넌트가 참조하면 그 네임스페이스로 복제됩니다.",
+    /** image 항목은 네임스페이스마다 파드 하나다. 서버가 상태를 두는지는 화면이 알 수 없어 모든 image 항목의 Image 칸과 상세의 컨테이너 카드에 적는다. */
+    imageState: "서버가 저장하는 내용(메모, 파일 등)은 사람마다 나뉘지 않습니다. 한 사람이 저장한 내용은 같은 파드를 호출하는 다른 사람과 Agent 도 읽고 바꿀 수 있습니다.",
     portHint: "비우면 8080 을 사용합니다.",
     toolsFilterHint: "쉼표로 구분합니다. 비우면 전체 Tool 을 노출합니다.",
     transportHint: { entry: "entry 는 필수입니다.", other: "비우면 streamable-http 를 사용합니다." },
@@ -279,6 +281,8 @@ export const hub = {
     auths: { none: "none", header: "header" },
     authHint: "none: 인증 없이 부릅니다 / header: 모든 호출에 같은 헤더(API 키 등)를 붙입니다. 등록한 뒤에는 바꿀 수 없습니다.",
     headerValueHint: "저장한 뒤에는 값을 다시 볼 수 없습니다. 이 허브 항목을 백엔드로 사용하는 Gateway 마다 그 네임스페이스에 값의 사본을 둡니다.",
+    /** 헤더 값은 호출자 모두가 함께 쓰는 계정이다. 등록 폼의 헤더 칸 아래와 상세의 인증 카드가 같이 쓴다. */
+    headerShared: "이 항목을 호출하는 모든 사람과 Agent 가 이 헤더 값으로 같은 계정 하나를 사용합니다.",
     /** 카탈로그에서 연 폼의 머리 줄 (P55 8절). name 은 카탈로그 서버의 제목이다. */
     fromCatalog: (name: string): string => `카탈로그에서 가져온 값입니다: ${name}`,
     /** 카탈로그 이미지의 미러 안내. 플랫폼 관리자는 미러 작업의 입력과 복사 단추를, 다른 멤버는 한 줄을 본다. */
@@ -294,5 +298,7 @@ export const hub = {
     envHint: "값은 이 항목을 볼 수 있는 모든 사람에게 보입니다. 비밀 값은 Secret env 에 넣어 주세요.",
     secretEnv: "Secret env",
     secretEnvHint: "값은 이 항목만 사용하는 Secret 에 저장하고 화면에 다시 보이지 않습니다. Secret env 가 있는 항목은 다른 테넌트에 열 수 없습니다.",
+    /** Secret env 의 값은 호출자 모두가 함께 쓰는 계정이다. 등록 폼의 Secret env 칸과 상세의 컨테이너 카드가 같이 쓴다. */
+    secretEnvShared: "이 항목을 호출하는 모든 사람과 Agent 가 Secret env 의 토큰이나 키로 같은 계정 하나를 사용합니다.",
   },
 };

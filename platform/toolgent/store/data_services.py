@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
+from toolgent.auth.object_access import OwnedRecord
 from toolgent.config import ShippedRedisTls
 from toolgent.store.base import (
     Document,
@@ -69,7 +70,7 @@ class ShippedTls(BaseModel):
     ca_sha256: str
 
 
-class DataService(Document):
+class DataService(Document, OwnedRecord):
     id: str = Field(default_factory=new_id)
     tenant: str
     name: str

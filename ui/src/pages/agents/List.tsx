@@ -21,7 +21,7 @@ import { DeployedOnlyToggle, ListToolbar, Pagination, SearchInput, ViewToggle, u
 import { PageHeader } from "@/components/Layout";
 import { PageWidth } from "@/components/PageWidth";
 import { PhaseDot } from "@/components/PhaseBadge";
-import { ResourceDeleteDialog, RowDeleteButton } from "@/components/ResourceDeleteDialog";
+import { ResourceDeleteDialog, RowDeleteButton, RowDeployLink } from "@/components/ResourceDeleteDialog";
 import { StateBadge } from "@/components/StateBadge";
 import { StateBlock, StateRow } from "@/components/StateBlock";
 import { StateCountLine } from "@/components/StateCountLine";
@@ -38,6 +38,7 @@ import { hasScope, useAuthState } from "@/lib/auth";
 import type { DeleteTarget } from "@/lib/deletion";
 import { countByState, countSummary, isDeployedOrDeploying, shouldPoll, stateTone } from "@/lib/deployment";
 import { kindColor } from "@/lib/kindColor";
+import { manageLockedText } from "@/lib/ownership";
 import { nameSearchText } from "@/lib/names";
 import { useTenant } from "@/lib/tenant";
 import { useUserLabel } from "@/lib/userLabel";
@@ -190,12 +191,9 @@ export function AgentListPage() {
             </Link>,
           ),
   };
+  // 편집 목록에 없으면 배포·삭제가 선 채로 꺼지고 그 까닭을 말한다 (P91 5.8절). 대화는 상세의 채팅 탭이 가린다
   const deployLink = (a: Agent) =>
-    a.state === "draft" && canDeploy ? (
-      <Link to={`/agents/${a.id}?tab=deployment`} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid={`deploy-${a.name}`}>
-        {t.shared.deployDialog.submit}
-      </Link>
-    ) : null;
+    a.state === "draft" && canDeploy ? <RowDeployLink to={`/agents/${a.id}?tab=deployment`} testId={`deploy-${a.name}`} lockedReason={manageLockedText(t, a)} /> : null;
 
   return (
     <PageWidth data-testid="agents-page">
@@ -251,9 +249,16 @@ export function AgentListPage() {
                     quietStatus={f.quiet}
                     menu={[
                       ...(a.state === "draft" && canDeploy
-                        ? [{ label: t.shared.deployDialog.submit, hint: text.deployHint, to: `/agents/${a.id}?tab=deployment`, testId: `deploy-${a.name}` }]
+                        ? [{ label: t.shared.deployDialog.submit, hint: manageLockedText(t, a) ?? text.deployHint, to: `/agents/${a.id}?tab=deployment`, disabled: !a.permissions.manage, testId: `deploy-${a.name}` }]
                         : []),
-                      { label: t.common.delete, danger: true, testId: `row-delete-${a.name}`, onClick: () => setTarget({ id: a.id, name: a.name }) },
+                      {
+                        label: t.common.delete,
+                        danger: true,
+                        hint: manageLockedText(t, a) ?? undefined,
+                        disabled: !a.permissions.manage,
+                        testId: `row-delete-${a.name}`,
+                        onClick: () => setTarget({ id: a.id, name: a.name }),
+                      },
                     ]}
                   />
                 );
@@ -307,7 +312,7 @@ export function AgentListPage() {
                       </TD>
                       <ActionTD className="space-x-1">
                         {deployLink(a)}
-                        <RowDeleteButton name={a.name} onClick={() => setTarget({ id: a.id, name: a.name })} />
+                        <RowDeleteButton name={a.name} lockedReason={manageLockedText(t, a)} onClick={() => setTarget({ id: a.id, name: a.name })} />
                       </ActionTD>
                     </ListTR>
                   );

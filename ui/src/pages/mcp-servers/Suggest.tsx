@@ -16,6 +16,7 @@ import { applyMcpServerDraft, createOverridesJob, getMcpServer, getPlatformSetti
 import { OVERRIDES_PRESETS, type OverridesPreset } from "@/api/types";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { PageHeader } from "@/components/Layout";
+import { ManageLockedNote } from "@/components/OwnerAccessCard";
 import { OverrideChanges } from "@/components/OverrideChanges";
 import { PageWidth } from "@/components/PageWidth";
 import { CheckList, InstructionField, ProviderField, SpecJobProgress, useSpecJob, useSpecProvider, type CheckOption } from "@/components/SpecJobForm";
@@ -83,6 +84,9 @@ export function McpServerSuggestPage() {
   if (profile.isLoading) return <p className="text-sm text-muted">{t.common.loading}</p>;
   if (profile.error && !profile.data) return <ErrorMessage error={profile.error} />;
   const p = profile.data!;
+  // 고른 변경을 새 리비전으로 적용하는 것은 편집할 수 있는 사람만 한다 (P91 5.6절). 주소로 들어와도 적용이 선 채로 꺼지고 머리 아래 한 줄이
+  // 소유자를 말한다. 제안을 받는 일은 서버가 막지 않으므로 그대로 둔다
+  const locked = !p.permissions.manage;
   const backendLabel = (index: number) => {
     const sel = p.backends[index];
     return sel ? backends.data?.find((b) => b.id === sel.backend_profile_id)?.name : undefined;
@@ -101,6 +105,7 @@ export function McpServerSuggestPage() {
           </Link>
         }
       />
+      <ManageLockedNote item={p} />
 
       <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <Card data-testid="suggest-form">
@@ -148,7 +153,7 @@ export function McpServerSuggestPage() {
               <ErrorMessage error={apply.error} testId="suggest-apply-error" />
               <div className="flex items-center justify-end gap-3">
                 <span className="text-xs text-muted">{text.unaccepted}</span>
-                <Button data-testid="apply-suggest" disabled={apply.isPending || accepted.size === 0} onClick={() => apply.mutate()}>
+                <Button data-testid="apply-suggest" disabled={apply.isPending || accepted.size === 0 || locked} onClick={() => apply.mutate()}>
                   {apply.isPending ? specJob.applying : text.apply(p.revision + 1)}
                 </Button>
               </div>

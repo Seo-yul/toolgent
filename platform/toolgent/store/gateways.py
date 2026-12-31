@@ -28,6 +28,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING
 
+from toolgent.auth.object_access import OWNED_FIELDS, OwnedRecord
 from toolgent.store.auth_reapply import AUTH_FIELDS, ConsumerAuthState, DeployRender
 from toolgent.store.base import (
     Document,
@@ -181,7 +182,7 @@ class PublishedRender(BaseModel):
     digest: str | None = None
 
 
-class Gateway(Document, ConsumerAuthState):
+class Gateway(Document, ConsumerAuthState, OwnedRecord):
     id: str = Field(default_factory=new_id)
     tenant: str
     name: str
@@ -290,9 +291,9 @@ DEPLOYMENT_FIELDS: frozenset[str] = frozenset(
         *AUTH_FIELDS,  # 인증 재적용의 칸 (P32 8절)
     }
 )
-# 어느 저장 단위에도 들지 않고 자기 조건부 갱신만 쓰는 칸. 묶인 토큰의 가장 늦은 만료(P57 6.2절)이고
-# `raise_bound_until` 의 $max 만 쓴다
-OWN_UPDATE_FIELDS: frozenset[str] = frozenset({"bound_until"})
+# 어느 저장 단위에도 들지 않고 자기 조건부 갱신만 쓰는 칸. 묶인 토큰의 가장 늦은 만료(P57 6.2절)는
+# `raise_bound_until` 의 $max 만 쓰고, 소유자와 접근 기록(P91 5.1·5.2절)은 제 라우트만 쓴다
+OWN_UPDATE_FIELDS: frozenset[str] = frozenset({"bound_until"}) | OWNED_FIELDS
 
 
 class MongoGatewayStore(MongoInstanceStore[Gateway]):

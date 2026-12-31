@@ -203,3 +203,36 @@ test("rejecting a proposal sends what to change from the open message box", asyn
   await user.click(screen.getByTestId("decision-reject"));
   expect(onSubmit).toHaveBeenCalledWith([{ type: "reject", message: "입력 가드레일은 남겨 줘" }]);
 });
+
+/** 요청 둘을 묻는 보류. 요청이 둘이면 거절도 바로 보내지 않아 사유 칸이 설 자리가 있다. */
+function twoCalls(): AgentPending {
+  const all = ["approve", "edit", "reject", "respond"] as const;
+  return {
+    session_id: "s-4",
+    kind: "confirm",
+    action_requests: [
+      { name: "SendMail", args: { to: "a@example.com" }, description: "메일을 보낸다." },
+      { name: "SendMail", args: { to: "b@example.com" }, description: "메일을 보낸다." },
+    ],
+    review_configs: [{ action_name: "SendMail", allowed_decisions: [...all] }],
+  } as AgentPending;
+}
+
+test("대화를 읽지 못하는 사람의 카드는 승인과 거부만 두고 글을 받지 않는다 (P90)", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ApprovalCard pending={twoCalls()} onSubmit={() => {}} readsConversation={false} />);
+  expect(screen.getByTestId("approval-readers-only")).toHaveTextContent("대화를 읽을 수 있는 사람만 거부 사유를 입력하거나 인자를 수정할 수 있습니다.");
+  expect(screen.queryAllByTestId(/^decision-edit/)).toHaveLength(0);
+  expect(screen.queryAllByTestId(/^decision-respond/)).toHaveLength(0);
+  await user.click(screen.getAllByTestId(/^decision-reject/)[0]);
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+});
+
+test("대화를 읽는 사람의 카드는 지금처럼 수정과 메시지를 받는다", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ApprovalCard pending={twoCalls()} onSubmit={() => {}} />);
+  expect(screen.queryByTestId("approval-readers-only")).not.toBeInTheDocument();
+  expect(screen.getAllByTestId(/^decision-edit/)).toHaveLength(2);
+  await user.click(screen.getAllByTestId(/^decision-reject/)[0]);
+  expect(screen.getAllByRole("textbox").length).toBeGreaterThan(0);
+});

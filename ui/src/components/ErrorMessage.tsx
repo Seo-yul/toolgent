@@ -33,6 +33,23 @@ function codeModeNames(error: ApiError): string[] {
 }
 
 /**
+ * 코드 하나로 문장이 정해지지 않는 오류 (P91 12절). 403 `forbidden` 은 `action` 이 owner·use 일 때 그 문장이고, 422 `unknown_person` 은
+ * `people` 의 sub 를 `names`(소유자와 권한 카드가 디렉터리로 만든 sub → 이름)로 바꿔 문장 안에 넣는다. 이름을 모르면 sub 그대로다.
+ */
+function ownershipText(t: Messages, error: ApiError, names?: ReferenceNames): string | null {
+  if (error.code === "forbidden") {
+    const action = error.extra<string>("action");
+    return action === "owner" || action === "use" ? t.errors.forbiddenAction[action] : null;
+  }
+  if (error.code === "unknown_person") {
+    const people = error.extra<string[]>("people");
+    const subs = Array.isArray(people) ? people : [];
+    return t.errors.unknownPerson(subs.map((sub) => names?.get(sub) ?? sub).join(", "));
+  }
+  return null;
+}
+
+/**
  * 오류를 한 줄 문장과 참조 목록으로 푼다. 409 참조 관계 오류는 서버가 id 만 싣는다. 화면이 이미
  * 받아 둔 `references` 를 `names` 로 넘기면 그 이름으로 바꿔 보이고, 없으면 종류와 개수만 말한다.
  */
@@ -40,7 +57,7 @@ export function describeError(t: Messages, error: unknown, names?: ReferenceName
   if (error instanceof ApiError) {
     // 코드 실행 게이트의 409 는 까닭의 문장이다(P40 8절). 캔버스와 Agent 경고가 같은 문장을 쓴다
     const reason = error.code === "sandbox_gate_closed" ? gateReason(error.extra<string>("reason")) : null;
-    const known = reason ? t.clusters.sandbox.reason[reason] : errorText(t, error.code);
+    const known = reason ? t.clusters.sandbox.reason[reason] : (ownershipText(t, error, names) ?? errorText(t, error.code));
     const refs: string[] = [];
     // 백엔드가 409 에 싣는 참조 키를 모두 푼다. 하나라도 빠지면 화면이 "묶여 있다" 고만 말하고
     // 무엇을 떼야 하는지 못 알려 준다 (platform/toolgent/api/data_services.py 의 in_use 네 갈래와 D32 의 knowledge_base_ids)

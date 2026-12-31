@@ -1,7 +1,7 @@
 /**
  * 자동 실행 탭의 실행 기록 카드 (P41 1·11절). 출처, 상태, 까닭, 시작, 걸린 시간, 원장의 토큰, 실행 이름을 보인다. 다른 Agent 가
  * Tool 로 부른 실행은 출처 아래에 부른 Agent 를 이름 링크로 적는다(P46 6.5절). 대화 보기와
- * 중단은 그 실행의 묶인 사람과 agent:approve 만이고, 대화는 세션 탭의 상세(읽기 전용)로 연다. 세션 탭은 턴을 받는 Agent 에만
+ * 중단은 그 실행의 묶인 사람과 승인자(agent:approve 와 그 Agent 의 편집 권한, P91 5.5절)만이고, 대화는 세션 탭의 상세(읽기 전용)로 연다. 세션 탭은 턴을 받는 Agent 에만
  * 있어 그때만 대화 보기가 선다. 지금 실행은 agent:write 와 agent:chat 이 있고 Agent 가 턴을 받을 때 메시지 상자를 연다. 움직이는
  * 실행이 있는 동안 승인함과 같은 간격으로 목록을 다시 읽는다. 주소의 `?run=` 은 실행 하나를 짚는다(부른 채팅과 트레이스의
  * "실행 보기", P46 6.3절). 그 줄을 강조해 보이는 자리로 옮기고, 목록의 상한 밖이면 따로 읽어 맨 위에 둔다.
@@ -25,6 +25,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useT } from "@/i18n";
 import { idpConfirmDays, useAuthState } from "@/lib/auth";
 import { resolveName } from "@/lib/names";
+import { lockedButton } from "@/lib/ownership";
 import { agentRunsKey } from "@/lib/queryKeys";
 import { OPEN_RUN_STATUSES, actsAsText, calledByText, canFollowRun, runReasonText, runSeconds, runSourceText, runStatusText, runStatusVariant } from "@/lib/runs";
 import { useTenant } from "@/lib/tenant";
@@ -40,7 +41,8 @@ export function runConversationSearch(sessionId: string): string {
   return new URLSearchParams({ tab: "sessions", session: sessionId }).toString();
 }
 
-export function RunHistoryCard({ agentId, canWrite, live }: RunsCardProps) {
+/** manage 는 그 Agent 의 `permissions.manage` 다. 남의 실행의 대화 보기와 멈추기는 승인자(lib/ownership.ts `isApprover`)만 한다. */
+export function RunHistoryCard({ agentId, canWrite, live, manage, lockedReason }: RunsCardProps & { manage: boolean }) {
   const t = useT();
   const text = t.runs.history;
   const tenant = useTenant();
@@ -73,7 +75,7 @@ export function RunHistoryCard({ agentId, canWrite, live }: RunsCardProps) {
       <CardHeader>
         <CardTitle>{text.title}</CardTitle>
         {canWrite && live ? (
-          <Button size="sm" className="ml-auto" data-testid="run-now" onClick={() => setComposing(true)}>
+          <Button size="sm" className="ml-auto" data-testid="run-now" {...lockedButton(lockedReason)} onClick={() => setComposing(true)}>
             {text.runNow}
           </Button>
         ) : null}
@@ -95,7 +97,7 @@ export function RunHistoryCard({ agentId, canWrite, live }: RunsCardProps) {
           </THead>
           <TBody>
             {rows.map((run) => (
-              <RunRow key={run.id} run={run} focused={run.id === focusId} calledBy={calledByText(t, run, callerName)} follow={canFollowRun(run, me, tenant)} live={live} stopping={stop.isPending} onStop={() => stop.mutate(run.id)} />
+              <RunRow key={run.id} run={run} focused={run.id === focusId} calledBy={calledByText(t, run, callerName)} follow={canFollowRun(run, me, tenant, manage)} live={live} stopping={stop.isPending} onStop={() => stop.mutate(run.id)} />
             ))}
             {!rows.length ? <StateRow colSpan={COLUMNS} loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty={text.empty} /> : null}
           </TBody>

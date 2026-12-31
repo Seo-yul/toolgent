@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api._common import not_null, or_404, patched_fields, patched_values, references_out
+from toolgent.api._owners import OwnedKind, judged, mount_owner_routes, owners_for
 from toolgent.api.deps import Tenant, User, require_scope
 from toolgent.api.schemas import ERROR_RESPONSES
 from toolgent.api.schemas.data_services import (
@@ -29,6 +30,20 @@ from toolgent.store.base import iso_utc
 from toolgent.store.data_services import DataService, MongoDataServiceStore
 
 router = APIRouter(responses=ERROR_RESPONSES, prefix="/data-services", tags=["data-services"])
+KIND = "data_service"
+# 이 라우터의 객체를 읽는 법과 소유자 라우트 (P91 5.3절). 쓰기 라우트는 `judged(OWNED, ...)` 로
+# 판정한다 (5.2절)
+OWNED = OwnedKind(
+    kind=KIND,
+    id_param="ds_id",
+    read=Depends(require_scope("mcp:read")),
+    load=lambda request, tenant, ds_id: _get_or_404(request.app.state.data_services, tenant, ds_id),
+    store=lambda request: request.app.state.data_services,
+)
+DataServiceOwners = owners_for(KIND)
+# 접속 정보를 바꾸고 확인하고 지우는 라우트는 이 Data Service 를 편집할 수 있는 사람만 부른다 (P91
+# 5.6절). 확인은 저장된 자격 증명으로 연결을 열고 `verified_at` 을 쓴다
+Managed = Annotated[DataService, judged(OWNED, "manage")]
 
 
 def get_ds_store(request: Request) -> MongoDataServiceStore:
@@ -101,7 +116,11 @@ async def _get_or_404(store: MongoDataServiceStore, tenant: str, ds_id: str) -> 
     dependencies=[Depends(require_scope("mcp:write"))],
 )
 async def create_data_service(
-    tenant: Tenant, service: DataServiceSvc, body: DataServiceCreate, user: User
+    tenant: Tenant,
+    service: DataServiceSvc,
+    body: DataServiceCreate,
+    user: User,
+    owners: DataServiceOwners,
 ) -> dict[str, Any]:
     name = validate_name(body.name)
     fields = body.model_dump(exclude={"name", "display_name", "tls"})
@@ -115,21 +134,27 @@ async def create_data_service(
         ),
         user_sub=user.sub,
     )
-    return _out(ds, namespace=namespace)
+    return await owners.one(_out(ds, namespace=namespace), ds)
 
 
 @router.get(
     "", response_model=list[DataServiceOut], dependencies=[Depends(require_scope("mcp:read"))]
 )
-async def list_data_services(tenant: Tenant, store: DataServices) -> list[dict[str, Any]]:
-    return [_out(d) for d in await store.list(tenant)]
+async def list_data_services(
+    tenant: Tenant, store: DataServices, owners: DataServiceOwners
+) -> list[dict[str, Any]]:
+    docs = await store.list(tenant)
+    return await owners.many([_out(d) for d in docs], docs)
 
 
 @router.get(
     "/{ds_id}", response_model=DataServiceOut, dependencies=[Depends(require_scope("mcp:read"))]
 )
-async def get_data_service(tenant: Tenant, store: DataServices, ds_id: str) -> dict[str, Any]:
-    return _out(await _get_or_404(store, tenant, ds_id))
+async def get_data_service(
+    tenant: Tenant, store: DataServices, ds_id: str, owners: DataServiceOwners
+) -> dict[str, Any]:
+    ds = await _get_or_404(store, tenant, ds_id)
+    return await owners.one(_out(ds), ds)
 
 
 @router.get(
@@ -168,14 +193,12 @@ async def data_service_references(
     "/{ds_id}", response_model=DataServiceOut, dependencies=[Depends(require_scope("mcp:write"))]
 )
 async def patch_data_service(
-    tenant: Tenant,
     user: User,
-    store: DataServices,
+    ds: Managed,
     service: DataServiceSvc,
-    ds_id: str,
     patch: DataServicePatch,
+    owners: DataServiceOwners,
 ) -> dict[str, Any]:
-    ds = await _get_or_404(store, tenant, ds_id)
     sent = patched_fields(patch)
     if "name" in sent:
         # name 은 생성 뒤 바꿀 수 없다 (D24). 같은 값이면 통과, 다르면 422 name_immutable
@@ -188,7 +211,8 @@ async def patch_data_service(
             not_null(patch.display_name, "display_name", code="invalid_display_name"),
             default=ds.name,
         )
-    return _out(await service.update(ds, changes, user_sub=user.sub))
+    ds = await service.update(ds, changes, user_sub=user.sub)
+    return await owners.one(_out(ds), ds)
 
 
 @router.delete(
@@ -196,10 +220,7 @@ async def patch_data_service(
     response_model=DataServiceDeleteResponse,
     dependencies=[Depends(require_scope("mcp:write"))],
 )
-async def delete_data_service(
-    tenant: Tenant, store: DataServices, service: DataServiceSvc, ds_id: str
-) -> dict[str, Any]:
-    ds = await _get_or_404(store, tenant, ds_id)
+async def delete_data_service(ds: Managed, service: DataServiceSvc) -> dict[str, Any]:
     await service.delete(ds)
     return {"id": ds.id, "deleted": True, "secret_name": ds.secret_name}
 
@@ -210,10 +231,7 @@ async def delete_data_service(
     response_model_exclude_unset=True,
     dependencies=[Depends(require_scope("mcp:write"))],
 )
-async def verify_data_service(
-    tenant: Tenant, store: DataServices, service: DataServiceSvc, ds_id: str
-) -> dict[str, Any]:
-    ds = await _get_or_404(store, tenant, ds_id)
+async def verify_data_service(ds: Managed, service: DataServiceSvc) -> dict[str, Any]:
     result = await service.verify(ds)
     if not result.ok:
         return {"id": ds.id, "ok": False, "error": result.error, "detail": result.detail}
@@ -228,3 +246,6 @@ async def verify_data_service(
     if result.redis is not None:
         out["redis"] = result.redis
     return out
+
+
+mount_owner_routes(router, OWNED)

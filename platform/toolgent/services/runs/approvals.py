@@ -1,8 +1,9 @@
 """실행 세션의 결정과 승인자의 받은 결정함 (P41 7절).
 
 플랫폼이 결정의 결과를 정한다. 결정 라우트는 실행 세션이면 먼저 결정할 사람인지 보고(묶인 사람이나
-`agent:approve`), 그다음에 승인 대기 실행을 `running` 으로 옮긴 뒤 런타임을 부른다. 마감 전이고
-중지 표시가 없을 때만 옮기고, 아니면 409 `run_closed` 다.
+그 Agent 의 승인자, 곧 `agent:approve` 와 그 Agent 의 manage), 그다음에 승인 대기 실행을
+`running` 으로 옮긴 뒤 런타임을 부른다. 마감 전이고 중지 표시가 없을 때만 옮기고, 아니면 409
+`run_closed` 다.
 
 - 런타임이 오류로 답하거나 런타임을 부르기 전에 실패하면 턴이 열리지 않았으므로 승인 대기로
   되돌린다. 그사이 중지 표시가 남았으면 그 까닭으로 `cancelled` 이고, 런타임이 세션을 이미
@@ -36,20 +37,25 @@ class RunApprovals:
 
     # -- 결정 ---------------------------------------------------------------------------
 
+    async def run_of(self, tenant: str, agent_id: str, session_id: str) -> AgentRun | None:
+        """그 세션의 실행이다. 실행 세션이 아니면 None 이다."""
+        return await self.runs.for_session(tenant, agent_id, session_id)
+
     async def begin(
         self, tenant: str, agent_id: str, session_id: str, *, sub: str, approver: bool
     ) -> AgentRun | None:
         """결정을 런타임에 보내기 전에 부른다. 실행 세션이 아니면 None 이다. 묶인 사람도 승인자도
         아니면 아무것도 쓰기 전에 403 이다. 실행이 승인을 기다리고 마감 전이고 중지 표시가 없으면
         `running` 으로 옮기고 그 실행을 돌려준다. 아니면 409 `run_closed` 다."""
-        run = await self.runs.for_session(tenant, agent_id, session_id)
+        run = await self.run_of(tenant, agent_id, session_id)
         if run is None:
             return None
         if not approver and run.acts_as.sub != sub:
             raise RunError(
                 403,
                 "forbidden",
-                "only the person a run acts as or a holder of agent:approve decides it",
+                "only the person a run acts as or an approver (agent:approve and the right to"
+                " edit this agent) decides it",
             )
         if not await self.runs.begin_decision(run.id, utcnow()):
             raise RunError(

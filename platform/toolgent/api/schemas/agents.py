@@ -13,10 +13,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from toolgent.api.schemas import REQUIRED_DEFAULTS, DeleteResponse
 from toolgent.api.schemas.mcp_servers import ExposureStatus, InstanceCondition
+from toolgent.api.schemas.owners import OwnedFields
 from toolgent.services.agent_sleep import SleepIneligible
 from toolgent.services.chat_uploads import MAX_ATTACHMENTS_PER_TURN
 from toolgent.services.exposure import AgentExposureInput
+from toolgent.services.session_readers import SessionAccess
 from toolgent.store.agent_runs import RunStatus
+from toolgent.store.agent_session_access import SessionGrant
 from toolgent.store.agents import (
     AgentK8s,
     AgentRevision,
@@ -39,6 +42,8 @@ SESSION_TITLE_MAX_CHARS = 100
 # 정리하기 전 제목 본문의 상한이다. 런타임 turn_record.py 의 SESSION_TITLE_RAW_MAX_CHARS 와 같은
 # 값이고, 공백과 제어 문자를 빼면 100자 안에 드는 글까지 받는다
 SESSION_TITLE_RAW_MAX_CHARS = 1000
+# 남의 대화를 여는 사유의 길이 상한이다 (P90 5.4절)
+INSPECT_REASON_MAX_CHARS = 500
 # 첨부 업로드 id 의 길이 상한이다. id 는 32자 hex 이고, 상한 안의 모르는 id 는 unknown_upload 다
 UPLOAD_ID_MAX_CHARS = 64
 
@@ -283,7 +288,7 @@ class AgentLlmRouteOut(BaseModel):
     reason: str | None
 
 
-class AgentOut(BaseModel):
+class AgentOut(OwnedFields):
     """정의 쪽은 현재 리비전을 펼친 것이고 revisions 는 번호 목록이다. 배포 쪽은 `draft` 에서
     비어 있고 status 도 None 이다. `revision` 과 `deployed_revision` 의 차이가 "r5 저장됨,
     r2 배포됨" 이다."""
@@ -515,6 +520,57 @@ class AgentSessionRow(BaseModel):
     # `detached_turns` 를 모르는 옛 런타임은 보내지 않으므로 null 이고, 돌지 않는 것과 같다
     running: bool | None = None
     turn_id: str | None = None
+    # 부른 사람이 이 세션에서 갖는 자격이다 (P90 5.2절). 플랫폼이 목록과 상세에 붙인다. `own` 은
+    # 소유자, `shared` 는 소유자의 공유로, `inspect` 는 사유를 적은 열람으로 읽는 사람, `none` 은
+    # 읽지 못하는 사람이다
+    access: SessionAccess | None = None
+    # `shared` 나 `inspect` 로 읽는 사람이 그 허락으로 읽을 수 있는 끝이다. 다른 자격에는 없다
+    access_until: UtcDatetime | None = None
+
+
+class ShareReaderOut(BaseModel):
+    """공유된 세션을 읽은 사람과 처음 읽은 때다."""
+
+    sub: str
+    name: str
+    at: UtcDatetime
+
+
+class AgentSessionShareOut(BaseModel):
+    """소유자가 연 공유다 (P90 5.3절). `expires_at` 까지 그 Agent 의 승인자(`agent:approve` 와 그
+    Agent 의 manage, P91 5.5절)가 이 세션을 읽는다. `read_by` 는 그 공유로 읽은 사람이다."""
+
+    opened_at: UtcDatetime
+    expires_at: UtcDatetime
+    read_by: list[ShareReaderOut]
+
+    @classmethod
+    def of(cls, grant: SessionGrant) -> AgentSessionShareOut:
+        return cls.model_validate(grant.model_dump(include=set(cls.model_fields)))
+
+
+class AgentSessionInspectionOut(BaseModel):
+    """사유를 적고 연 열람 한 건이다 (P90 5.4절). 연 사람은 `expires_at` 까지 이 세션을 읽고,
+    기록은 세션을 지울 때까지 남는다."""
+
+    reader_sub: str
+    reader_name: str
+    reason: str
+    opened_at: UtcDatetime
+    expires_at: UtcDatetime
+
+    @classmethod
+    def of(cls, grant: SessionGrant) -> AgentSessionInspectionOut:
+        return cls.model_validate(grant.model_dump(include=set(cls.model_fields)))
+
+
+class AgentSessionInspectBody(BaseModel):
+    """`POST /agents/{id}/sessions/{sid}/inspect`. 사유는 앞뒤 공백을 뗀 1~500자이고 세션 소유자가
+    본다."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: str = Field(min_length=1, max_length=INSPECT_REASON_MAX_CHARS)
 
 
 class AgentSessionsOut(BaseModel):
@@ -528,8 +584,9 @@ class AgentSessionsOut(BaseModel):
 
 
 class AgentSessionOut(BaseModel):
-    """런타임 `GET /sessions/{sid}` 응답 그대로 (색인 한 줄, 메시지 요약, 보류 여부). 가벼운
-    읽기(`view=progress`, P78 2절)는 메시지 요약이 비고, 보류는 턴이 돌지 않을 때만 참이다."""
+    """런타임 `GET /sessions/{sid}` 응답(색인 한 줄, 메시지 요약, 보류 여부)에 플랫폼이 읽기 자격을
+    붙인 것이다. 가벼운 읽기(`view=progress`, P78 2절)는 메시지 요약이 비고, 보류는 턴이 돌지
+    않을 때만 참이다."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -542,6 +599,9 @@ class AgentSessionOut(BaseModel):
     # 가벼운 읽기에서만 있다. 화면이 진행 중 턴을 다시 읽는 간격(초)이고 런타임에 바로 닿으면 3,
     # API 서버의 터널을 거치면 10 이다 (P78 4절)
     poll_seconds: int | None = None
+    # 소유자에게만 붙는다 (P90 5.3절·5.4절). 열린 공유(없으면 null)와 이 세션을 연 열람 기록이다
+    share: AgentSessionShareOut | None = None
+    inspections: list[AgentSessionInspectionOut] = []
 
 
 class AgentPendingOut(BaseModel):

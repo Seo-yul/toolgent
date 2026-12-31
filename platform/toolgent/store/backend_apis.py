@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 
+from toolgent.auth.object_access import OwnedRecord
 from toolgent.store.base import (
     Document,
     UtcDatetime,
@@ -24,7 +25,7 @@ AuthKind = Literal["none", "basic", "wsse"]
 AUTH_KINDS: tuple[AuthKind, ...] = ("none", "basic", "wsse")
 
 
-class BackendAPI(Document):
+class BackendAPI(Document, OwnedRecord):
     id: str = Field(default_factory=new_id)
     tenant: str
     name: str

@@ -2,8 +2,8 @@
 
 세트는 Agent 하나의 것이고 사례 수 × 반복 수가 100 을 넘지 않는다. 사례마다 내용의 지문이 있고
 세트의 지문은 채점 모델, 반복 수, 사례마다의 지문으로 짓는다. 채점 기준이 있는 사례는 채점 모델이
-있는 세트에만 든다. 읽기는 `agent:approve`, 쓰기는 `agent:write` 를 더하고 사례 목록의 읽기는
-감사에 남는다. Agent 를 지우면 그 세트와 사례도 지운다. Mongo 는 진짜다.
+있는 세트에만 든다. 읽기는 승인자(`agent:approve` 와 그 Agent 의 manage), 쓰기는 `agent:write` 를
+더하고 사례 목록의 읽기는 감사에 남는다. Agent 를 지우면 그 세트와 사례도 지운다. Mongo 는 진짜다.
 """
 
 from __future__ import annotations
@@ -16,9 +16,10 @@ import pytest
 from tests.helpers.agent_runtime import deployed_agent
 from tests.helpers.agents import agent_env, create_agent, template_for
 from tests.helpers.aio import run_store
-from tests.helpers.auth import bearer
+from tests.helpers.auth import as_principal, bearer
 from tests.helpers.consts import AG, T2
 from tests.helpers.http import detail_code
+from toolgent.auth import rbac
 from toolgent.services.evaluation.cases import case_digest, set_digest
 from toolgent.store.evaluation import CaseContent, EvaluationSet, MongoEvaluationStore
 from toolgent.store.evaluation_runs import Grader
@@ -343,3 +344,27 @@ def test_a_viewer_reads_nothing_and_writes_nothing(oidc, token):
         assert r.status_code == 403 and r.json()["detail"]["scope"] == "agent:approve", path
     r = oidc.post(base, headers=viewer, json={"name": "x"})
     assert r.status_code == 403 and r.json()["detail"]["scope"] == "agent:approve"
+
+
+def test_reads_follow_the_approver_rule(client, env, mongo):
+    """세트, 사례, 실행의 읽기는 승인자(`agent:approve` 와 그 Agent 의 manage)만 한다. 사례는
+    대화에서 복사한 글을 담을 수 있기 때문이다. 편집 목록 밖의 developer 는 403
+    `forbidden`(`action: manage`)이고, 목록에 이름이 든 developer 는 읽는다 (P91 5.5절)."""
+    agent_id = _draft(client, env)
+    set_id = _new_set(client, agent_id)["id"]
+    assert _add(client, agent_id, set_id).status_code == 201
+    mongo["agents"].update_one({"_id": agent_id}, {"$set": {"access.manage.people": ["dev-2"]}})
+    base = f"{_sets(agent_id)}/{set_id}"
+    reads = (_sets(agent_id), base, f"{base}/cases", f"{base}/runs", f"{base}/runs/nope")
+    with as_principal(client, "dev-1", rbac.DEVELOPER):
+        for url in reads:
+            r = client.get(url)
+            assert detail_code(r) == (403, "forbidden"), url
+            assert r.json()["detail"]["action"] == "manage", url
+    with as_principal(client, "dev-2", rbac.DEVELOPER):
+        assert [item["id"] for item in client.get(_sets(agent_id)).json()] == [set_id]
+        assert client.get(base).json()["case_count"] == 1
+        assert len(client.get(f"{base}/cases").json()["items"]) == 1
+        assert client.get(f"{base}/runs").json()["items"] == []
+        # 판정을 지나 없는 실행의 404 에 닿는다
+        assert client.get(f"{base}/runs/nope").status_code == 404

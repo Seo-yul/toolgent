@@ -155,6 +155,26 @@ export function agentTurnsKey(tenant: string, agentId: string, sessionId: string
   return ["agents", tenant, agentId, "turns", sessionId];
 }
 
+/** GET /agents/{id}/sessions/{sid} 세션 상세. 세션 탭이 읽는다. */
+export function agentSessionKey(tenant: string, agentId: string, sessionId: string | null): readonly unknown[] {
+  return ["agents", tenant, agentId, "session", sessionId];
+}
+
+/** 그 세션의 보류 승인 요청. 세션 탭과 승인함이 읽는다. */
+export function agentPendingKey(tenant: string, agentId: string, sessionId: string | null): readonly unknown[] {
+  return ["agents", tenant, agentId, "pending", sessionId];
+}
+
+/** 대화한 사람이 연 공유와 열람 기록 (P90). 채팅이 세션 상세를 읽을 때와 공유를 열고 끝낼 때 적고, 세션 메뉴와 채팅이 읽는다. */
+export function sessionSharingKey(tenant: string, agentId: string, sessionId: string | null): readonly unknown[] {
+  return ["agents", tenant, agentId, "sharing", sessionId];
+}
+
+/** 이 Agent 의 트레이스 모두를 가리키는 앞머리다. 실행 하나는 뒤에 trace id 가 붙는다. */
+export function agentTracesKey(tenant: string, agentId: string): readonly unknown[] {
+  return ["agents", tenant, agentId, "trace"];
+}
+
 /** GET /agents/{id}/sessions/{sid}/feedback (P36 6절). 채팅의 엄지가 다시 연 대화의 내 평가를 읽는다. */
 export function sessionFeedbackKey(tenant: string, agentId: string, sessionId: string | null): readonly unknown[] {
   return ["agents", tenant, agentId, "feedback", "session", sessionId];
@@ -213,6 +233,13 @@ export function myMemoryFileKey(tenant: string, agentId: string, path: string | 
  */
 export function referencesKey(tenant: string, segment: string, id: string): readonly unknown[] {
   return [segment, tenant, id, "references"];
+}
+
+/**
+ * GET /tenants/{tenant}/people (P91 5.4절). 소유자와 권한 카드, 허브 항목과 Skill 의 소유자 넘기기가 같은 디렉터리를 본다.
+ */
+export function tenantPeopleKey(tenant: string): readonly unknown[] {
+  return ["tenant-people", tenant];
 }
 
 /** 사용량 보고(P37)와 다시 계산의 진행. 가격표의 다시 계산이 끝나면 이 앞머리 전체를 무효화한다. */

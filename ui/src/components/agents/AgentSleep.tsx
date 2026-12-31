@@ -4,7 +4,7 @@
  * - 깨우기(`useWakeAgent`), 깨우기 단추와 휴면 줄. 개요, 세션 탭, 승인함, 홈 챗의 대화 목록·기억 서랍·고르개가 같이 쓴다.
  *   깨우기는 `POST /wake`(agent:chat)이고 파드가 뜨기를 기다리지 않는다. 답을 받으면 Agent 쿼리를 무효화해 상태 폴링이 Waking 을
  *   거쳐 Ready 를 보이게 한다. 깨우는 중(phase Waking)이거나 요청이 도는 동안 단추는 "깨우는 중…" 으로 잠긴다. agent:chat 이
- *   없으면 단추가 없다.
+ *   없으면 단추가 없고, 그 Agent 와 대화할 수 있는 사람(use)에 없으면 단추가 선 채로 꺼지고 그 까닭이 title 이다(P91 5.5절).
  * - 개요의 휴면 안내와 "지금 내려 두기"(agent:deploy, `POST /sleep`). 지금 내려 두기는 Ready 이고 깨어 있으며 잠들 수 있는
  *   Agent 에만 선다.
  * - 배포·재배포 대화상자와 배포 탭의 Scale to zero 스위치. 켜져 있으면 그래도 0 으로 줄이지 않는 까닭이나, 없으면 설치의 쉬는
@@ -22,6 +22,7 @@ import { Alert } from "@/components/ui/card";
 import { useT, type Messages } from "@/i18n";
 import type { ScaleToZeroBlock } from "@/lib/agentSleep";
 import { hasScope, useAuthState } from "@/lib/auth";
+import { lockedButton } from "@/lib/ownership";
 import { useTenant } from "@/lib/tenant";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -38,8 +39,8 @@ export function useWakeAgent() {
   return useMutation({ mutationFn: (agentId: string) => wakeAgent(agentId), onSuccess: refresh });
 }
 
-/** 깨우기 단추. phase 가 Waking 이면 누를 것이 없어 잠긴다. */
-export function WakeButton({ agentId, phase = null, testId = "agent-wake" }: { agentId: string; phase?: string | null; testId?: string }) {
+/** 깨우기 단추. phase 가 Waking 이면 누를 것이 없어 잠긴다. use 는 그 Agent 의 `permissions.use` 다. 없으면 서버가 깨우기를 거절한다. */
+export function WakeButton({ agentId, use, phase = null, testId = "agent-wake" }: { agentId: string; use: boolean; phase?: string | null; testId?: string }) {
   const t = useT();
   const tenant = useTenant();
   const { me } = useAuthState();
@@ -48,7 +49,7 @@ export function WakeButton({ agentId, phase = null, testId = "agent-wake" }: { a
   const busy = phase === "Waking" || wake.isPending;
   return (
     <span className="inline-flex flex-col items-start gap-1">
-      <Button size="sm" variant="secondary" data-testid={testId} disabled={busy} onClick={() => wake.mutate(agentId)}>
+      <Button size="sm" variant="secondary" data-testid={testId} {...lockedButton(use ? null : t.errors.forbiddenAction.use, busy)} onClick={() => wake.mutate(agentId)}>
         {busy ? t.agents.detail.waking : t.agents.detail.wake}
       </Button>
       <ErrorMessage error={wake.error} testId={`${testId}-error`} />
@@ -60,11 +61,11 @@ export function WakeButton({ agentId, phase = null, testId = "agent-wake" }: { a
  * 런타임을 읽지 않는 자리의 휴면 줄과 깨우기 단추. text 는 그 자리의 문장이다(목록이면 agents.sleepingList, 승인함이면
  * shared.approvalInbox.sleeping, 개요면 agents.detail.sleepingNote). phase 는 상태의 phase 이고 Waking 이면 단추가 잠긴다.
  */
-export function SleepingNotice({ agentId, text, phase = null, className, testId = "agent-sleeping" }: { agentId: string; text: ReactNode; phase?: string | null; className?: string; testId?: string }) {
+export function SleepingNotice({ agentId, use, text, phase = null, className, testId = "agent-sleeping" }: { agentId: string; use: boolean; text: ReactNode; phase?: string | null; className?: string; testId?: string }) {
   return (
     <Alert variant="info" className={cn("flex flex-wrap items-center gap-3", className)} data-testid={testId}>
       <span className="min-w-0 flex-1">{text}</span>
-      <WakeButton agentId={agentId} phase={phase} testId={`${testId}-wake`} />
+      <WakeButton agentId={agentId} use={use} phase={phase} testId={`${testId}-wake`} />
     </Alert>
   );
 }
@@ -88,7 +89,7 @@ export function OverviewSleep({ agent, canDeploy }: { agent: Agent; canDeploy: b
   const st = agent.status;
   const sleep = st?.sleep;
   if (st?.phase === "Sleeping") {
-    return <SleepingNotice agentId={agent.id} text={t.agents.detail.sleepingNote(formatDate(t, sleep?.since))} phase={st.phase} testId="overview-sleeping" />;
+    return <SleepingNotice agentId={agent.id} use={agent.permissions.use} text={t.agents.detail.sleepingNote(formatDate(t, sleep?.since))} phase={st.phase} testId="overview-sleeping" />;
   }
   const canSleep = canDeploy && st?.phase === "Ready" && sleep?.state === "awake" && !sleep.ineligible;
   if (!canSleep && !put.error) return null;

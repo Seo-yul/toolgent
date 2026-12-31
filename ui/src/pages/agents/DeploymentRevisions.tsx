@@ -173,7 +173,10 @@ function RollbackDialog({
   );
 }
 
-/** 배포 기록 카드. canReadRuns 는 실행 목록을 읽을 권한(`agent:approve`)이다. */
+/**
+ * 배포 기록 카드. canReadRuns 는 평가 실행 목록을 읽을 권한이다. 승인자(agent:approve 와 그 Agent 의 편집 권한, lib/ownership.ts
+ * isApprover)만 읽는다.
+ */
 export function DeployHistoryCard({ agent, canReadRuns }: { agent: Agent; canReadRuns: boolean }) {
   const t = useT();
   const text = t.agents.deployment.history;

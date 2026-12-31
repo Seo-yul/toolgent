@@ -143,6 +143,21 @@ as_person() { # TOKEN CMD...
 
 jq_() { json_of "$WORK/body" "$1"; }
 
+audit_count() { # ACTION PATH [SUB] -> 그 동작으로 PATH 를 부른 성공 감사 행의 수. SUB 를 주면 그 사람의 것만 센다
+  api GET "/audit?tenant=$TENANT&action=$1&limit=100${3:+&sub=$3}" >/dev/null
+  jq_ "sum(1 for e in d if e.get('path') == '$2' and e.get('status') == 200)"
+}
+
+audit_seen() { # ACTION PATH [SUB] -> audit_count 의 수. 행은 응답을 보낸 뒤에 적히므로 없으면 3초까지 다시 센다
+  local n i
+  for ((i = 0; i < 3; i++)); do
+    n="$(audit_count "$@")"
+    [ "${n:-0}" -lt 1 ] || break
+    sleep 1
+  done
+  echo "${n:-0}"
+}
+
 find_id() { # NAME
   jq_ "next((x['id'] for x in (d if isinstance(d, list) else d.get('items', [])) if x.get('name') == '$1'), '')"
 }

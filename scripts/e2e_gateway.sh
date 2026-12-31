@@ -348,7 +348,7 @@ publish_inst() { # ID NAME -> hub item id
     [ "$code" = "200" ] || die 3 "re-publish $name -> $code (expected 200 idempotent)"
   fi
   [ "$(jq_ 'd["kind"], d["name"], d["source"]["instance_id"], d["scope"]')" = "internal $name $id tenant" ] || die 3 "published item shape: $(cat "$WORK/body")"
-  [ "$(jq_ 'd["permissions"]')" = "{'view': True, 'consume': True, 'manage': True, 'replace_header': False, 'replace_secret_env': False}" ] || die 3 "permissions (header = platform-admin): $(jq_ 'd["permissions"]')"
+  [ "$(jq_ 'd["permissions"]')" = "{'view': True, 'consume': True, 'manage': True, 'replace_header': False, 'replace_secret_env': False, 'owner': True}" ] || die 3 "permissions (header = platform-admin): $(jq_ 'd["permissions"]')"
   echo "$code" >"$WORK/pub-$name"   # pass 메시지용 (함수는 명령 치환 안에서 돈다)
   jq_ 'd["id"]'
 }

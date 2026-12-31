@@ -130,6 +130,37 @@ def test_upload_verify_failure_carries_verdict(client):
     assert "document.has-paths" in codes(detail["verdict"])
 
 
+def test_upload_refuses_names_fastmcp_cannot_expose(client):
+    """FastMCP 는 Tool 이름을 56자에서 자르고 `__` 뒤를 버린다. 이름이 잘리거나 서로 겹치는 스펙은
+    거부하고, 56자는 받는다."""
+
+    def spec(*operation_ids: str) -> bytes:
+        paths = {
+            f"/p{i}": {
+                "get": {
+                    "operationId": op,
+                    "summary": "s",
+                    "responses": {"200": {"description": "ok"}},
+                }
+            }
+            for i, op in enumerate(operation_ids)
+        }
+        doc = {"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": paths}
+        return yaml.safe_dump(doc).encode()
+
+    refused = {
+        "long": (("a" * 57,), "tool-name.length"),
+        "clash": (("list__a", "list__b"), "tool-name.normalization-collision"),
+    }
+    for name, (ids, code) in refused.items():
+        r = upload_backend(client, name, f"{name}.yaml", body=spec(*ids))
+        assert r.status_code == 422, r.text
+        verdict = r.json()["detail"]["verdict"]
+        assert (verdict["level"], code in codes(verdict)) == ("error", True), verdict
+    r = upload_backend(client, "fits", "fits.yaml", body=spec("a" * 56))
+    assert r.status_code == 201, r.text
+
+
 # -- compute_verdict 단위 ----------------------------------------------------------
 
 

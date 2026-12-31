@@ -357,23 +357,37 @@ def test_view_missing_is_404_and_manage_missing_is_403(client):
     with as_principal(client, "viewer-other", rbac.VIEWER, tenant=OTHER):
         [row] = client.get(SK, headers=T2).json()
         assert row["tenant"] == "default"
-        assert row["permissions"] == {"view": True, "consume": False, "manage": False}
+        assert row["permissions"] == {
+            "view": True,
+            "consume": False,
+            "manage": False,
+            "owner": False,
+        }
     with as_principal(client, "dev-other", rbac.DEVELOPER, tenant=OTHER):
         row = client.get(f"{SK}/{skill['id']}", headers=T2).json()
-        assert row["permissions"] == {"view": True, "consume": True, "manage": False}
+        assert row["permissions"] == {
+            "view": True,
+            "consume": True,
+            "manage": False,
+            "owner": False,
+        }
         r = client.patch(f"{SK}/{skill['id']}", json={"display_name": "x"}, headers=T2)
         assert r.status_code == 403 and r.json()["detail"]["action"] == "manage"
         assert revise_skill(client, skill, "# x\n", expect=1, headers=T2).status_code == 403
         assert client.delete(f"{SK}/{skill['id']}", headers=T2).status_code == 403
 
 
-def test_manage_stays_in_the_owner_tenant(client):
+def test_manage_stays_in_the_owner_tenant(client, mongo):
     skill = created_skill(client)
     for tenants in ([OTHER], ["*"]):
         r = _share(client, skill, manage={"tenants": tenants})
         assert detail_code(r) == (422, "cross_tenant_manage_unsupported"), tenants
     assert _share(client, skill, manage={"tenants": ["default"]}).status_code == 200
-    # 넓히기는 skill:share 이고 좁히기는 manage 면 된다
+    # 정책은 소유자와 tenant-admin 이 고친다 (P91 5.3절). 넓히기는 거기에 skill:share 가 더 든다
+    with as_principal(client, "other-dev", rbac.DEVELOPER):
+        r = _share(client, skill, view={"tenants": [OTHER]})
+        assert r.status_code == 403 and r.json()["detail"]["action"] == "owner"
+    mongo.skills.update_one({"_id": skill["id"]}, {"$set": {"owner": "dev"}})
     with as_principal(client, "dev", rbac.DEVELOPER):
         r = _share(client, skill, view={"tenants": [OTHER]})
         assert r.status_code == 403 and r.json()["detail"]["scope"] == "skill:share"

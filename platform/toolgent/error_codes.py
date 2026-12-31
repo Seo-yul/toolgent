@@ -224,6 +224,8 @@ STATUS: dict[str, int] = {
     "invalid_manifest": 422,
     "invalid_minify_options": 422,
     "invalid_name": 422,
+    # 새 소유자가 그 테넌트의 developer 이상인 멤버가 아니다 (P91 5.3절)
+    "invalid_owner": 422,
     "invalid_purpose": 422,
     "invalid_request": 422,
     "invalid_resources": 422,
@@ -296,6 +298,10 @@ STATUS: dict[str, int] = {
     # SSE 로만 말하는 외부 MCP 서버다. 허브는 streamable HTTP 서버만 받는다 (P54b 15절 3)
     "outside_sse_unsupported": 422,
     "overrides_invalid": 409,
+    # 게시한 MCP Server·Gateway·Agent 의 항목은 원본의 소유자를 따른다. 원본을 넘긴다 (P91 5.1절)
+    "owner_follows_source": 409,
+    # 테넌트가 없는 플랫폼 항목에는 소유자가 없다 (P91 5.1절)
+    "owner_unsupported": 422,
     "password_change_required": 403,
     "payload_too_large": 413,
     "pgvector_missing": 422,
@@ -386,6 +392,8 @@ STATUS: dict[str, int] = {
     "secret_not_shareable": 422,
     # TOOLGENT_SERVICE_ACCOUNTS=off 인 배포본에서 서비스 어카운트를 넓히려 했다 (P53b 6.7절)
     "service_accounts_off": 409,
+    # 닫힌 대화에 결정을 보냈다. 런타임의 결정과 같은 답이다 (P90 5.5절)
+    "session_closed": 410,
     "session_not_found": 404,
     "signer_unavailable": 503,
     "skill_limit": 409,
@@ -450,6 +458,8 @@ STATUS: dict[str, int] = {
     "unknown_hub_item": 422,
     "unknown_ingress_class": 422,
     "unknown_issuer": 422,
+    # 목록에 새로 넣은 사람이 그 테넌트의 멤버가 아니다. `people` 이 그 사람들이다 (P91 5.4절)
+    "unknown_person": 422,
     "unknown_provider": 422,
     "unknown_revision": 409,
     "unknown_spec_version": 422,
@@ -470,6 +480,8 @@ STATUS: dict[str, int] = {
     "url_scheme": 422,
     "url_unresolvable": 422,
     "url_userinfo": 422,
+    # 그 종류는 대화 목록(use)을 아직 받지 않는다. Gateway 는 P91b 에서 받는다 (P91 5.2절)
+    "use_unsupported": 422,
     # FastAPI 의 검증 응답(코드 없는 목록)을 감사 기록·비서·화면이 부르는 이름이다
     "validation_error": 422,
     "verdict_error": 422,

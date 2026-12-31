@@ -36,7 +36,7 @@ function readCheckLevels(): Map<string, string> {
 describe("verify check dictionary", () => {
   it("has the same ids and severities as CHECK_LEVELS in verdict.py", () => {
     const levels = readCheckLevels();
-    expect(levels.size).toBe(21);
+    expect(levels.size).toBe(22);
     expect(new Set(CHECK_IDS)).toEqual(new Set(levels.keys()));
     for (const [id, level] of levels) expect(describeCheck(ko, id).severity, id).toBe(level);
   });
@@ -121,7 +121,7 @@ function restResults(): CheckResult[] {
 describe("CheckResultsTable", () => {
   it("renders group headers, titles, severity badges and the summary line", () => {
     render(<CheckResultsTable results={soapResults} kind="soap" />);
-    expect(screen.getByTestId("report-summary")).toHaveTextContent("21개 검사 중 pass 18 · warn 1 · fail 0 · skip 2");
+    expect(screen.getByTestId("report-summary")).toHaveTextContent("22개 검사 중 pass 19 · warn 1 · fail 0 · skip 2");
     // roundtrip 이 skip 이라 도구 개수 문장은 없다
     expect(screen.getByTestId("report-summary")).not.toHaveTextContent("Tool");
     for (const g of ["document", "tool-name", "tool-description", "x-soap", "deep"]) {
@@ -166,7 +166,7 @@ describe("CheckResultsTable", () => {
   it("collapses x-soap for REST specs, opens fail rows and renders roundtrip tools as a table", async () => {
     const user = userEvent.setup();
     render(<CheckResultsTable results={restResults()} kind="rest" />);
-    expect(screen.getByTestId("report-summary")).toHaveTextContent("21개 검사 중 pass 20 · warn 0 · fail 1");
+    expect(screen.getByTestId("report-summary")).toHaveTextContent("22개 검사 중 pass 21 · warn 0 · fail 1");
     expect(screen.getByTestId("report-summary")).toHaveTextContent("Tool 2개가 생깁니다");
 
     const soapGroup = screen.getByTestId("check-group-x-soap");

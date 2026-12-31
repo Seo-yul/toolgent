@@ -2,8 +2,9 @@
  * 자동 실행 (P41)의 화면 규칙. 상태와 까닭의 말, 배지 색, 누가 무엇을 할 수 있는지, 실행이 켜져 있는지다. 말은 사전의 `runs` 와
  * 다시 쓰는 다른 영역의 말이다(phase-41 "Screen text" 의 reused keys).
  *
- * 서버 규칙은 platform/toolgent/api/agent_runs.py 다. 읽기는 agent:read, 일정·트리거·지금 실행은 agent:write 와 agent:chat,
- * 실행 멈춤은 그 실행의 묶인 사람과 agent:approve 다. 실행의 대화는 묶인 사람과 agent:approve 만 연다.
+ * 서버 규칙은 platform/toolgent/api/agent_runs.py 다. 읽기는 agent:read, 일정·트리거·지금 실행은 agent:write 와 agent:chat 에
+ * 그 Agent 의 편집 권한이다. 실행 멈춤과 실행의 대화는 그 실행의 묶인 사람과 그 Agent 의 승인자(agent:approve 와 편집 권한, P91
+ * 5.5절, lib/ownership.ts `isApprover`)만 한다.
  */
 import { useQuery } from "@tanstack/react-query";
 
@@ -13,12 +14,17 @@ import type { AgentRun, AgentRunStatus, MeOut, RunSchedule, RunSourceKind, RunTr
 import type { BadgeProps } from "@/components/ui/badge";
 import type { Messages } from "@/i18n";
 import { type AuthMode, hasScope } from "@/lib/auth";
+import { isApprover } from "@/lib/ownership";
 import { MY_RUNS_AS_ME_KEY } from "@/lib/queryKeys";
 import { ownValue } from "@/lib/utils";
 
-/** 묶인 사람이 접근을 잃어 멈춘 소스의 까닭과, oidc 모드의 긴 한도를 넘은 원인 (platform services/runs/person.py). */
+/**
+ * 묶인 사람이 접근을 잃어 멈춘 소스의 까닭과, oidc 모드의 긴 한도를 넘은 원인, 그 Agent 의 편집 목록에 없는 원인
+ * (platform services/runs/person.py).
+ */
 const LOST_ACCESS = "acts_as_lost_access";
 const CAUSE_UNCONFIRMED = "unconfirmed";
+const CAUSE_ACCESS = "access";
 
 /** 아직 움직이는 실행. 멈출 수 있고, 목록이 이것이 있는 동안 다시 읽는다. */
 export const OPEN_RUN_STATUSES: ReadonlySet<AgentRunStatus> = new Set<AgentRunStatus>(["starting", "running", "waiting_approval"]);
@@ -56,9 +62,9 @@ export function canWriteRuns(me: MeOut | null, tenant: string, mode: AuthMode): 
   return mode === "header" || (me?.memberships.some((m) => m.tenant === tenant) ?? false);
 }
 
-/** 실행의 대화를 열고 실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 agent:approve 다. */
-export function canFollowRun(run: Pick<AgentRun, "acts_as">, me: MeOut | null, tenant: string): boolean {
-  return (me !== null && run.acts_as.sub === me.sub) || hasScope(me, tenant, "agent:approve");
+/** 실행의 대화를 열고 실행을 멈출 수 있는가. 그 실행의 묶인 사람이거나 그 Agent 의 승인자다. manage 는 그 Agent 의 `permissions.manage` 다. */
+export function canFollowRun(run: Pick<AgentRun, "acts_as">, me: MeOut | null, tenant: string, manage: boolean): boolean {
+  return (me !== null && run.acts_as.sub === me.sub) || isApprover(me, tenant, manage);
 }
 
 export function runStatusText(t: Messages, run: Pick<AgentRun, "status" | "count">): string {
@@ -162,7 +168,9 @@ export function actsAsText(t: Messages, actsAs: AgentRun["acts_as"]): string {
 
 /**
  * 일정이나 트리거가 멈춘 까닭의 문장. 손으로 멈춘 것은 상태만 보이므로 null 이다. 만료는 멈춤 표시 없이도 지났으면 만료다. 묶인
- * 사람이 oidc 모드의 긴 한도(confirmDays 날)를 넘어 멈췄으면(`paused_cause` 가 unconfirmed) 그것을 말한다(P53b 6.3절).
+ * 사람이 oidc 모드의 긴 한도(confirmDays 날)를 넘어 멈췄으면(`paused_cause` 가 unconfirmed) 그것을 말한다(P53b 6.3절). 묶인 사람이
+ * 그 Agent 의 편집할 수 있는 사람에 들어 있지 않아 멈췄으면(`paused_cause` 가 access, 까닭은 prerequisites_failed) 그것을 말한다
+ * (P91 5.5절).
  */
 export function pausedReasonText(
   t: Messages,
@@ -173,6 +181,7 @@ export function pausedReasonText(
   const r = t.runs.pausedReason;
   if (!source.paused) return Date.parse(source.expires_at) <= now ? r.expired : null;
   if (source.paused_reason === LOST_ACCESS && source.paused_cause === CAUSE_UNCONFIRMED) return r.actsAsUnconfirmed(confirmDays);
+  if (source.paused_cause === CAUSE_ACCESS) return r.actsAsNotEditor;
   const table: Record<string, string> = {
     acts_as_lost_access: r.actsAsLostAccess,
     agent_changed: r.agentChanged,

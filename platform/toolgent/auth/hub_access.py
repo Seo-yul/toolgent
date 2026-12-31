@@ -96,14 +96,26 @@ def _in_boundary(tenant: str, owner: str, s: Subjects) -> bool:
     return tenant == owner or ALL_TENANTS in s.tenants or tenant in s.tenants
 
 
-def _subject_matches(principal: Principal, tenant: str, action: str, s: Subjects) -> bool:
-    roles = principal.roles_in(tenant)
-    if s.empty_subjects:
-        need = DEFAULT_MIN_ROLE[action]
-        return any(rbac.role_at_least(r, need) for r in roles)
-    if any(rbac.role_at_least(r, need) for need in s.roles for r in roles):
+def holds_role(principal: Principal, tenant: str, need: str) -> bool:
+    """principal 이 tenant 에서 need 이상의 role 을 갖는가."""
+    return any(rbac.role_at_least(r, need) for r in principal.roles_in(tenant))
+
+
+def roles_or_groups_match(
+    principal: Principal, tenant: str, roles: Iterable[str], groups: Iterable[str]
+) -> bool:
+    """주체 조건이 맞는가. tenant 에서의 role 이 roles 가운데 하나 이상이거나 토큰의 그룹이
+    groups 와 겹치면 맞다 (OR). 빈 조건의 기본 role 은 부르는 쪽이 본다. 허브 정책과 여섯 종류의
+    기록(`object_access`)이 함께 쓴다."""
+    if any(holds_role(principal, tenant, need) for need in roles):
         return True
-    return bool(set(s.groups) & set(principal.groups))
+    return bool(set(groups) & set(principal.groups))
+
+
+def _subject_matches(principal: Principal, tenant: str, action: str, s: Subjects) -> bool:
+    if s.empty_subjects:
+        return holds_role(principal, tenant, DEFAULT_MIN_ROLE[action])
+    return roles_or_groups_match(principal, tenant, s.roles, s.groups)
 
 
 def can(principal: Principal, tenant: str, item: HasAccess, action: Action) -> bool:
@@ -228,18 +240,10 @@ def validate_access(
     normalized = Access()
     for action in ACTIONS:
         s = new.subjects(action)
-        tenants = _dedupe(s.tenants)
-        roles = _dedupe(s.roles)
-        groups = _dedupe(s.groups)
-        bad = [r for r in roles if r not in rbac.ROLES]
-        if bad:
-            raise AccessError(
-                422,
-                "invalid_role",
-                f"{action}.roles: unknown role(s) {', '.join(bad)}",
-                action=action,
-                roles=bad,
-            )
+        tenants = dedupe(s.tenants)
+        roles = dedupe(s.roles)
+        groups = dedupe(s.groups)
+        check_roles(action, roles, AccessError)
         foreign = _foreign(tenants, owner_tenant)
         if foreign and action not in cross_tenant:
             raise _cross_tenant_error(action, cross_tenant, sorted(foreign))
@@ -284,7 +288,22 @@ def _cross_tenant_error(
     )
 
 
-def _dedupe(values: list[str]) -> list[str]:
+def check_roles(action: str, roles: Iterable[str], error_cls: type[ServiceError]) -> None:
+    """roles 는 `rbac.ROLES` 안의 값이다. 아니면 error_cls 의 422 `invalid_role` 이다. 허브 정책과
+    여섯 종류의 기록이 함께 쓴다."""
+    bad = [r for r in roles if r not in rbac.ROLES]
+    if bad:
+        raise error_cls(
+            422,
+            "invalid_role",
+            f"{action}.roles: unknown role(s) {', '.join(bad)}",
+            action=action,
+            roles=bad,
+        )
+
+
+def dedupe(values: Iterable[str]) -> list[str]:
+    """앞뒤 공백을 떼고 빈 값과 겹친 값을 버린다. 처음 나온 순서를 지킨다."""
     out: list[str] = []
     for v in values:
         v = v.strip()

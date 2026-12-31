@@ -167,19 +167,28 @@ def _files_url(agent_id: str, sid: str = "s1", path: str | None = None) -> str:
     return url if path is None else f"{url}/{path}"
 
 
-def test_files_follow_the_session_detail_rules(client, fake_clusters, mongo):
-    """주체는 호출자 sub 이고 agent:approve 가 있으면 승인자 헤더를 붙여 남의 세션도 읽는다.
-    approve 가 없는 viewer 는 헤더 없이 가서 남의 세션이 런타임의 403 이다. 목록은 런타임이 더한
-    칸까지 그대로다."""
+def test_files_are_for_the_people_who_read_the_conversation(client, fake_clusters, mongo):
+    """주체는 호출자 sub 이다. 승인자 헤더는 열린 허락으로 그 세션을 읽는 사람에게만 붙으므로,
+    agent:approve 가 있어도 허락이 없으면 남의 세션은 런타임의 403 이다. 소유자가 공유하면 헤더를
+    붙여 읽는다. approve 가 없는 viewer 는 공유가 있어도 헤더 없이 가서 403 이다. 목록은 런타임이
+    더한 칸까지 그대로다."""
     agent = deployed_agent(client, fake_clusters, mongo, features=FILES_FEATURES)
     add_session_files(agent.runtime)
+
+    assert detail_code(client.get(_files_url(agent.id, "other"))) == (403, "not_session_owner")
+    refused = client.get(_files_url(agent.id, "other", "reports/a.md"))
+    assert detail_code(refused) == (403, "not_session_owner")
+    assert all(APPROVER_HEADER.lower() not in c["headers"] for c in _file_calls(agent.runtime))
+    with as_principal(client, "someone-else", rbac.VIEWER):
+        assert client.put(f"{agent.url}/sessions/other/share").status_code == 200
+    before = len(_file_calls(agent.runtime))
 
     r = client.get(_files_url(agent.id, "other"))
     assert r.status_code == 200, r.text
     assert r.json()["later"] is True and r.json()["files"][0]["later"] is True
     assert [row["origin"] for row in r.json()["files"]] == ["upload", "agent"]
     assert client.get(_files_url(agent.id, "other", "reports/a.md")).status_code == 200
-    for call in _file_calls(agent.runtime):
+    for call in _file_calls(agent.runtime)[before:]:
         assert call["params"] == {"user_sub": "header"}
         assert call["headers"][APPROVER_HEADER.lower()] == "1"
 

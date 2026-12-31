@@ -31,6 +31,7 @@ from toolgent.auth.cedar import (
 from toolgent.auth.hub_access import (
     Access,
 )
+from toolgent.auth.object_access import person_owner
 from toolgent.auth.principal import Principal
 from toolgent.auth.rbac import ROLES_CLAIM
 from toolgent.auth.rule_cedar import closing_forbid, consumer_clause, published_fence
@@ -1160,6 +1161,8 @@ class GatewayService(ExposureValidationMixin, BaseInstanceService[Gateway]):
             revisions=[GatewayRevision(revision=1, **spec.model_dump())],
             exposure=exposure_from_input(exposure),
             updated_by=user_sub,
+            # 만든 사람이 소유자다. 복제본도 이 길로 온다 (P91 5.1절)
+            owner=person_owner(user_sub),
         )
         if spec.code_mode:
             sample = await self.validator.definition_sample(

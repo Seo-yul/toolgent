@@ -8,9 +8,10 @@
   런타임이 어차피 그 사람을 거절한다.
 - **결정**은 결정자, 결정의 입력, 소유자 검사로 정한다. 소유자가 결정하면 소유자 자신이다. 승인자가
   입력 없이(승인과 글 없는 거절만) 결정하면 기록의 소유자로 열고 승인자를 `decided_by` 에 적는다.
-  소유자가 검사를 지나지 못하거나, 결정에 승인자의 입력이 있거나, 기록이 없으면 승인자 자신의
-  위임이고 기록의 소유자가 있으면 `session_owner` 에 적는다. 어느 재개도 Agent 의 이름으로 돌아가지
-  않는다.
+  그 소유자가 그 Agent 와 대화할 수 없으면 403 `forbidden`(`action: use`)으로 거절한다 (P91
+  5.5절). 소유자가 다른 검사를 지나지 못하거나, 결정에 승인자의 입력이 있거나, 기록이 없으면 승인자
+  자신의 위임이고 기록의 소유자가 있으면 `session_owner` 에 적는다. 어느 재개도 Agent 의 이름으로
+  돌아가지 않는다.
   다른 Agent 가 부른 실행의 세션이면 어느 위임이든 그 실행이 적어 둔 뿌리 턴의 한도 종류
   (`long_bound`)를 싣는다 (P46 6.4절).
 - **소유자 기록**은 런타임이 턴을 받아들였을 때만 적는다. 요청에 세션 id 가 없었거나 답의
@@ -35,6 +36,7 @@ from typing import Any
 
 import anyio
 
+from toolgent.auth.object_access import ObjectAccessError
 from toolgent.auth.principal import Principal, token_username
 from toolgent.services.agent_runtime import ProxyResponse
 from toolgent.services.turn_grants import (
@@ -166,6 +168,13 @@ class TurnDelegation:
             # 런타임이 소유자도 승인자도 아닌 결정을 거절한다
             return TurnPlan(doc, session_id, at)
         if not holds_input(decisions):
+            if not await self.grants.may_turn(record.sub, doc):
+                raise ObjectAccessError(
+                    403,
+                    "forbidden",
+                    "the session's owner may not chat with this agent",
+                    action="use",
+                )
             outcome = await self.grants.open(
                 agent=doc,
                 person=owner_person(record),

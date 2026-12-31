@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from toolgent.api.schemas import DeleteResponse
+from toolgent.api.schemas.owners import OwnedFields
 from toolgent.api.schemas.spec_generator import SpecChange
 
 
@@ -20,7 +21,7 @@ class ReportSummary(BaseModel):
     summary: dict[str, Any] | None = None
 
 
-class BackendAPISummary(BaseModel):
+class BackendAPISummary(OwnedFields):
     """목록·단건·PATCH 응답. kind 이하 4개는 버전이 있을 때만 들어간다(없으면 키가 없다)."""
 
     model_config = ConfigDict(extra="forbid")

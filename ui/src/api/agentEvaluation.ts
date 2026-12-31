@@ -2,8 +2,8 @@
  * Agent 의 되돌리기와 평가 (P45, D109). 플랫폼 `api/agents.py` 의 되돌리기와 리비전 목록, `api/agent_evaluation.py` 의 세트,
  * 사례, 실행, 배포 게이트를 부른다.
  *
- * 범위는 서버가 본다. 세트와 사례, 실행의 판정 읽기는 남의 대화를 읽는 `agent:approve` 이고, 세트와 사례의 쓰기는 `agent:write`
- * 를, 실행의 시작과 취소와 게이트는 `agent:deploy` 를 더한다. 실행 하나의 결과 내용은 시작한 사람만 받는다(9절). 되돌리기는
+ * 범위는 서버가 본다. 세트와 사례, 실행의 판정 읽기는 그 Agent 의 승인자(`agent:approve` 와 그 Agent 의 편집 권한, P91 5.5절)이고,
+ * 세트와 사례의 쓰기는 `agent:write` 를, 실행의 시작과 취소와 게이트는 `agent:deploy` 를 더한다. 실행 하나의 결과 내용은 시작한 사람만 받는다(9절). 되돌리기는
  * `agent:write` 와 `agent:deploy` 이고, 배포 게이트가 막으면 409 `evaluation_required` 에 까닭을 싣는다(12절).
  */
 import { api, unwrap } from "./client";

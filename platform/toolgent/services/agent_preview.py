@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from pymongo.errors import DuplicateKeyError
 
+from toolgent.auth.object_access import person_principal
 from toolgent.auth.principal import Principal
 from toolgent.config import Settings
 from toolgent.errors import ServiceError, retry_after_header
@@ -425,7 +426,7 @@ class AgentPreviews:
         """역할이 낮아진 사람의 훅(`AccessRevoker.on_role_lowered`). 그 테넌트에서 `agent:deploy`
         를 잃었으면 그 테넌트의 미리 보기를 끝낸다. scope 는 요청의 주체와 같은 규칙으로 센다
         (`Principal.scopes_in`, platform-admin 의 `*` 줄 포함)."""
-        person = Principal(sub=sub, memberships=await self.memberships.list_for_sub(sub))
+        person = person_principal(sub, await self.memberships.list_for_sub(sub), None)
         if DEPLOY_SCOPE in person.scopes_in(tenant):
             return 0
         return await self.end_for_person(sub, tenant)

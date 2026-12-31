@@ -5,7 +5,8 @@
 - 트레이스: 실행 하나의 span(실행, 모델, Tool, 서브에이전트, 임베딩)과 점 이벤트다. 모델 span 은 그
   호출의 원장 행 금액을 받는다. 게이트웨이 경로의 행은 게이트웨이의 토큰과 우리 가격이다. 실행의
   `turn_start`·`turn_end` 는 따로 읽어 늘 들고, 나머지 이벤트는 3,000개, span 은 1,000개까지다.
-  넘으면 `truncated_by` 가 넘은 상한이다. 본문은 기록됐을 때만 있다
+  넘으면 `truncated_by` 가 넘은 상한이다. 본문은 기록됐을 때만 있다. 그 대화를 읽지 못하는
+  사람에게는 본문을 뺀다(`without_bodies`, `visible_event`, P90 5.6절)
 - 금액: 세션 목록의 `cost_usd` 는 원장 행을 (Agent, 세션)으로 더한다. 세션·턴·트레이스의 호출이
   모두 가격 규칙이 없으면 0 이 아니라 null 이다
 """
@@ -22,6 +23,7 @@ from toolgent.services.telemetry.normalize import (
     PREVIEW_ID_KEY,
     TURN_END,
     TURN_START,
+    WEB_GUARD,
     call_failed,
     run_failed,
     span_kind,
@@ -46,6 +48,11 @@ TRUNCATED_SPANS = "spans"
 TRUNCATED_EVENTS = "events"
 # span 과 점 이벤트의 attributes 에서 빼는 칸. 문서의 제 칸으로 이미 있다
 _PLACED = frozenset(AGENT_EVENT_FIELDS) | frozenset(BODY_KEYS)
+# 본문은 아니지만 사람이 물은 것에서 나오는 이벤트의 칸이다(P90 5.6절). 본문과 함께 대화를 읽지
+# 못하는 사람에게서 뺀다
+DERIVED_CONTENT: dict[str, frozenset[str]] = {WEB_GUARD: frozenset({"host"})}
+BODY_HIDDEN = "body_hidden"
+BODIES_HIDDEN = "bodies_hidden"
 
 
 def usage_row(sums: Mapping[str, Any]) -> dict[str, Any]:
@@ -172,10 +179,42 @@ class AgentTraces:
 
 
 def visible_event(row: dict[str, Any], *, bodies: bool) -> dict[str, Any]:
-    """이벤트 목록의 한 건. 본문은 bodies 일 때만 둔다."""
+    """이벤트 목록의 한 건. bodies 가 아니면 본문과 사람이 물은 것에서 나온 칸(`DERIVED_CONTENT`)을
+    빼고, 뺀 본문이 있었으면 `body_hidden` 을 단다."""
     if bodies:
         return row
-    return {k: v for k, v in row.items() if k != BODY}
+    out = {k: v for k, v in row.items() if k != BODY}
+    if row.get(BODY):
+        out[BODY_HIDDEN] = True
+    data = row.get("data")
+    if isinstance(data, dict):
+        out["data"] = _without_derived(row.get("event"), data)
+    return out
+
+
+def without_bodies(trace: dict[str, Any]) -> dict[str, Any]:
+    """대화를 읽지 못하는 사람이 받는 트레이스다(P90 5.6절). span 과 점의 본문, 점의 사람이 물은
+    것에서 나온 칸을 빼고 `bodies_hidden` 을 단다."""
+    root = trace["root"]
+    return {
+        **trace,
+        "root": None if root is None else _bodiless(root),
+        "spans": [_bodiless(span) for span in trace["spans"]],
+        "points": [
+            {**_bodiless(p), "attributes": _without_derived(p["event"], p["attributes"])}
+            for p in trace["points"]
+        ],
+        BODIES_HIDDEN: True,
+    }
+
+
+def _bodiless(item: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in item.items() if k != BODY}
+
+
+def _without_derived(event: Any, fields: dict[str, Any]) -> dict[str, Any]:
+    hidden = DERIVED_CONTENT.get(event) if isinstance(event, str) else None
+    return {k: v for k, v in fields.items() if k not in hidden} if hidden else fields
 
 
 def _turn(turn_id: str, rows: list[dict[str, Any]], cost: dict[str, Any] | None) -> dict[str, Any]:

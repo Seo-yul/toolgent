@@ -82,6 +82,8 @@ export const runs = {
     actsAsLostAccess: "실행 이름의 사용자가 이 Agent 를 더 쓸 수 없어 멈췄습니다. 다시 시작하면 다시 시작한 사람의 이름으로 실행합니다.",
     actsAsUnconfirmed: (days: number): string =>
       `실행 이름의 사용자가 ${days}일 동안 Toolgent 에 로그인하지 않아 멈췄습니다. 그 사용자가 로그인한 뒤 다시 시작해 주세요.`,
+    /** 실행 이름의 사용자가 그 Agent 의 편집할 수 있는 사람에 들어 있지 않다(P91 5.5절, paused_cause access). */
+    actsAsNotEditor: "실행 이름의 사용자가 이 Agent 의 편집할 수 있는 사람에 들어 있지 않아 멈췄습니다. 다시 시작하면 다시 시작한 사람의 이름으로 실행합니다.",
     agentChanged: "다른 사람이 Agent 를 다시 배포해 멈췄습니다. 바뀐 Agent 를 확인한 뒤 다시 시작해 주세요.",
     agentUndeployed: "Agent 가 배포 해제되어 멈췄습니다.",
     expired: "만료되어 멈췄습니다. 다시 시작하면 만료일이 새로 정해집니다.",

@@ -199,10 +199,7 @@ def _remember(
     pending_sub: str = "alice",
 ) -> list[ApprovalChoice]:
     plan = TurnPlan(doc, session_id, utcnow(), confirms=ALICE if owner else None)
-
-    async def pending() -> dict[str, Any]:
-        return {"user_sub": pending_sub, "action_requests": actions}
-
+    pending = {"user_sub": pending_sub, "action_requests": actions}
     return asyncio.run(_service().to_remember(plan, decisions, pending))
 
 
@@ -243,16 +240,6 @@ def test_each_refusal_of_remember() -> None:
     assert "image" in _refused(old, APPROVE)
     both = [*APPROVE, *REJECT]
     assert "both" in _refused(doc, both, actions=[*ASKED, *ASKED])
-
-
-def test_a_non_owner_is_refused_before_the_pending_request_is_read() -> None:
-    plan = TurnPlan(_deployed(_spec()), "s1", utcnow())
-
-    async def pending() -> dict[str, Any]:
-        raise AssertionError("the runtime must not be asked")
-
-    with pytest.raises(ServiceError):
-        asyncio.run(_service().to_remember(plan, APPROVE, pending))
 
 
 CARD_ACTIONS = [
@@ -407,15 +394,14 @@ def test_pending_offers_remember_choices_only_to_the_owner(client, fake_clusters
     r = client.get(f"{AG}/{agent.id}/sessions/s1/pending")
     assert r.status_code == 200, r.text
     assert r.json().get("remember_options") is None, "소유자 기록이 없으면 고를 것이 없다"
-    # 기억하겠다는 결정도 런타임에 가기 전에 거절한다. 소유자를 확인하기 전에는 대기 요청도 읽지
-    # 않는다
+    # 기억하겠다는 결정도 결정을 보내기 전에 거절한다. 결정자를 가르려고 대기 요청만 한 번 읽는다
     before = len(agent.runtime.state.calls)
     remember = {"decisions": [{"type": "approve", "remember": "approve"}]}
     r = client.post(f"{AG}/{agent.id}/sessions/s1/decisions", json=remember)
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["code"] == REMEMBER_REFUSED and "owner" in detail["detail"]
-    assert agent.runtime.state.calls[before:] == []
+    assert [c["path"] for c in agent.runtime.state.calls[before:]] == ["/sessions/s1/pending"]
     assert mongo["approval_choices"].count_documents({}) == 0
     _seed_owner(client, agent.id, "s1", "header")
     body = client.get(f"{AG}/{agent.id}/sessions/s1/pending").json()

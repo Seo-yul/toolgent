@@ -68,6 +68,12 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["runtime"]
 
+[tool.uv]
+# orjson 은 3.13.0(최신)까지 힙을 넘어 쓰는 결함이 고쳐지지 않았다(CVE-2026-120506, CVE-2026-111186).
+# Redis 체크포인터가 대화를 이것으로 직렬화하므로 깔지 않고, 표준 json 으로 만든 runtime/orjson_shim.py 가
+# 그 이름을 대신한다. 고친 판이 나오면 이 줄과 그 모듈을 함께 뺀다
+override-dependencies = ["orjson ; python_version < '3'"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"

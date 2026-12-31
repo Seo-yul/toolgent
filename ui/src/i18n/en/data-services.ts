@@ -19,6 +19,7 @@ export const dataServices: Messages["dataServices"] = {
     db: "DB number",
     dbHint: "The Redis DB number. It must be 0 for an Agent's memory, because RediSearch builds indexes only in db 0.",
     usernameHint: "The account used to connect. The password goes into a K8s Secret and is not shown here again.",
+    shared: "Every MCP Server, Agent and Knowledge Base that uses this Database connects with this one account, whoever calls it.",
     host: "Host",
     port: "Port",
     username: "Username",

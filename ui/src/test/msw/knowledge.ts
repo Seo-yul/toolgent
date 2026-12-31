@@ -9,9 +9,10 @@ import { HttpResponse, type HttpHandler } from "msw";
 import type { KnowledgeBase, KnowledgeDocument } from "@/api/types";
 import { DOCUMENT_ACCEPT, EMBEDDING_DIMENSIONS } from "@/lib/knowledge";
 
-import { NOW, apiError, docStore, http, record } from "./core";
+import { NOW, apiError, docStore, http, ownedFixture, record } from "./core";
 
 export const kbFaq: KnowledgeBase = {
+  ...ownedFixture(),
   id: "kb-faq",
   tenant: "default",
   name: "faq",
@@ -30,6 +31,7 @@ export const kbFaq: KnowledgeBase = {
 };
 
 export const kbOrphan: KnowledgeBase = {
+  ...ownedFixture(),
   id: "kb-orphan",
   tenant: "default",
   name: "old-notes",

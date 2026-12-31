@@ -46,6 +46,8 @@ UNTYPED = {
         "delete",
         f"{API_PREFIX}/agents/{{agent_id}}/sessions/{{session_id}}/turns/{{turn_id}}/feedback",
     ),
+    # 세션의 공유 끝내기(P90 5.3절)는 본문 없이 204 다
+    ("delete", f"{API_PREFIX}/agents/{{agent_id}}/sessions/{{session_id}}/share"),
     # 보내지 않은 첨부 업로드 지우기(P36)는 본문 없이 204 다
     ("delete", f"{API_PREFIX}/agents/{{agent_id}}/uploads/{{upload_id}}"),
     ("delete", f"{API_PREFIX}/agents/{{agent_id}}/preview/uploads/{{upload_id}}"),

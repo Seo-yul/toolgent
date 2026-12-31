@@ -19,13 +19,14 @@ import { hasRuntimeFeature } from "@/lib/runtimeFeatures";
 import { gateRefusal } from "./agent-evaluation";
 import { agentSessionState, resetAgentSessionState } from "./agent-sse";
 import { agentTemplateSupport, filledTemplateGraph, mockValidationContext } from "./agent-templates";
-import { NOW, apiError, docStore, http, record } from "./core";
+import { NOW, apiError, docStore, http, ownedFixture, record } from "./core";
 import { agentExposureOf } from "./exposure";
 import { hubAgentFixture, hubState } from "./hub";
 
 /** 배포까지 끝난 Agent. 대부분의 테스트가 이 모양에서 출발한다. */
 export function agentFixture(over: Partial<Agent> = {}): Agent {
   return {
+    ...ownedFixture(),
     id: "ag-support",
     tenant: "default",
     name: "support",

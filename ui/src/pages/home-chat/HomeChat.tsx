@@ -12,7 +12,7 @@
  *
  * 두 채팅을 한 부품으로 합치지 않는다(D35). 전사 복원·폴링·세션 목록·삭제·결정 종류가 전부 다르다. 에이전트 세션 목록은
  * `useAgentSessionList` 가 쥔다. 런타임이 `session_admin` 을 알리면 제목으로 검색하고 이름을 바꾸며 지운다(P36 4절). 지운
- * 대화가 열려 있었으면 시작 화면으로 돌아간다. 도는 리비전이 장기 기억을 쓰고 런타임이 `memory_files` 를 알리면 목록 아래에
+ * 대화가 열려 있었으면 시작 화면으로 돌아간다. 같은 메뉴에서 대화를 개발자에게 공유하고 끝낸다(P90). 도는 리비전이 장기 기억을 쓰고 런타임이 `memory_files` 를 알리면 목록 아래에
  * "이 에이전트가 기억하는 것" 단추가 서고 내 기억 서랍을 연다(P36 8절).
  * 대화 화면의 안쪽은 `AssistantPanel(variant="home")` 과 `ChatPanel` 로 갈라 두고, 입력칸(`Composer`)만
  * 같은 부품을 각자 꽂는다. 세션은 첫 메시지에서 만든다. 화면을 여는 것만으로 세션이 생기면 폭증한다.
@@ -56,6 +56,8 @@ import { useAgentSessionList } from "./useAgentSessionList";
 
 /** 고르개의 어시스턴트 항목 값. 인스턴스 id 와 섞이지 않게 uuid 가 아닌 것을 쓴다. */
 export const ASSISTANT_VALUE = "assistant";
+/** 대화할 수 있는 Agent 가 없다는 줄의 값. 고를 수 없는 항목이라 어떤 id 와도 겹치지 않으면 된다. */
+const NO_AGENT_VALUE = "no-agent";
 
 /** Chat 입구 노드가 정한 세션 TTL(초)이다. 없으면(옛 정의) null 이다. */
 function sessionTtlSeconds(agent: Agent | undefined): number | null {
@@ -150,6 +152,7 @@ export function HomeChatPage() {
     agentId: instance?.id ?? null,
     features,
     talking: Boolean(agentSessionId),
+    selected: agentSessionId,
     paused,
     onDeleted: (id) => {
       if (id === agentSessionId) newSession();
@@ -245,6 +248,12 @@ export function HomeChatPage() {
             {i.display_name || i.name}
           </option>
         ))}
+        {/* 서버는 대화할 수 있는 Agent 만 준다 (P91 5.5절). 하나도 없으면 고르개를 연 사람에게 그 까닭을 한 줄로 말한다 */}
+        {instances.isSuccess && !ready.length ? (
+          <option value={NO_AGENT_VALUE} disabled>
+            {text.noUsableAgent}
+          </option>
+        ) : null}
       </AgentPill>
       {instance ? <PhaseBadge phase={phase ?? instance.phase} testId="home-agent-phase" /> : null}
       {assistantSettled && !assistant.enabled ? (
@@ -321,7 +330,7 @@ export function HomeChatPage() {
                 empty={onAssistant ? text.empty.assistant : agentSessions.query ? text.empty.search : text.empty.agent}
                 note={onAssistant ? text.assistantSessionHint : sessionLifeHint(t, ttlSeconds, retentionDays)}
                 footer={memories}
-                notice={!onAssistant && instance && paused ? <SleepingNotice agentId={instance.id} text={t.agents.sleepingList} phase={phase} className="mx-0.5 text-xs" testId="home-sessions-sleeping" /> : undefined}
+                notice={!onAssistant && instance && paused ? <SleepingNotice agentId={instance.id} use text={t.agents.sleepingList} phase={phase} className="mx-0.5 text-xs" testId="home-sessions-sleeping" /> : undefined}
               />
             </div>
           ) : null}

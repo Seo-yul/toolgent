@@ -184,6 +184,7 @@ KEEP_EXTENSIONS_EXACT = frozenset(
         "x-pattern",
         "x-collectionFormat",
         "x-original-body-name",
+        "x-fractionDigits",
         "x-enum-varnames",
         "x-enum-descriptions",
         "x-example",
