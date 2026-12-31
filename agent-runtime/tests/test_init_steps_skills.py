@@ -380,13 +380,14 @@ def test_an_unreadable_error_body_keeps_the_status(
 
 def test_the_module_imports_only_the_standard_library() -> None:
     """init 은 런타임 이미지의 python 으로 돌지만 langchain 을 올릴 까닭이 없다. 자원 한도
-    (요청 16Mi, 한도 64Mi)를 지키는 것도 이것이다."""
+    (요청 16Mi, 한도 64Mi)를 지키는 것도 이것이다. orjson 은 표준 json 으로 만든
+    runtime/orjson_shim.py 다."""
     script = (
         "import json, sys\n"
         "before = set(sys.modules)\n"
         "import runtime.init_steps.skills\n"
         "added = {m.split('.')[0] for m in set(sys.modules) - before}\n"
-        "print(json.dumps(sorted(added - set(sys.stdlib_module_names) - {'runtime'})))\n"
+        "print(json.dumps(sorted(added - set(sys.stdlib_module_names) - {'runtime', 'orjson'})))\n"
     )
     result = subprocess.run(
         [sys.executable, "-c", script],

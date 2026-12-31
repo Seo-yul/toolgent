@@ -5,7 +5,8 @@
 서버가 그것에 닿는 모듈을 하나도 싣지 않을 때만 참이다. 그래서 서버의 모든 모듈을 `python -I` 로
 실은 뒤의 모듈 집합을 여기서 고정한다. 서버가 새 모듈을 실으면 이 시험이 실패하고, 그 모듈이 닿는
 라이브러리를 검토해 ALLOWED 에 더하거나 수용 목록의 statement 를 고친다. 서버가 닿는
-것(hashlib·hmac·ssl 의 OpenSSL, ctypes 의 libffi, libc)에는 statement 가 없어 그 발견은 막는다.
+것(hashlib·hmac·ssl 의 OpenSSL, ctypes 의 libffi, libc)에는 이 까닭의 statement 가 없어 그 발견은
+막는다.
 """
 
 from __future__ import annotations

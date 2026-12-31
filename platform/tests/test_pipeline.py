@@ -1,3 +1,5 @@
+import tempfile
+
 import pytest
 
 from tests.helpers.backend_apis import fixture_bytes
@@ -112,16 +114,18 @@ _HOST_XSD = """<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetName
 
 
 def test_wsdl_cannot_import_a_file_on_the_host(tmp_path):
-    # 올린 WSDL 이 서버의 다른 XSD 를 절대 경로로 가리켜도 그 내용이 스펙에 들어오지 않는다
-    # (spec2openapi 0.7.1 의 forbid_external). 오류에는 파일 이름만 남고 경로는 남지 않는다
+    # 올린 WSDL 이 서버의 다른 XSD 를 가리켜도 그 내용이 스펙에 들어오지 않는다(forbid_external).
+    # 오류에는 파일 이름만 남고 그 파일이나 변환이 쓴 임시 파일의 경로는 남지 않는다
     host_xsd = tmp_path / "private.xsd"
     host_xsd.write_text(_HOST_XSD)
-    wsdl = _IMPORTING_WSDL.format(location=host_xsd).encode()
-    with pytest.raises(PipelineError) as ei:
-        run(wsdl, filename="importing.wsdl")
-    assert ei.value.code == "conversion"
-    assert "private.xsd" in str(ei.value)
-    assert str(tmp_path) not in str(ei.value)
+    for location in (str(host_xsd), "../private.xsd", "private.xsd"):
+        wsdl = _IMPORTING_WSDL.format(location=location).encode()
+        with pytest.raises(PipelineError) as ei:
+            run(wsdl, filename="importing.wsdl")
+        assert ei.value.code == "conversion"
+        assert "private.xsd" in str(ei.value)
+        assert str(tmp_path) not in str(ei.value)
+        assert tempfile.gettempdir() not in str(ei.value)
 
 
 def test_soap_operation_names_are_the_names_fastmcp_exposes():

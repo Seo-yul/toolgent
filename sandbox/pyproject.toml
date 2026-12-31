@@ -12,7 +12,7 @@ dependencies = [
     "matplotlib>=3.10,<4",
     "openpyxl>=3.1,<4",
     "python-docx>=1.2,<2",
-    "pypdf>=6.21.4,<7",  # 6.21.3 이하는 HIGH CVE-2026-119203~119209 (플랫폼과 같은 하한)
+    "pypdf>=7.2.0,<8",  # 7.1 이하는 HIGH CVE-2026-150312 (플랫폼과 같은 하한)
     "pillow>=12,<14",
 ]
 
@@ -26,9 +26,9 @@ dev = [
 
 [tool.uv]
 # 묶음은 나온 지 두 주가 지난 판만 잠근다. 판을 올릴 때 이 날짜를 함께 옮기고 uv lock 을 다시 한다.
-# 보안 판이 그보다 새로우면 그 패키지만 날짜를 따로 둔다(pypdf 6.21.4 는 2026-10-28 에 나왔다)
+# 보안 판이 그보다 새로우면 그 패키지만 날짜를 따로 둔다(pypdf 7.4.0 은 2026-12-14 에 나왔다)
 exclude-newer = "2026-10-26T00:00:00Z"
-exclude-newer-package = { pypdf = "2026-10-29T00:00:00Z" }
+exclude-newer-package = { pypdf = "2026-12-17T00:00:00Z" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
